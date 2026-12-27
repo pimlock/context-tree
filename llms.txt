@@ -20,6 +20,7 @@
 - [Groups and containers](https://pimlock.github.io/context-tree/guides/groups-and-containers.md): Use Firefox's own tab groups, split views and containers in the Context Tree sidebar.
 - [Command palette](https://pimlock.github.io/context-tree/guides/command-palette.md): Find your tabs and contexts, and run commands, from one search field.
 - [Your tabs in numbers](https://pimlock.github.io/context-tree/guides/your-tabs.md): See how many tabs you have open, which pages are open twice, and which sites have the most tabs.
+- [Save your contexts to a file](https://pimlock.github.io/context-tree/guides/save-to-file.md): Keep a copy of all your contexts, and take them to another computer or browser profile.
 
 ## Look it up
 
@@ -35,6 +36,7 @@
 - [Changes and approval](https://pimlock.github.io/context-tree/integrations/actions.md): How a tool proposes changes to your tabs, how you approve them in Firefox, and how to let it work without asking.
 - [Alfred](https://pimlock.github.io/context-tree/integrations/alfred.md): Find and open contexts and tabs from Alfred on a Mac, and change them with your approval.
 - [API for your own tools](https://pimlock.github.io/context-tree/reference/api.md): The local API (protocol 3) that the context-tree command, its MCP server and Alfred use, for programs of your own.
+- [The contexts file](https://pimlock.github.io/context-tree/reference/contexts-file.md): The format of the file that Context Tree saves all contexts to, for people who want to read or make one.
 - [Internal API](https://pimlock.github.io/context-tree/reference/internal-api.md): The messages that Context Tree's own pages send to its background script, for people who work on its code.
 
 ## Optional

@@ -33,6 +33,15 @@ What happens when you open, move and [park](https://pimlock.github.io/context-tr
 | **Ask before parking a context** | Asks you to confirm before parking closes the window. When off, unsaved text is lost without a reminder, except in pages that warn you themselves. Context Tree still asks when parking would remove saved tabs that you didn't close. | On | **Don’t ask before parking** / **Ask before parking** |
 | **Switch to the destination after moving tabs** | Brings the other window to the front when you move tabs there. When off, you stay where you are. | Off | **Switch to the destination after moving tabs** / **Don’t switch to the destination after moving tabs** |
 
+### A file with your contexts
+
+See [Save your contexts to a file](https://pimlock.github.io/context-tree/guides/save-to-file.md).
+
+| Setting | What it does | Default | Palette command |
+| --- | --- | --- | --- |
+| **Save all contexts to a file…** | Downloads a file with all contexts and the archive. | None | **Save all contexts to a file…** |
+| **Load contexts from a file…** | Shows what is in such a file and adds what you choose. | None | **Load contexts from a file…** |
+
 ## Search
 
 What the palette searches besides your open tabs. See [Search in more places](https://pimlock.github.io/context-tree/guides/command-palette.md#search-in-more-places).
