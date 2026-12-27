@@ -69,17 +69,17 @@ While you only use the old window, the saved tabs stay as they are. New tabs in 
 
 To go on with the saved tabs, close this window with its own × and open the context from the list.
 
-To keep this window instead, park it. The context then has the tabs of this window, with the pages they show here. If saved tabs would be lost, Context Tree asks first.
+To keep this window instead, park it. The context then has the tabs of this window, with the pages they show here. Newer pages in these tabs are replaced, and Context Tree doesn't ask about them. If saved tabs would be lost, it asks first.
 
 ### “… saved tabs aren't open in this window”
 
 Context Tree asks this when you park, switch or archive, and saved tabs would be lost that you didn't close. This happens in an older window, or when Firefox didn't bring back every tab after a crash. The question names the first five of them.
 
-- **Open these tabs** opens them in this window. Nothing is parked, so you can look at them first. If you are not sure, choose this.
+- **Open these tabs** (or **Open this tab**) opens them in this window. Nothing is parked, so you can look at them first. After a crash, choose this if you are not sure. If the sidebar says that this window is older, choose **Cancel** instead, close the window with its own × and open the context from the list. That keeps the newer pages too.
 - **Cancel** changes nothing.
 - **Park context**, **Switch** or **Archive** goes on without these tabs. They are removed from the context, and you can't undo this.
 
-The question also comes when you turned off **Ask before parking a context**. It doesn't come for tabs that you closed yourself.
+The question also comes when you turned off **Ask before parking a context**. In a window that isn't older, it doesn't come for tabs that you closed yourself.
 
 ## What a parked context keeps
 
@@ -115,7 +115,7 @@ The archive is for contexts you are done with but may want again some day. An ar
 
 This can happen after Firefox brings back an old window. Archiving then closes both windows and keeps the tabs of both. For a tab that is open in both, it keeps the page of the newer window. The question before archiving says that both will close. When you restore the context, it opens in one window.
 
-If you park only one of the two windows, the saved tabs that the other one shows stay saved.
+If you park only one of the two windows, tabs that only the other one shows stay saved. For a tab that is open in both, the context gets the page of the window you park.
 
 [Image: The Archive page with a search field and two archived contexts, each with its note, its tabs, and buttons to restore or delete it]
 
