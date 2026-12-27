@@ -833,8 +833,12 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
         if (live) {
           await closeOwnBlank(destinationPlaceholder);
           const remaining = (await openWindows()).find(w => w.contextId === destination.id);
-          if (remaining) await saveActionContext(destination.id);
-          else
+          // The user can close the window at any time. What the move has saved stays then.
+          if (remaining) {
+            await saveActionContext(destination.id).catch(error => {
+              if (!moved) throw error;
+            });
+          } else if (!moved)
             await save(await contexts(), {
               ...contextById(await contexts(), destination.id),
               tabs: [],

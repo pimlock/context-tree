@@ -1,7 +1,7 @@
 "use strict";
 
 // Windows and blank tabs that Context Tree opens for itself, and closes again: whatever the user does in them meanwhile
-// stays (#477). Each test does it before every single call
+// stays, and no tab is lost when the user closes such a window (#477, #478). Each test does it before every single call
 // to the browser.
 
 const assert = require("node:assert/strict");
@@ -81,6 +81,15 @@ const pinsBlank = {
   },
   skips: ["tabs.remove", "windows.remove"],
 };
+const closesWindow = {
+  what: "closes it",
+  act: async h => {
+    const windowId = newWindow(h);
+    if (!windowId) return false;
+    await h.raw.tabs.remove(h.firefox.windowTabs(windowId).map(({id}) => id));
+  },
+};
+
 const WATCHED = {
   windows: ["getAll", "get", "create", "remove", "update"],
   tabs: ["query", "get", "create", "remove", "update", "move", "group", "ungroup"],
@@ -128,6 +137,7 @@ function places({firefox}) {
   const open = [...firefox.tabs.values()];
   return {
     ids: new Set([...stored.map(({id}) => id), ...open.map(({metadata}) => metadata?.id)]),
+    savedIds: new Set(stored.map(({id}) => id)),
     urls: new Set([...stored, ...open].map(({url}) => url)),
     open: new Set(open.map(({id}) => id)),
     hasPinned: stored.some(({url, pinned}) => pinned && /^about:/.test(url)),
@@ -270,7 +280,7 @@ const SCENARIOS = {
 };
 
 for (const [name, make] of Object.entries(SCENARIOS)) {
-  for (const user of [opensPage, goesToPage, pinsBlank]) {
+  for (const user of [opensPage, goesToPage, pinsBlank, closesWindow]) {
     test(`${name}, and the user ${user.what}: nothing is lost, whatever the moment`, async () => {
       const wrong = [];
       let happened = 0;
@@ -283,12 +293,16 @@ for (const [name, make] of Object.entries(SCENARIOS)) {
         await h.background.idle();
         await settle();
         if (state.done) happened++;
-        const {ids, urls, open, hasPinned} = places(h);
+        const {ids, savedIds, urls, open, hasPinned} = places(h);
         const lost = TABS.filter(id => !ids.has(id));
         if (lost.length) wrong.push(`${moment}: ${lost} lost`);
         if (state.done && [opensPage, goesToPage].includes(user) && !urls.has(MINE)) wrong.push(`${moment}: page lost`);
         if (state.done && user === pinsBlank && !open.has(h.pinned) && !hasPinned)
           wrong.push(`${moment}: pinned tab lost`);
+        if (user === closesWindow) {
+          const unsaved = TABS.filter(id => !savedIds.has(id));
+          if (unsaved.length) wrong.push(`${moment}: ${unsaved} not saved`);
+        }
         if (!state.done) break;
         // Until it could happen, every moment is the same one.
         next = Math.max(moment + 1, state.doneAt);
