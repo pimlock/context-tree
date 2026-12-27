@@ -627,6 +627,11 @@ Run **Save all contexts to a file…** in the [command palette](https://pimlock.
 | Names, notes, the tree, groups, pinned and collapsed tabs | Connected tools and their requests |
 | Every tab's address, title, container and times | Everything that a [parked context doesn't keep](https://pimlock.github.io/context-tree/pr-preview/pr-490/guides/contexts.md#what-a-parked-context-keeps) either |
 
+Context Tree tells you when something isn't in the file:
+
+- **Windows without a name.** Name them first if you want to keep their tabs.
+- **Tabs that haven't loaded yet.** Their address isn't known until the site answers. Context Tree waits two seconds and then names the tabs it had to leave out. Wait for them, then save again.
+
 An open context is saved as it is at that moment. The file doesn't change afterwards, so save a new one from time to time.
 
 > **Note**
@@ -653,7 +658,9 @@ You still have to log in to websites again, and settings and tools have to be se
 
 **Tabs in containers**
 
-A tab goes into the container that has the same name, color and icon as before. If a container is missing, Context Tree says how many tabs that concerns. Tick **Create the missing container** to have it made. Otherwise these tabs are added without a container.
+A tab goes into the container that has the same name, color and icon as before. If a container is missing, Context Tree says how many tabs that concerns. Tick **Create the missing container** to have it made. Otherwise these tabs are added without a container. At most 100 containers are created at once.
+
+If you already have the container, its tabs open with the logins you have there. Context Tree names such containers before you load, so look at them if the file is from someone else.
 
 ## When a file can't be loaded
 
@@ -1819,7 +1826,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 
 | Field | Needed | What it is |
 | --- | --- | --- |
-| `name` | Yes | A name longer than 80 characters is cut off |
+| `name` | Yes | Has to show something. A name longer than 80 characters is cut off |
 | `tabs` | Yes | The tabs in the order of the tab bar. Can be empty |
 | `note` | No | The note of the context |
 | `groups` | No | Its tab groups: `id` (needed), `name`, `color`, `collapsed` and `note` |
@@ -1841,7 +1848,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 
 ## What Context Tree puts right
 
-A tab whose data or address is wrong is left out, and Context Tree says so. Its child tabs move up. An address that starts with `javascript:` is always left out. Addresses that Firefox doesn't let add-ons open, such as files, are kept and open as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-490/guides/contexts.md#what-a-parked-context-keeps).
+A tab whose data or address is wrong is left out, and Context Tree says so. Its child tabs move up. An address that starts with `javascript:` is always left out, and so is one of Context Tree's own that is none of its pages. Addresses that Firefox doesn't let add-ons open, such as files, are kept and open as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-490/guides/contexts.md#what-a-parked-context-keeps).
 
 A tree that Firefox can't show is changed without a message: pinned tabs go first, the tabs of a group next to each other, and a tab whose parent is missing, in another group or in a loop goes to the next tab above that fits, or to the top level.
 
@@ -1859,7 +1866,7 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `context.get` | `contextId` |
 | `context.import` | `name`, `tabs`, optional `containers` and `createContainers`. A tab with a `label` can carry its page's own title in `pageTitle` |
 | `contexts-file.create` | None. Returns the `text` and `name` of the [file with all contexts](https://pimlock.github.io/context-tree/pr-preview/pr-490/reference/contexts-file.md), what is in it, and `problems`: entries that couldn't be loaded from it again |
-| `contexts-file.read` | `text`. Returns what is in the file, without storing anything: for each context its number of tabs, whether it is already `here` unchanged, the `newName` it would get, and how many tabs are in each `missing` container |
+| `contexts-file.read` | `text`. Returns what is in the file, without storing anything: for each context its number of tabs, whether it is already `here` unchanged, the `newName` it would get, and how many tabs go into each `existing` and each `missing` container |
 | `contexts-file.load` | `text`, `contexts` and `archive` (places in the lists of `contexts-file.read`), optional `createContainers`. Adds them in one write, with new IDs. Returns `undo` |
 | `contexts-file.undo` | What `contexts-file.load` returned as `undo`. Fails if one of the contexts was opened or changed since |
 | `context.bind` | `windowId`, `name`. In a window that is older than its context, it changes only the name |

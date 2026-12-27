@@ -56,7 +56,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 
 | Field | Needed | What it is |
 | --- | --- | --- |
-| `name` | Yes | A name longer than 80 characters is cut off |
+| `name` | Yes | Has to show something. A name longer than 80 characters is cut off |
 | `tabs` | Yes | The tabs in the order of the tab bar. Can be empty |
 | `note` | No | The note of the context |
 | `groups` | No | Its tab groups: `id` (needed), `name`, `color`, `collapsed` and `note` |
@@ -78,6 +78,6 @@ The file is JSON in UTF-8. This is version 1 of the format:
 
 ## What Context Tree puts right
 
-A tab whose data or address is wrong is left out, and Context Tree says so. Its child tabs move up. An address that starts with `javascript:` is always left out. Addresses that Firefox doesn't let add-ons open, such as files, are kept and open as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-490/guides/contexts.md#what-a-parked-context-keeps).
+A tab whose data or address is wrong is left out, and Context Tree says so. Its child tabs move up. An address that starts with `javascript:` is always left out, and so is one of Context Tree's own that is none of its pages. Addresses that Firefox doesn't let add-ons open, such as files, are kept and open as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-490/guides/contexts.md#what-a-parked-context-keeps).
 
 A tree that Firefox can't show is changed without a message: pinned tabs go first, the tabs of a group next to each other, and a tab whose parent is missing, in another group or in a loop goes to the next tab above that fits, or to the top level.

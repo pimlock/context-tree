@@ -12,7 +12,7 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `context.get` | `contextId` |
 | `context.import` | `name`, `tabs`, optional `containers` and `createContainers`. A tab with a `label` can carry its page's own title in `pageTitle` |
 | `contexts-file.create` | None. Returns the `text` and `name` of the [file with all contexts](https://pimlock.github.io/context-tree/pr-preview/pr-490/reference/contexts-file.md), what is in it, and `problems`: entries that couldn't be loaded from it again |
-| `contexts-file.read` | `text`. Returns what is in the file, without storing anything: for each context its number of tabs, whether it is already `here` unchanged, the `newName` it would get, and how many tabs are in each `missing` container |
+| `contexts-file.read` | `text`. Returns what is in the file, without storing anything: for each context its number of tabs, whether it is already `here` unchanged, the `newName` it would get, and how many tabs go into each `existing` and each `missing` container |
 | `contexts-file.load` | `text`, `contexts` and `archive` (places in the lists of `contexts-file.read`), optional `createContainers`. Adds them in one write, with new IDs. Returns `undo` |
 | `contexts-file.undo` | What `contexts-file.load` returned as `undo`. Fails if one of the contexts was opened or changed since |
 | `context.bind` | `windowId`, `name`. In a window that is older than its context, it changes only the name |
