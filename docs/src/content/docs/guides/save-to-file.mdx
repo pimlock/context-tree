@@ -20,6 +20,11 @@ Run **Save all contexts to a file…** in the [command palette](../command-palet
 | Names, notes, the tree, groups, pinned and collapsed tabs | Connected tools and their requests |
 | Every tab's address, title, container and times | Everything that a [parked context doesn't keep](../contexts/#what-a-parked-context-keeps) either |
 
+Context Tree tells you when something isn't in the file:
+
+- **Windows without a name.** Name them first if you want to keep their tabs.
+- **Tabs that haven't loaded yet.** Their address isn't known until the site answers. Context Tree waits two seconds and then names the tabs it had to leave out. Wait for them, then save again.
+
 An open context is saved as it is at that moment. The file doesn't change afterwards, so save a new one from time to time.
 
 :::note
@@ -47,7 +52,9 @@ You still have to log in to websites again, and settings and tools have to be se
 <details>
 <summary>Tabs in containers</summary>
 
-A tab goes into the container that has the same name, color and icon as before. If a container is missing, Context Tree says how many tabs that concerns. Tick **Create the missing container** to have it made. Otherwise these tabs are added without a container.
+A tab goes into the container that has the same name, color and icon as before. If a container is missing, Context Tree says how many tabs that concerns. Tick **Create the missing container** to have it made. Otherwise these tabs are added without a container. At most 100 containers are created at once.
+
+If you already have the container, its tabs open with the logins you have there. Context Tree names such containers before you load, so look at them if the file is from someone else.
 
 </details>
 

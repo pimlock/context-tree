@@ -206,6 +206,9 @@ const ERROR_MESSAGES = Object.freeze({
   fileNothingChosen: "Choose at least one context to load.",
   fileContainer:
     "The container “$1” could not be created, so nothing was loaded. Try again without creating containers.",
+  fileTooManyContainers:
+    "More than 100 containers are missing, which is too many to create. Load without creating them, or choose fewer contexts.",
+  fileNotStored: "The contexts could not be stored, for example because the disk is full. Nothing was changed.",
   fileUndoChanged: "“$1” was opened or changed since, so nothing was undone.",
   fileUndoGone: "Some of the loaded contexts are no longer where they were, so nothing was undone.",
   // Imports

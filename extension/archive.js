@@ -108,15 +108,27 @@ async function listArchive() {
     }));
 }
 
-// The name, or "Name (2)" and so on when a context took it since.
+// Gives each name a free one: itself, or "Name (2)" and so on when one of `names`, or one given before, looks the same.
+function freeNames(names) {
+  const taken = new Set(names.map(nameKey));
+  // Where to go on counting, so that many equal names don't start over each time.
+  const numbers = new Map();
+  return name => {
+    const key = nameKey(name);
+    let free = name;
+    let number = numbers.get(key) ?? 2;
+    for (; taken.has(nameKey(free)); number++) {
+      const suffix = ` (${number})`;
+      free = cutText(name, 80 - suffix.length) + suffix;
+    }
+    numbers.set(key, number);
+    taken.add(nameKey(free));
+    return free;
+  };
+}
+
 function freeName(items, name) {
-  const taken = new Set(Object.values(items).map(item => nameKey(item.name)));
-  let free = name;
-  for (let number = 2; taken.has(nameKey(free)); number++) {
-    const suffix = ` (${number})`;
-    free = cutText(name, 80 - suffix.length) + suffix;
-  }
-  return free;
+  return freeNames(Object.values(items).map(item => item.name))(name);
 }
 
 // Makes the context a parked one again, and opens it if asked.

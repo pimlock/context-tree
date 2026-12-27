@@ -83,7 +83,6 @@ test("everything else in the address of a saved page is left out", async () => {
       [`${page}?approve=1#commands`, page],
     ]),
     ["group.html?x#Trips", "group.html#Trips"],
-    ["%6Fptions.html#tools", "%6Fptions.html"],
     ["//options.html#bridge-enabled", "options.html"],
   ];
   for (const scheme of ["moz-extension", "chrome-extension"]) {
@@ -98,6 +97,34 @@ test("everything else in the address of a saved page is left out", async () => {
   }
   const others = ["https://example.com/a?b#approve-everything", "moz-extension://other/options.html?a#b"];
   assert.deepEqual(await reopen(others), others, "addresses of others stay as they are");
+});
+
+// Firefox has _generated_background_page.html too, which starts the background again: every action would then run twice.
+test("only the extension's own HTML files open again, each of them, and anything else of ours is a saved page", async () => {
+  const files = readdirSync(EXTENSION).filter(file => file.endsWith(".html"));
+  const firefox = createFirefox();
+  const {run} = loadBackground(firefox);
+  assert.deepEqual([...run("OWN_PAGES")].sort(), files.sort(), "add a new page to OWN_PAGES");
+  const others = [
+    "_generated_background_page.html",
+    "%5Fgenerated_background_page.html",
+    "/_generated_background_page.html#x",
+    "x/../_generated_background_page.html?y",
+    "background.js",
+    "manifest.json",
+    "",
+  ];
+  for (const scheme of ["moz-extension", "chrome-extension"]) {
+    const opened = await reopen(
+      others.map(path => `${scheme}://test/${path}`),
+      scheme,
+    );
+    for (const url of opened) assert.match(url, /:\/\/test\/placeholder\.html#url=/);
+  }
+  const h = loadBackground(createFirefox({contexts: {}}));
+  await h.idle();
+  const open = await h.request("tab.open", {windowId: 1, url: "moz-extension://test/_generated_background_page.html"});
+  assert.equal(open.ok, false);
 });
 
 test("only the pages checked for it read their own address", () => {

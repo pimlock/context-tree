@@ -8,14 +8,19 @@
   const chooseButton = document.getElementById("load-contexts");
   const status = document.getElementById("contexts-file-status");
   const panel = document.getElementById("contexts-file-panel");
+  // {0} and {1} stand for the title and the context, which can be anything and must not pass for our own words.
   const PROBLEMS = {
-    address: ({title, context}) => t("fileProblemAddress", [title || t("fileUntitled"), context]),
-    damaged: ({title, context}) => t("fileProblemDamaged", [title || t("fileUntitled"), context]),
-    long: ({title, context}) => t("fileProblemLong", [title || t("fileUntitled"), context]),
-    context: ({context}) => t("fileProblemContext", context || t("fileUnnamed")),
-    group: ({context}) => t("fileProblemGroup", context),
+    address: () => t("fileProblemAddress", ["{0}", "{1}"]),
+    damaged: () => t("fileProblemDamaged", ["{0}", "{1}"]),
+    long: () => t("fileProblemLong", ["{0}", "{1}"]),
+    loading: () => t("fileProblemLoading", ["{0}", "{1}"]),
+    context: () => t("fileProblemContext", "{1}"),
+    group: () => t("fileProblemGroup", "{1}"),
     container: () => t("fileProblemContainer"),
   };
+  // How many containers a line names, and how much of each name.
+  const NAMED_CONTAINERS = 3;
+  const CONTAINER_NAME_LENGTH = 40;
   // More of them than this start closed.
   const OPEN_PROBLEMS = 5;
   let working = false;
@@ -78,14 +83,16 @@
     ]);
   }
 
-  function problemList({count, list: known}) {
+  function problemList({count, list: known}, isSaved = false) {
     if (!count) return null;
-    const lines = known.map(problem => element("li", "", PROBLEMS[problem.kind](problem)));
+    const lines = known.map(({kind, title, context}) =>
+      showNamed(element("li"), PROBLEMS[kind](), title || t("fileUntitled"), context || t("fileUnnamed")),
+    );
     if (count > known.length) lines.push(element("li", "", tp("fileMoreProblems", count - known.length)));
     const details = element(
       "details",
       "",
-      element("summary", "", tp("fileProblems", count)),
+      element("summary", "", isSaved ? tp("fileSaveProblems", count) : tp("fileProblems", count)),
       element("ul", "", ...lines),
     );
     details.open = count <= OPEN_PROBLEMS;
@@ -96,7 +103,12 @@
   async function save() {
     show(t("fileSaving"));
     const saved = await call("contexts-file.create");
-    if (!saved.contexts && !saved.archived) return show(t("fileNothingToSave"));
+    if (!saved.contexts && !saved.archived) {
+      return show(
+        t("fileNothingToSave"),
+        saved.unnamed && element("p", "warning", tp("fileUnnamedWindows", saved.unnamed)),
+      );
+    }
     const file = new Blob([saved.text], {type: "application/json"});
     // The browser can still be asking where to save the last one, but not after another click here.
     if (savedUrl) URL.revokeObjectURL(savedUrl);
@@ -105,11 +117,14 @@
     link.href = savedUrl;
     link.download = saved.name;
     link.click();
-    show(t("fileSaved", [saved.name, countsText(saved)]), problemList(saved.problems));
-    if (saved.isTooLarge || file.size > CONTEXTS_FILE.maxBytes) {
-      panel.append(element("p", "warning", t("fileSavedTooLarge")));
-      panel.hidden = false;
-    }
+    const isTooLarge = saved.isTooLarge || file.size > CONTEXTS_FILE.maxBytes;
+    show(
+      t("fileSaved", [saved.name, countsText(saved)]),
+      saved.isStale && element("p", "warning", t("fileSavedStale")),
+      isTooLarge && element("p", "warning", t("fileSavedTooLarge")),
+      saved.unnamed && element("p", "warning", tp("fileUnnamedWindows", saved.unnamed)),
+      problemList(saved.problems, true),
+    );
   }
 
   saveButton.onclick = () => perform(save);
@@ -199,7 +214,8 @@
         ),
       group("contexts", t("fileContexts")),
       group("archive", t("archiveTitlePage")),
-      containers.node,
+      containers.existing,
+      containers.missing,
       problemList(content.problems),
       actions,
     );
@@ -214,45 +230,73 @@
     checkbox.type = "checkbox";
     checkbox.checked = !context.here;
     const here = {contexts: () => t("fileHere"), archive: () => t("fileHereArchived")}[context.here]?.();
-    const renamed = !context.here && context.newName ? t("fileNewName", context.newName) : "";
+    const about = element("span", "description", joinTexts([tp("paletteTabCount", context.tabs), here]));
+    if (context.newName) {
+      about.append(" · ");
+      appendNamed(about, t("fileNewName", "{0}"), [context.newName]);
+    }
     const label = element(
       "label",
       "check",
       checkbox,
-      element(
-        "span",
-        "",
-        element("strong", "", element("bdi", "", plainText(context.name))),
-        element("span", "description", joinTexts([tp("paletteTabCount", context.tabs), here, renamed])),
-      ),
+      element("span", "", element("strong", "", element("bdi", "", plainText(context.name))), about),
     );
     return {context, kind, index, checkbox, label};
   }
 
-  // What happens to tabs whose containers this browser does not have, for the contexts that are chosen.
+  // Shows a message about containers, which has {0} in place of their names.
+  function showContainers(node, message, names) {
+    const shown = names.slice(0, NAMED_CONTAINERS);
+    const places = shown.map((_, index) => `{${index}}`);
+    if (names.length > shown.length) places.push(tp("fileMoreContainers", names.length - shown.length));
+    const short = shown.map(name =>
+      name.length > CONTAINER_NAME_LENGTH ? `${name.slice(0, CONTAINER_NAME_LENGTH)}…` : name,
+    );
+    showNamed(
+      node,
+      message.replace("{0}", () => list(places)),
+      ...short,
+    );
+  }
+
+  // Where the tabs of the chosen contexts go: into containers that the user has, whose logins then apply, and into missing
+  // ones, which can be created.
   function containerChoice({containers, canCreateContainers}) {
     const checkbox = element("input");
     checkbox.type = "checkbox";
     const title = element("strong");
     const about = element("span", "description");
-    const node = canCreateContainers
+    const existing = element("p", "description");
+    const missing = canCreateContainers
       ? element("label", "check", checkbox, element("span", "", title, about))
       : element("p", "", about);
-    const refresh = contexts => {
-      const missing = new Map();
+    const count = (contexts, kind) => {
+      const counts = new Map();
       for (const context of contexts) {
-        for (const [index, tabs] of Object.entries(context.missing ?? {})) {
-          missing.set(index, (missing.get(index) ?? 0) + tabs);
-        }
+        for (const [index, tabs] of Object.entries(context[kind] ?? {}))
+          counts.set(index, (counts.get(index) ?? 0) + tabs);
       }
-      const tabs = [...missing.values()].reduce((sum, count) => sum + count, 0);
-      node.hidden = !tabs;
-      if (!tabs) return;
-      const names = list([...missing.keys()].map(index => plainText(containers[index])));
-      title.textContent = tp("fileCreateContainers", missing.size, [names]);
-      about.textContent = canCreateContainers ? tp("fileMissingContainers", tabs) : tp("fileNoContainers", tabs);
+      const names = [...counts.keys()].map(index => plainText(containers[index]));
+      return {names, tabs: [...counts.values()].reduce((sum, tabs) => sum + tabs, 0)};
     };
-    return {node, checkbox, refresh};
+    const refresh = contexts => {
+      const known = count(contexts, "existing");
+      existing.hidden = !known.tabs;
+      if (known.tabs) showContainers(existing, tp("fileExistingContainers", known.tabs, ["{0}"]), known.names);
+      const lacking = count(contexts, "missing");
+      missing.hidden = !lacking.tabs;
+      if (!lacking.tabs) return;
+      const isTooMany = lacking.names.length > CONTEXTS_FILE.maxNewContainers;
+      checkbox.disabled = isTooMany;
+      if (isTooMany) checkbox.checked = false;
+      showContainers(title, tp("fileCreateContainers", lacking.names.length, ["{0}"]), lacking.names);
+      about.textContent = isTooMany
+        ? t("error_fileTooManyContainers")
+        : canCreateContainers
+          ? tp("fileMissingContainers", lacking.tabs)
+          : tp("fileNoContainers", lacking.tabs);
+    };
+    return {existing, missing, checkbox, refresh};
   }
 
   async function loadChosen(params) {

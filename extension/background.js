@@ -493,17 +493,26 @@ async function renameGroupTab(tabId, name) {
   return true;
 }
 
+// The pages of Context Tree that a tab can show: every .html file of the extension. Firefox also has _generated_background_page.html, which would start the
+// background a second time: every request then runs twice.
+const OWN_PAGES = new Set(
+  ["analytics", "archive", "contexts", "events", "group", "options", "placeholder", "sidebar", "tabs"].map(
+    name => `${name}.html`,
+  ),
+);
+
 function canReopen(url) {
   if (typeof url !== "string") return false;
   if (url === "about:blank" || url === "about:newtab") return true;
   try {
-    const {protocol, hostname} = new URL(url);
+    const {protocol, hostname, pathname} = new URL(url);
     if (!hostname) return false;
     if (["http:", "https:"].includes(protocol)) return true;
     // Opened from here, a page of any extension runs, also one that websites cannot open. Firefox gives each extension a
     // random address, which an imported context cannot know. In Chrome the address is public, so only own pages open.
     const own = new URL(placeholderPage());
-    return protocol === own.protocol && (protocol === "moz-extension:" || hostname === own.hostname);
+    if (protocol === own.protocol && hostname === own.hostname) return OWN_PAGES.has(pathname.replace(/^\/+/, ""));
+    return protocol === own.protocol && protocol === "moz-extension:";
   } catch {
     return false;
   }

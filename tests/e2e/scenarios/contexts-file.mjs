@@ -1,6 +1,8 @@
 // Save all contexts to a file and load them again, in Settings and from the palette, with the keyboard too (#487). Runs in
 // Firefox and in Chrome, and with --locale pl. The file is caught where the page hands it to the browser; a real download
 // and a real file dialog need the desktop (tests/desktop/contexts-file.mjs).
+import {createServer} from "node:http";
+
 const DAMAGED = {
   format: "context-tree-contexts",
   version: 1,
@@ -19,6 +21,19 @@ const DAMAGED = {
     {name: "<img src=x onerror=alert(1)> \u202Egnp.exe", note: "text only", tabs: []},
   ],
 };
+
+// A site that never answers.
+async function silentSite() {
+  const server = createServer(() => {});
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  return {
+    url: `http://127.0.0.1:${server.address().port}/never`,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
 
 export default async function contextsFile(ctx) {
   const {assert, log} = ctx;
@@ -160,6 +175,9 @@ export default async function contextsFile(ctx) {
     ],
   );
   assert.ok((await rows())[1][1].includes("Lisbon in May (2)"));
+  if (!inChrome)
+    assert.match(await ctx.text(page, "#contexts-file-panel > p.description:not([hidden]) .named"), /^Work$/);
+  await ctx.shot(page, "own-container");
   const windows = () => page.evaluate(async () => (await browser.windows.getAll()).length);
   const windowsBefore = await windows();
   // From the heading through the choices to Load, with the keyboard only.
@@ -241,6 +259,60 @@ export default async function contextsFile(ctx) {
   await page.click("#contexts-file-panel .actions button");
   await until("undo", async () => (await statusText()) === undone);
   assert.equal((await identities()).includes("Bank"), false, "the new container is gone too");
+
+  // ---- A file can't start the background a second time, which would do everything twice
+  const generated = "context-tree:/_generated_background_page.html";
+  const trip = {
+    name: "Trip ideas",
+    tabs: [
+      {id: 1, title: "Page", url: ctx.pageUrl("Page")},
+      {id: 2, title: "Hotels", url: generated},
+    ],
+  };
+  await choose("trip.json", JSON.stringify({format: DAMAGED.format, version: 1, contexts: [trip]}));
+  await preview();
+  assert.match(await ctx.text(page, "#contexts-file-panel li"), /Hotels/);
+  await page.click("#contexts-file-panel button.primary");
+  await page.waitForSelector("#contexts-file-panel .actions button:only-child");
+  // The same address as in a context that was saved by an earlier version.
+  const own = await page.evaluate(() => browser.runtime.getURL("_generated_background_page.html"));
+  await ctx.call(page, "context.import", {name: "Hotels", tabs: [row("1", null, "Hotels", {url: own})]});
+  for (const name of ["Trip ideas", "Hotels"])
+    await ctx.call(page, "context.open", {contextId: (await byName(name)).id});
+  await ctx.settle(1500);
+  const ownTabs = await page.evaluate(async () => (await browser.tabs.query({})).map(({url}) => url));
+  assert.deepEqual(
+    ownTabs.filter(url => /-extension:.*generated_background/.test(url) && !url.includes("placeholder.html#")),
+    [],
+  );
+  if (!inChrome) {
+    const backgrounds = () =>
+      browser.extension.getViews().filter(view => typeof view.saveOpenContexts === "function").length;
+    assert.equal(await page.evaluate(backgrounds), 1);
+  }
+
+  // ---- A tab whose site has not answered is named, and not saved as an empty one
+  const site = await silentSite();
+  await ctx.call(page, "context.open", {contextId: (await byName("Kitchen")).id});
+  await page.evaluate(
+    async (windowId, url) => browser.tabs.create({windowId, url, active: false}),
+    (await byName("Kitchen")).windowId,
+    site.url,
+  );
+  await ctx.settle(1000);
+  await ctx.refocus(page);
+  const files = await page.evaluate(() => window.saved.length);
+  await page.click("#save-contexts");
+  await until("the file without it", () => page.evaluate(count => window.saved.length > count, files));
+  await page.waitForSelector("#contexts-file-panel li");
+  log("still loading", await ctx.text(page, "#contexts-file-panel"));
+  await looks("still-loading");
+  assert.match(await ctx.text(page, "#contexts-file-panel"), /127\.0\.0\.1:\d+\/never/);
+  const kitchen = JSON.parse(await page.evaluate(() => window.saved.at(-1))).contexts.find(
+    ({name}) => name === "Kitchen",
+  );
+  assert.ok(!kitchen.tabs.some(({url}) => url === "about:blank"));
+  site.close();
 
   // ---- Files that can't be loaded at all
   const stored = () => page.evaluate(async () => JSON.stringify(await browser.storage.local.get("contexts.v1")));

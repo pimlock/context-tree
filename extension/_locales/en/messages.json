@@ -5326,6 +5326,17 @@
       }
     }
   },
+  "fileProblemLoading": {
+    "message": "“$TITLE$” in “$CONTEXT$”: it hadn’t loaded, so its address isn’t known and it isn’t in the file. Let it load or close it, then save again.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "context": {
+        "content": "$2"
+      }
+    }
+  },
   "fileProblemContext": {
     "message": "The context “$CONTEXT$”: its data is damaged.",
     "placeholders": {
@@ -5420,5 +5431,84 @@
   },
   "error_fileUndoGone": {
     "message": "Some of the loaded contexts are no longer where they were, so nothing was undone."
+  },
+  "fileSavedStale": {
+    "message": "The latest changes could not be stored, for example because the disk is full. They may be missing from this file."
+  },
+  "fileSaveProblems_one": {
+    "message": "$COUNT$ entry is missing or can’t be loaded again",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileSaveProblems_other": {
+    "message": "$COUNT$ entries are missing or can’t be loaded again",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUnnamedWindows_one": {
+    "message": "$COUNT$ open window has no name, so it isn’t in the file. To keep its tabs, name it and save again.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUnnamedWindows_other": {
+    "message": "$COUNT$ open windows have no name, so they aren’t in the file. To keep their tabs, name them and save again.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileExistingContainers_one": {
+    "message": "$COUNT$ tab goes into a container you already have: $NAMES$. It opens with your logins there.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileExistingContainers_other": {
+    "message": "$COUNT$ tabs go into containers you already have: $NAMES$. They open with your logins there.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileMoreContainers_one": {
+    "message": "$COUNT$ more",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMoreContainers_other": {
+    "message": "$COUNT$ more",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_fileTooManyContainers": {
+    "message": "More than 100 containers are missing, which is too many to create. Load without creating them, or choose fewer contexts."
+  },
+  "error_fileNotStored": {
+    "message": "The contexts could not be stored, for example because the disk is full. Nothing was changed."
   }
 }

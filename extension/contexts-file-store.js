@@ -17,15 +17,48 @@ async function savedContexts() {
   return {items, archived, usage, containers};
 }
 
+// The tabs of open contexts whose address is still unknown after a moment, as {id, title, contextId}.
+async function waitingTabs(open) {
+  await Promise.all(open.map(({id}) => waitForAddresses(id).catch(() => {})));
+  const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
+  const tabs = (await browser.tabs.query({})).filter(
+    tab => contextIds.has(tab.windowId) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
+  );
+  const nodes = await readTabNodes(tabs);
+  return tabs.map((tab, index) => ({
+    id: nodes[index]?.id ?? assignedTabId(tab.id, new Map()),
+    title: tab.title ?? "",
+    contextId: contextIds.get(tab.windowId),
+  }));
+}
+
+// How many open windows without a name have something in them. None of it is in the file.
+async function unnamedWindows(windows) {
+  const unnamed = new Set(windows.flatMap(({id, contextId}) => (contextId ? [] : [id])));
+  const own = browser.runtime.getURL("");
+  const used = (await browser.tabs.query({})).filter(
+    ({windowId, url}) => unnamed.has(windowId) && !NEW_TAB_URLS.has(url) && !url.startsWith(own),
+  );
+  return new Set(used.map(tab => tab.windowId)).size;
+}
+
 async function createContextsFile() {
-  // So that open contexts are in the file as they are now.
-  await saveOpenContexts((await openWindows()).flatMap(win => (win.contextId ? [win.id] : [])));
+  const windows = await openWindows();
+  const open = windows.filter(win => win.contextId);
+  const waiting = await waitingTabs(open);
+  // So that open contexts are in the file as they are now. A full disk must not keep the user from what is saved already.
+  const isStale = await saveOpenContexts(open.map(({id}) => id)).then(
+    () => false,
+    () => true,
+  );
   const {items, archived, usage, containers} = await savedContexts();
+  const waitingIds = new Set(waiting.map(({id}) => id));
   const file = await buildContextsFile({
     contexts: Object.values(items),
     archived: Object.values(archived),
     usage,
     containers,
+    waiting: waitingIds,
     version: browser.runtime.getManifest().version,
   });
   const text = `${JSON.stringify(file, null, 2)}\n`;
@@ -38,15 +71,37 @@ async function createContextsFile() {
     if (error.code !== "fileTooLarge") throw error;
     isTooLarge = true;
   }
+  // First, as the user can do something about them.
+  const lost = addressProblems([...Object.values(items), ...Object.values(archived)], waiting);
+  problems.count += lost.length;
+  problems.list = [...lost, ...problems.list].slice(0, CONTEXTS_FILE.maxProblems);
   return {
     text,
     name: `context-tree-${analyticsDayKey(new Date())}.json`,
     contexts: file.contexts.length,
     archived: file.archive.length,
     tabs: tabCount([...file.contexts, ...file.archive]),
+    unnamed: await unnamedWindows(windows),
     problems,
     isTooLarge,
+    isStale,
   };
+}
+
+// The tabs that are not in the file because nobody knows their address yet, also those that no save has stored.
+function addressProblems(saved, waiting) {
+  const waitingIds = new Set(waiting.map(({id}) => id));
+  const names = new Map(saved.map(({id, name}) => [id, name]));
+  const stored = new Set(saved.flatMap(({tabs}) => tabs.map(({id}) => id)));
+  const lost = saved.flatMap(({name, tabs}) =>
+    tabs
+      .filter(node => lacksAddress(node, waitingIds))
+      .map(node => ({title: node.label || savedPageTitle(node) || "", context: name})),
+  );
+  const unstored = waiting
+    .filter(({id, contextId}) => !stored.has(id) && names.has(contextId))
+    .map(({title, contextId}) => ({title, context: names.get(contextId)}));
+  return [...lost, ...unstored].map(({title, context}) => ({kind: "loading", title: cutText(title, 200), context}));
 }
 
 function tabCount(list) {
@@ -101,24 +156,28 @@ async function previewContextsFile({text}) {
   const saved = await savedContexts();
   const [here, matches] = [await contextsHere(saved), matchContainers(file.containers, saved.containers)];
   const places = new Map(file.containers.map(({id}, index) => [id, index]));
+  const newNames = freeNames(Object.values(saved.items).map(({name}) => name));
   const row = (context, isArchive) => {
     const {name, tabs} = context;
     const same = here
       .get(contextFingerprint(context, file.containers))
       ?.filter(other => isNameOrNumbered(other.name, name));
     const place = isArchive ? "archive" : "contexts";
-    const newName = isArchive ? name : freeName(saved.items, name);
-    const missing = {};
+    // As if what is ticked at first was loaded.
+    const newName = isArchive || same?.length ? name : newNames(name);
+    // The number of tabs by the container's place in the list: in the user's own containers, and in missing ones.
+    const [existing, missing] = [{}, {}];
     for (const {container} of tabs) {
-      if (container === null || matches.has(container)) continue;
-      const index = places.get(container);
-      missing[index] = (missing[index] ?? 0) + 1;
+      if (container === null) continue;
+      const counts = matches.has(container) ? existing : missing;
+      counts[places.get(container)] = (counts[places.get(container)] ?? 0) + 1;
     }
     return {
       name,
       tabs: tabs.length,
       ...(same?.length && {here: (same.find(other => other.place === place) ?? same[0]).place}),
       ...(newName !== name && {newName}),
+      ...(Object.keys(existing).length && {existing}),
       ...(Object.keys(missing).length && {missing}),
     };
   };
@@ -126,7 +185,7 @@ async function previewContextsFile({text}) {
     savedAt: file.savedAt && new Date(file.savedAt).toISOString(),
     contexts: file.contexts.map(context => row(context, false)),
     archive: file.archive.map(context => row(context, true)),
-    // The containers of the file, for `missing`, which has the number of tabs by the place in this list.
+    // The containers of the file, for `existing` and `missing`.
     containers: file.containers.map(({name}) => name),
     canCreateContainers: Boolean(browser.runtime.getBrowserInfo),
     problems: file.problems,
@@ -163,9 +222,10 @@ function storedContext(context, stores) {
 async function createMissingContainers(file, chosen, matches) {
   const used = new Set(chosen.flatMap(({tabs}) => tabs.map(node => node.container)));
   const keys = new Set(file.containers.filter(({id}) => used.has(id)).map(containerKey));
+  const wanted = file.containers.filter(container => !matches.has(container.id) && keys.has(containerKey(container)));
+  invariant(wanted.length <= CONTEXTS_FILE.maxNewContainers, "fileTooManyContainers");
   const created = [];
-  for (const container of file.containers) {
-    if (matches.has(container.id) || !keys.has(containerKey(container))) continue;
+  for (const container of wanted) {
     const {name, color, icon} = container;
     try {
       const {cookieStoreId} = await browser.contextualIdentities.create({name, color, icon});
@@ -195,8 +255,9 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   const created = createContainers === true ? await createMissingContainers(file, all, matches) : [];
   const [next, nextArchive, nextUsage] = [{...items}, {...archived}, {...usage}];
   const loaded = {contexts: {}, archive: {}};
+  const newNames = freeNames(Object.values(items).map(({name}) => name));
   for (const context of chosen) {
-    const stored = storedContext({...context, name: freeName(next, context.name)}, matches);
+    const stored = storedContext({...context, name: newNames(context.name)}, matches);
     next[stored.id] = stored;
     if (context.lastUsedAt) nextUsage[stored.id] = context.lastUsedAt;
     loaded.contexts[stored.id] = await contextDigest(stored);
@@ -209,9 +270,9 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   try {
     // One write, so that all of it is there or nothing.
     await browser.storage.local.set({[DATA_KEY]: next, [ARCHIVE_KEY]: nextArchive, [CONTEXT_USAGE_KEY]: nextUsage});
-  } catch (error) {
+  } catch {
     await removeContainers(created);
-    throw error;
+    throw contextTreeError("fileNotStored");
   }
   return {
     contexts: chosen.length,

@@ -6540,6 +6540,17 @@
       }
     }
   },
+  "fileProblemLoading": {
+    "message": "„$TITLE$” w „$CONTEXT$”: karta się nie wczytała, więc jej adres nie jest znany i nie ma jej w pliku. Poczekaj, aż się wczyta, lub ją zamknij i zapisz ponownie.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "context": {
+        "content": "$2"
+      }
+    }
+  },
   "fileProblemContext": {
     "message": "Kontekst „$CONTEXT$”: dane są uszkodzone.",
     "placeholders": {
@@ -6650,5 +6661,154 @@
   },
   "error_fileUndoGone": {
     "message": "Niektórych wczytanych kontekstów nie ma już na swoim miejscu, więc niczego nie cofnięto."
+  },
+  "fileSavedStale": {
+    "message": "Nie udało się zapisać ostatnich zmian, na przykład dlatego, że dysk jest pełny. Może ich brakować w tym pliku."
+  },
+  "fileSaveProblems_one": {
+    "message": "Brakuje $COUNT$ elementu lub nie da się go potem wczytać",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileSaveProblems_few": {
+    "message": "Brakuje $COUNT$ elementów lub nie da się ich potem wczytać",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileSaveProblems_many": {
+    "message": "Brakuje $COUNT$ elementów lub nie da się ich potem wczytać",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileSaveProblems_other": {
+    "message": "Brakuje $COUNT$ elementu lub nie da się go potem wczytać",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUnnamedWindows_one": {
+    "message": "$COUNT$ otwarte okno nie ma nazwy, więc nie ma go w pliku. Aby zachować jego karty, nazwij je i zapisz ponownie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUnnamedWindows_few": {
+    "message": "$COUNT$ otwarte okna nie mają nazwy, więc nie ma ich w pliku. Aby zachować ich karty, nazwij je i zapisz ponownie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUnnamedWindows_many": {
+    "message": "$COUNT$ otwartych okien nie ma nazwy, więc nie ma ich w pliku. Aby zachować ich karty, nazwij je i zapisz ponownie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUnnamedWindows_other": {
+    "message": "$COUNT$ otwartego okna nie ma w pliku, ponieważ nie ma nazwy. Aby zachować karty, nazwij je i zapisz ponownie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileExistingContainers_one": {
+    "message": "$COUNT$ karta trafi do kontenera, który już masz: $NAMES$. Otworzy się z Twoimi logowaniami w nim.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileExistingContainers_few": {
+    "message": "$COUNT$ karty trafią do kontenerów, które już masz: $NAMES$. Otworzą się z Twoimi logowaniami w nich.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileExistingContainers_many": {
+    "message": "$COUNT$ kart trafi do kontenerów, które już masz: $NAMES$. Otworzą się z Twoimi logowaniami w nich.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileExistingContainers_other": {
+    "message": "$COUNT$ karty trafi do kontenerów, które już masz: $NAMES$. Otworzą się z Twoimi logowaniami w nich.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileMoreContainers_one": {
+    "message": "jeszcze $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMoreContainers_few": {
+    "message": "jeszcze $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMoreContainers_many": {
+    "message": "jeszcze $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMoreContainers_other": {
+    "message": "jeszcze $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_fileTooManyContainers": {
+    "message": "Brakuje ponad 100 kontenerów, a to za dużo, aby je utworzyć. Wczytaj bez tworzenia ich lub wybierz mniej kontekstów."
+  },
+  "error_fileNotStored": {
+    "message": "Nie udało się zapisać kontekstów, na przykład dlatego, że dysk jest pełny. Nic się nie zmieniło."
   }
 }

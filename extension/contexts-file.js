@@ -18,6 +18,11 @@ const CONTEXTS_FILE = Object.freeze({
   maxTabs: 50000,
   // Walks down a tree call themselves once for each level. No tree that someone made is this deep.
   maxLevels: 1000,
+  // Each object and list takes memory, also one that no version of the format has.
+  maxNesting: 100,
+  maxObjects: 1000000,
+  // How many missing containers one click can create.
+  maxNewContainers: 100,
   // How many of the entries that can't be loaded are listed.
   maxProblems: 100,
 });
@@ -128,8 +133,16 @@ function fileUrl(url) {
   return address.startsWith(root) ? `context-tree:/${address.slice(root.length)}` : url;
 }
 
+// Whether a saved tab is blank only because its site had not answered. `waiting` has the IDs of tabs that wait now. Such a
+// tab is not written, as an empty tab in its place would look right.
+function lacksAddress(node, waiting) {
+  return BLANK_URL.test(node.url) && (waiting.has(node.id) || ADDRESS_TITLE.test(savedPageTitle(node) ?? ""));
+}
+
 // A stored context as it is in the file. `containerIds` has the file's ID of each container.
-function fileContext(context, containerIds, lastUsedAt) {
+function fileContext(saved, containerIds, {lastUsedAt, waiting = new Set()} = {}) {
+  const lost = new Set(saved.tabs.flatMap(node => (lacksAddress(node, waiting) ? [node.id] : [])));
+  const context = lost.size ? {...saved, tabs: pruneTree(saved.tabs, id => !lost.has(id))} : saved;
   const groups = groupsOf(context.tabs, context.groups);
   const groupIds = new Map(groups.map((group, index) => [group.id, index + 1]));
   const tabIds = new Map(context.tabs.map((node, index) => [node.id, index + 1]));
@@ -168,7 +181,7 @@ const containerKey = ({name, color, icon}) => JSON.stringify([name, color, icon]
 
 // Everything for the file. `containers` are the browser's. Two that look the same are both in it, also when only one of
 // them has tabs: their order then tells which is which.
-async function buildContextsFile({contexts: items, archived, usage, containers, version}) {
+async function buildContextsFile({contexts: items, archived, usage, containers, waiting, version}) {
   const pause = pacer();
   const all = [...items, ...archived];
   const used = new Set(all.flatMap(({tabs}) => tabs.map(node => node.cookieStoreId)));
@@ -178,7 +191,7 @@ async function buildContextsFile({contexts: items, archived, usage, containers, 
   const write = async list => {
     const written = [];
     for (const context of list) {
-      written.push(fileContext(context, containerIds, usage[context.id]));
+      written.push(fileContext(context, containerIds, {lastUsedAt: usage[context.id], waiting}));
       await pause();
     }
     return written;
@@ -207,10 +220,32 @@ function readTime(text) {
 function readUrl(url) {
   const root = browser.runtime.getURL("");
   const own = /^context-tree:\/*(.*)$/is.exec(url);
-  if (own) return own[1] ? ownPageUrl(root + own[1]) : null;
+  if (own) {
+    const address = root + own[1];
+    return URL.canParse(address) && canReopen(address) ? ownPageUrl(address) : null;
+  }
   // An address that would run a script is none that a tab can have.
   if (!URL.canParse(url) || new URL(url).protocol === "javascript:") return null;
-  return ownPageUrl(url);
+  // A tab whose "Saved page" would have too long an address would keep its whole context from opening.
+  return URL.canParse(openableUrl({url})) ? ownPageUrl(url) : null;
+}
+
+// Whether the text has more in it, or deeper, than any file with contexts. JSON.parse can need gigabytes for that.
+function isOverfull(text) {
+  let depth = 0;
+  let objects = 0;
+  let inText = false;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (inText) {
+      if (code === 92) index++;
+      else if (code === 34) inText = false;
+    } else if (code === 34) inText = true;
+    else if (code === 91 || code === 123) {
+      if (++depth > CONTEXTS_FILE.maxNesting || ++objects > CONTEXTS_FILE.maxObjects) return true;
+    } else if (code === 93 || code === 125) depth--;
+  }
+  return false;
 }
 
 // The file as an object, checked as a whole. Throws an error that says what is wrong with it.
@@ -219,6 +254,7 @@ function parseContextsFile(text) {
   invariant(text.length <= CONTEXTS_FILE.maxBytes, "fileTooLarge");
   let file;
   try {
+    if (isOverfull(text)) throw new Error("Overfull");
     file = JSON.parse(text.replace(/^\ufeff/, ""));
   } catch {
     const isOurs = text.slice(0, 1000).includes(`"${CONTEXTS_FILE.format}"`);
@@ -275,9 +311,10 @@ async function readContextsFile(file) {
   return {savedAt: file.savedAt, containers, contexts, archive: await read(file.archive), problems};
 }
 
-// The name as the user could have given it.
+// The name as the user could have given it, or "" when nothing of it shows.
 function readName(name) {
-  return cutText(withoutHiddenText(name).trim(), 80).trim();
+  const plain = cutText(withoutHiddenText(name).trim(), 80).trim();
+  return nameKey(plain) ? plain : "";
 }
 
 const problemText = text => (typeof text === "string" ? cutText(text, 200) : "");
@@ -286,7 +323,7 @@ const problemText = text => (typeof text === "string" ? cutText(text, 200) : "")
 async function readContext(raw, containerIds, note, pause) {
   const name = typeof raw?.name === "string" ? readName(raw.name) : "";
   if (!name || SchemaCheck.errors(CONTEXTS_FILE_SCHEMA, "Context", raw).length) {
-    note({kind: "context", context: problemText(raw?.name)});
+    note({kind: "context", context: nameKey(problemText(raw?.name)) && problemText(raw.name)});
     return null;
   }
   const groups = readGroups(raw.groups ?? [], () => note({kind: "group", context: name}));

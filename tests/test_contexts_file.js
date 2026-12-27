@@ -521,7 +521,19 @@ test("own pages load as #401 allows, and no address in a file leads to a control
     urls.map(([, path]) => `moz-extension://test/${path}`),
   );
   await s.load(fileOf([{name: "Other", tabs: [page(1, {url: "context-tree://evil/options.html#tools"})]}]));
-  assert.equal(s.context("Other").tabs[0].url, "moz-extension://test/evil/options.html");
+  assert.deepEqual(s.context("Other").tabs, []);
+  const refused = [
+    "context-tree:/_generated_background_page.html",
+    "context-tree:/%5fgenerated_background_page.html",
+    "context-tree:/x/../_generated_background_page.html#x",
+    "context-tree:/background.js",
+  ];
+  const tabs = [page(1), ...refused.map((url, index) => page(index + 2, {url}))];
+  const {problems} = await s.read(fileOf([{name: "Twice", tabs}]));
+  assert.deepEqual(
+    problems.list.map(({kind}) => kind),
+    refused.map(() => "address"),
+  );
 });
 
 test("odd trees are put right: loops, unknown parents, pins, split groups and very deep branches", async () => {
@@ -619,6 +631,144 @@ test("tools can neither save nor load files, and a loaded context gives none of 
     contexts.map(({name}) => name),
     ["Trip"],
   );
+});
+
+test("a tab that still loads is waited for, and named if its address stays unknown", async () => {
+  const saved = {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]};
+  const archive = {old: {...OLD, tabs: [tab("o1"), tab("o2", "o1", {url: "about:blank", title: "example.com/lost"})]}};
+  const s = await setup({
+    contexts: {work: saved, none: {id: "none", name: "None", tabs: []}},
+    archive,
+    live: ["work", "none"],
+  });
+  const [work, none] = s.firefox.windows.keys();
+  const loading = {url: "about:blank", status: "loading", active: false};
+  const {id} = await s.firefox.browser.tabs.create({windowId: work, title: "example.com/slow", ...loading});
+  await s.firefox.browser.tabs.create({windowId: work, title: "example.com/never", ...loading});
+  await s.firefox.browser.tabs.create({windowId: work, url: "about:blank", title: "New Tab"});
+  await s.firefox.browser.tabs.create({windowId: none, title: "example.com/first", ...loading});
+  setTimeout(() => {
+    Object.assign(s.firefox.tabs.get(id), {url: "https://example.com/slow", title: "Slow page", status: "complete"});
+  }, 300);
+  const {text, problems} = await s.save();
+  assert.deepEqual(problems, {
+    count: 3,
+    list: [
+      {kind: "loading", title: "example.com/never", context: "Work"},
+      {kind: "loading", title: "example.com/first", context: "None"},
+      {kind: "loading", title: "example.com/lost", context: "Old"},
+    ],
+  });
+  const {contexts, archive: archived} = JSON.parse(text);
+  assert.deepEqual(
+    contexts.find(({name}) => name === "Work").tabs.map(({url}) => url),
+    ["https://example.com/w1", "https://example.com/slow", "about:blank"],
+    "a tab that is really blank stays",
+  );
+  assert.equal(archived[0].tabs.length, 1);
+});
+
+test("saving counts the windows without a name that have something in them", async () => {
+  const s = await setup({contexts: {trip: TRIP}});
+  s.firefox.openWindow([{url: "about:newtab", active: true}]);
+  s.firefox.openWindow([{url: "moz-extension://test/options.html#tabs", active: true}]);
+  assert.equal((await s.save()).unnamed, 0);
+  s.firefox.openWindow([{url: "https://example.com/a", active: true}, {url: "https://example.com/b"}]);
+  assert.equal((await s.save()).unnamed, 1);
+});
+
+test("a full disk: what is saved already still goes into a file, and loading says it in our words", async () => {
+  const s = await setup({
+    contexts: {work: {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]}},
+    live: ["work"],
+  });
+  await s.save();
+  const [windowId] = s.firefox.windows.keys();
+  await s.firefox.browser.tabs.create({windowId, url: "https://example.com/new", title: "New"});
+  s.firefox.fault.storageSet = () => {
+    throw new Error("QuotaExceededError: raw");
+  };
+  const saved = await s.save();
+  assert.deepEqual([saved.isStale, saved.tabs], [true, 1]);
+  const reply = await s.h.request("contexts-file.load", {text: FIXTURE, contexts: [0]});
+  assert.equal(reply.code, "fileNotStored");
+});
+
+test("a file with millions of brackets is refused before it is parsed", async () => {
+  const s = await setup();
+  for (const [text, code] of [
+    ["[".repeat(3000000), "fileNotContexts"],
+    [`[${"[],".repeat(1000001)}1]`, "fileNotContexts"],
+    [
+      `{"format": "context-tree-contexts", "version": 1, "contexts": ${"[".repeat(200)}${"]".repeat(200)}}`,
+      "fileDamaged",
+    ],
+  ]) {
+    s.h.run("globalThis.parsed = 0; JSON.parse = text => { parsed++; return {}; }");
+    const reply = await s.h.request("contexts-file.read", {text});
+    assert.deepEqual([reply.code, s.h.run("parsed")], [code, 0]);
+  }
+  const brackets = fileOf([{name: "In text", tabs: [page(1, {title: `\\"${"[{".repeat(400)}`})]}]);
+  assert.equal((await (await setup()).read(brackets)).contexts.length, 1, "brackets in a text don't count");
+});
+
+test("an own address that is too long, and a name that doesn't show, take only their own entry along", async () => {
+  const s = await setup();
+  // Node takes any length, Firefox does not.
+  s.h.run("URL.canParse = (canParse => url => url.length < 1048576 && canParse(url))(URL.canParse.bind(URL))");
+  const tabs = [
+    page(1),
+    page(2, {url: `context-tree:/group.html#${"x".repeat(1500000)}`}),
+    page(3, {url: `data:text/plain,${"<".repeat(900000)}`}),
+  ];
+  const {contexts, problems} = await s.read(
+    fileOf([
+      {name: "Long", tabs},
+      {name: "\u200b\u2063", tabs: []},
+    ]),
+  );
+  assert.deepEqual(contexts, [{name: "Long", tabs: 1}]);
+  assert.deepEqual(
+    problems.list.map(({kind, context}) => [kind, context]),
+    [
+      ["address", "Long"],
+      ["address", "Long"],
+      ["context", ""],
+    ],
+  );
+});
+
+test("containers: tabs that go into the user's own are counted, and at most 100 are created", async () => {
+  const s = await setup({containers: WORK});
+  const containers = [
+    {id: 200, name: "Work", color: "blue", icon: "briefcase"},
+    ...Array.from({length: 101}, (_, index) => ({id: index + 1, name: `C${index}`, color: "red", icon: "pet"})),
+  ];
+  const tabs = containers.map(({id}) => page(id, {container: id}));
+  const text = fileOf(
+    [
+      {name: "Many", tabs},
+      {name: "Few", tabs: tabs.slice(0, 101)},
+    ],
+    {containers},
+  );
+  assert.deepEqual((await s.read(text)).contexts[0].existing, {0: 1});
+  const reply = await s.h.request("contexts-file.load", {text, contexts: [0], createContainers: true});
+  assert.equal(reply.code, "fileTooManyContainers");
+  assert.deepEqual([s.contexts(), s.firefox.identities.length], [[], 1]);
+  await s.ok("contexts-file.load", {text, contexts: [1], createContainers: true});
+  assert.equal(s.firefox.identities.length, 101);
+});
+
+test("5,000 contexts load without comparing all names for each", async () => {
+  const s = await setup();
+  s.h.run("globalThis.keys = 0; nameKey = (key => name => { keys++; return key(name); })(nameKey)");
+  const text = fileOf(
+    Array.from({length: 5000}, (_, index) => ({name: index % 2 ? "Same" : `Name ${index}`, tabs: []})),
+  );
+  await s.load(text);
+  assert.equal(new Set(s.contexts().map(({name}) => name)).size, 5000);
+  assert.ok(s.h.run("keys") < 100000, `${s.h.run("keys")} names compared`);
 });
 
 // ---------- Random contexts and files ----------
