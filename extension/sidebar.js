@@ -1345,10 +1345,13 @@ function groupDropTarget(event) {
   while (entry && entry.parentElement !== treeElement) entry = rowEntry(entry.parentElement);
   const last = treeElement.lastElementChild;
   if (!entry && last && event.clientY >= last.getBoundingClientRect().bottom) entry = last;
+  const beside = entry ? {} : nextCard(event);
+  entry ??= beside.card;
   const tab = tabsById.get(entry?.dataset.tabId);
   const group = groupsById.get(entry?.dataset.groupId);
   if ((!tab && !group) || tab?.pinned || (group && group.id === draggedGroupId)) return {};
   const {top, height} = entry.getBoundingClientRect();
+  if (beside.card) return {row: entry, group, position: beside.position};
   return {row: entry, tab, group, position: event.clientY - top < height / 2 ? "before" : "after"};
 }
 
@@ -1765,7 +1768,7 @@ function onDrop(event) {
     void action(async () => {
       const {moved} = await call(wholeGroup ? "group.move" : "tab.move", params);
       if (savedContextName) showNamedStatus(savedContextName, mark => tp("sidebarMovedTabs", moved, mark));
-      else showStatus(tp("sidebarMovedTabsUnnamed", moved));
+      else showStatus(tp("sidebarMovedTabsHere", moved));
     });
     return;
   }

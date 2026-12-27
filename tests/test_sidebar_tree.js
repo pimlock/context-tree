@@ -1007,7 +1007,7 @@ test("dragging a pinned tab sets both tab and pinned MIME types; cross-window dr
     preventDefault() {},
   });
   await settle();
-  assert.match(unnamed.document.getElementById("status").textContent, /Moved 1 tab to the context\./);
+  assert.match(unnamed.document.getElementById("status").textContent, /Moved 1 tab to this window\./);
 
   // CSS styles include #tree[data-drop-target="append"] and forced-colors override
   const css = readFileSync(join(__dirname, "../extension/sidebar.css"), "utf8");
@@ -2842,8 +2842,8 @@ test("a group dragged from another window moves whole, and a tab dropped on a gr
 
 // Drags a tab over `target` at `clientY`, where each row is 28px high, and returns where it shows that it would land:
 // [row, position], with "in group" for the group's top level. `drop` then drops it there. With a `groupId`, it drags a group
-// of another window.
-function dragTab(page, {tabId, windowId, groupId}) {
+// of another window, and with a `localGroupId` one of this window.
+function dragTab(page, {tabId, windowId, groupId, localGroupId}) {
   const type = `application/x-context-tree-${groupId ? "group" : "tab"}`;
   const payload = {windowId: windowId ?? 7, ...(groupId ? {groupId} : {tabId, pinned: false})};
   const dataTransfer = {
@@ -2852,7 +2852,8 @@ function dragTab(page, {tabId, windowId, groupId}) {
     getData: name => (name === type ? JSON.stringify(payload) : ""),
   };
   if (windowId === undefined) {
-    const target = page.run(`rowCache.get("${tabId}").row`).querySelector(".tab");
+    const id = localGroupId ? `group:${localGroupId}` : tabId;
+    const target = page.run(`rowCache.get("${id}").row`).querySelector(".tab");
     page.tree.ondragstart({target, clientX: 0, clientY: 0, dataTransfer});
   }
   const event = (target, clientY) => ({target, clientX: 9, clientY, dataTransfer, preventDefault() {}});
@@ -2905,6 +2906,48 @@ test("a group dragged from another window shows where it goes, and goes there (#
   assert.deepEqual(onPinned.drop(first, 2), [undefined, undefined, undefined]);
   assert.deepEqual(onPinned.over(pinned.tree, 140), ["tree", "append"], "below them it goes to the end");
   assert.deepEqual(onPinned.drop(pinned.tree, 140), ["group.move", undefined, undefined]);
+});
+
+test("a tab or group dropped into a window without a name says how many went to this window", async () => {
+  for (const [name, moved, expected] of [
+    [null, 1, "Moved 1 tab to this window."],
+    [null, 3, "Moved 3 tabs to this window."],
+    ["Trip", 3, "Moved 3 tabs to Trip."],
+  ]) {
+    for (const dragged of [{groupId: 3}, {tabId: "x"}]) {
+      const reply = () => ({moved});
+      const page = groupedTree({"group.move": reply, "tab.move": reply});
+      page.run(`savedContextName = ${JSON.stringify(name)}`);
+      dragTab(page, {windowId: 9, ...dragged}).drop(page.run('rowCache.get("a").row'), 2);
+      await settle();
+      assert.equal(page.document.getElementById("status").textContent.replace(/[^\w .]/g, ""), expected);
+    }
+  }
+});
+
+test("a dragged group has a place in the gap beside another group", () => {
+  for (const isOther of [false, true]) {
+    const page = groupedTree({"group.move": () => ({moved: 1})});
+    const row = id => page.run(`rowCache.get("${id}").row`);
+    let around = {};
+    page.document.elementFromPoint = (_, y) => (y !== 20 && around[y < 20 ? "above" : "below"]) || page.tree;
+    const drag = dragTab(page, isOther ? {windowId: 9, groupId: 3} : {localGroupId: 8});
+    const method = isOther ? "group.move" : "group.place";
+    for (const [above, below, position] of [
+      ["d", "e", "after"],
+      ["a", "group:7", "before"],
+    ]) {
+      around = {above: row(above), below: row(below)};
+      assert.deepEqual(drag.over(page.tree, 20), ["group:7", position]);
+    }
+    assert.deepEqual(drag.drop(page.tree, 20), [method, 7, "before"]);
+    if (!isOther) dragTab(page, {localGroupId: 8});
+    around = {above: row("a"), below: row("e")};
+    assert.equal(drag.over(page.tree, 20), null, "between two tabs there is no gap to mark");
+    if (isOther) continue;
+    around = {above: row("group:8")};
+    assert.equal(drag.over(page.tree, 20), null, "it is there already");
+  }
 });
 
 test("a dragged tab has places at a group's top level, and shows which one it would take (#276)", () => {
