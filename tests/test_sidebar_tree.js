@@ -2200,6 +2200,28 @@ test("the park question says what goes: tabs, newer pages, or both, and can keep
   }
 });
 
+test("a question says that pages of unknown age are replaced too, also when others are known (#486)", async () => {
+  const sentence = /Pages opened later in its other tabs are replaced too\./;
+  for (const [loss, isThere] of [
+    [{drops: lostTabs(1), mayReplacePages: true}, true],
+    [{drops: lostTabs(1), mayReplacePages: false}, false],
+    [{drops: lostTabs(1), newerPages: newPages(1), mayReplacePages: true}, true],
+    [{newerPages: newPages(1), mayReplacePages: true}, true],
+    [{mayReplacePages: true}, false],
+  ]) {
+    const page = sidebar({contexts: [{id: "work", windowId: 7, name: "Work", ...loss}]});
+    const {answer} = parkDialog(page);
+    page.run("windowId = 7");
+    await page.run("render()");
+    const parking = page.run("saveContext(true)");
+    await settle();
+    const {textContent} = page.document.getElementById("park-loss");
+    assert.equal(sentence.test(textContent), isThere, textContent);
+    await answer("cancel");
+    await parking;
+  }
+});
+
 test("the archive question can keep newer pages, and its keys do (#486)", async () => {
   const page = sidebar({
     contexts: [{id: "work", windowId: 7, name: "Work", drops: [], newerPages: newPages(2)}],

@@ -1679,7 +1679,7 @@ for (const from of ["older", "newer"]) {
     await open(h, page("just now"), {windowId: older, title: "Just now"});
     const windowId = from === "older" ? older : newer;
     const listed = (await ask(h, "context.list", {windowId})).find(({id}) => id === "work");
-    assert.deepEqual(listed.archive, {windows: 2, windowId: newer, drops: [], newerPages: []});
+    assert.deepEqual(listed.archive, {windows: 2, windowId: newer, drops: [], newerPages: [], mayReplacePages: false});
     await ask(h, "context.archive", {windowId, contextId: "work", note: "Done"});
     assert.deepEqual([firefox.windows.has(older), firefox.windows.has(newer)], [false, false]);
     assert.equal(firefox.storage["contexts.v1"].work, undefined);
@@ -4201,6 +4201,105 @@ test("parking asks nothing about pages unless the saved one is surely newer (#48
   assert.deepEqual(await newerOf(again, older), ["a"], "also after a restart");
 });
 
+test("a window's own page is no newer one, however often the user saved the window since (#486)", async () => {
+  for (const [between, names] of [
+    [null, []],
+    ["restart", []],
+    [null, ["Trip", "Journey", "Work"]],
+    ["restart", ["Trip", "Journey", "Work"]],
+    ["comes back", ["Trip", "Journey", "Work"]],
+  ]) {
+    let h = await settled(setup());
+    parkedWindowsReopen(h);
+    let first = windowOf(h);
+    await goesOn(h, first, "a", "a saved");
+    await pass(h, 20000);
+    // Each of these gives the window a new name.
+    for (const name of names) await ask(h, "context.bind", {windowId: first, name});
+    await pass(h, 20000);
+    if (between === "restart") {
+      h = await restart(h);
+      parkedWindowsReopen(h);
+      await pass(h, 20000);
+    } else if (between) {
+      await closeWindow(h, first);
+      h.firefox.events.windows.onRemoved.fire(first);
+      first = await reopenWindow(h, first);
+      await pass(h, 20000);
+    }
+    // Too late to be saved.
+    await goesOn(h, first, "a", "a newest");
+    await closeWindow(h, first);
+    h.firefox.events.windows.onRemoved.fire(first);
+    const {windowId: later} = await ask(h, "context.open", {contextId: "work"});
+    await pass(h, 700);
+    await view(h, later, itemOf(h, later, "a"));
+    await goesOn(h, later, "b");
+    await pass(h, 20000);
+    await closeWindow(h, later);
+    h.firefox.events.windows.onRemoved.fire(later);
+    const older = await reopenWindow(h, first);
+    await pass(h, 700);
+    assert.equal(itemOf(h, older, "a").url, page("a newest"));
+    assert.equal(nodeOf(h, "a").url, page("a saved"));
+    assert.deepEqual(await newerOf(h, older), ["b"], `${between}, saved ${names.length} times`);
+  }
+});
+
+test("a page from an even earlier window is no newer one, although it was looked at later (#486)", async () => {
+  // The saved page is from the first window, and the second one went on too late to be saved.
+  const {h, older: first} = await olderPages(() => {});
+  await pass(h, 700);
+  await goesOn(h, first, "a", "a saved");
+  await ask(h, "context.park", {windowId: first});
+  const {windowId: second} = await ask(h, "context.open", {contextId: "work"});
+  await pass(h, 20000);
+  await goesOn(h, second, "a", "a newest");
+  await closeWindow(h, second);
+  h.firefox.events.windows.onRemoved.fire(second);
+  const {windowId: third} = await ask(h, "context.open", {contextId: "work"});
+  await pass(h, 700);
+  await view(h, third, itemOf(h, third, "a"));
+  await goesOn(h, third, "b");
+  await pass(h, 20000);
+  await ask(h, "context.park", {windowId: third});
+  const older = await reopenWindow(h, second);
+  await pass(h, 700);
+  assert.deepEqual([itemOf(h, older, "a").url, nodeOf(h, "a").url], [page("a newest"), page("a saved")]);
+  assert.deepEqual(await newerOf(h, older), ["b"]);
+});
+
+test("after newer pages were kept, the window that was current is asked about too (#486)", async () => {
+  const {h, older, newer} = await twoWindows();
+  await goesOn(h, older, "a", "a newest");
+  await pass(h, 700);
+  assert.deepEqual((await listedOf(h, newer)).older, false);
+  await ask(h, "context.park", {windowId: older, keeps: true});
+  await pass(h, 20000);
+  assert.equal(nodeOf(h, "a").url, page("a newest"), "the other window doesn't take it back");
+  assert.deepEqual(await newerOf(h, newer), ["a"]);
+  assert.equal((await h.request("context.park", {windowId: newer})).code, "savedPagesNewer");
+});
+
+test("pages saved by an earlier version may be newer, so a question about lost tabs says it (#486)", async () => {
+  const change = async (h, windowId) => {
+    await goesOn(h, windowId, "a");
+    await open(h, page("later"), {windowId, title: "Later"});
+  };
+  const {h, older} = await olderPages(change);
+  await pass(h, 700);
+  assert.equal((await listedOf(h, older)).mayReplacePages, false, "it is known");
+  for (const node of stored(h).tabs) delete node.pageFrom;
+  const {drops, newerPages, mayReplacePages} = await listedOf(h, older);
+  assert.deepEqual([drops.length, newerPages, mayReplacePages], [1, [], true]);
+  // In the current window, and when the pages are the same, there is nothing to say.
+  const current = await settled(setup());
+  assert.equal((await listedOf(current, windowOf(current))).mayReplacePages, false);
+  const same = await olderPages((at, windowId) => open(at, page("later"), {windowId, title: "Later"}));
+  await pass(same.h, 700);
+  assert.equal((await listedOf(same.h, same.older)).mayReplacePages, false);
+});
+
 test("nothing is asked about pages while it is open whether a window is older after a crash (#486)", async () => {
   const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
   await pass(h, 700);
@@ -4265,6 +4364,8 @@ async function randomPages(seed) {
   const changedHere = new Set();
   // The user parked an older window as it is, or went on in two windows at once. Then nobody knows how old some pages are.
   let isMixedUp = false;
+  // A window went on to a page too late for it to be saved, and what it then has is of unknown age for the others.
+  let isUnsaved = false;
   const numberOf = url => Number(/\/v(\d+)$/.exec(url)?.[1] ?? 0);
   const windowsOf = () => [...h.firefox.windows.values()].flatMap(win => (win.contextId === "work" ? [win.id] : []));
   const at = step => `seed ${seed}, step ${step}`;
@@ -4284,11 +4385,7 @@ async function randomPages(seed) {
       if (!older || open.length > 1) continue;
       for (const {metadata, url} of h.firefox.windowTabs(windowId)) {
         if (changedHere.has(`${windowId} ${metadata.id}`)) continue;
-        const {pageFrom} = saved.get(metadata.id) ?? {};
-        if (isMixedUp) continue;
-        // This window was opened from the one that the page is from, where the user went on later.
-        const names = h.firefox.windows.get(windowId).values.contextWindow ?? [];
-        if (names.some(name => name.startsWith(pageFrom ?? "-"))) continue;
+        if (isMixedUp || (isUnsaved && !saved.get(metadata.id)?.pageFrom)) continue;
         const isNewer = numberOf(saved.get(metadata.id)?.url ?? "") > numberOf(url);
         const isListed = newerPages.some(({id}) => id === metadata.id);
         assert.equal(isListed, isNewer, `${at(step)}: ${metadata.id}`);
@@ -4300,7 +4397,7 @@ async function randomPages(seed) {
     if (windowsOf().length > 1) isMixedUp = true;
     const open = await check(step);
     const windowId = pick(open);
-    const choice = Math.floor(random() * 8);
+    const choice = Math.floor(random() * 9);
     if (!windowId || (choice === 0 && closed.length)) {
       const isOld = closed.length && random() < 0.7;
       if (isOld) {
@@ -4318,8 +4415,6 @@ async function randomPages(seed) {
     else if (choice === 5) {
       const {older, newerPages = [], drops = []} = open.length === 1 ? await listedOf(h, windowId) : {};
       const saved = new Map(stored(h).tabs.map(({id, url}) => [id, url]));
-      const from = new Map(stored(h).tabs.map(({id, pageFrom}) => [id, pageFrom]));
-      const names = h.firefox.windows.get(windowId).values.contextWindow ?? [];
       const keeps = random() < 0.7;
       const agreed = keeps ? {keeps} : {drops: drops.map(({id}) => id), replaces: newerPages.map(({id}) => id)};
       const reply = await h.request("context.park", {windowId, ...agreed});
@@ -4329,14 +4424,23 @@ async function randomPages(seed) {
       // Nothing that was known to be newer goes when it is kept, nor otherwise without being named.
       for (const {id, url} of stored(h).tabs) {
         const isNamed = !keeps && newerPages.some(node => node.id === id);
-        const isOwn = names.some(name => name.startsWith(from.get(id) ?? "-"));
-        const isMixed = isOwn || isMixedUp || changedHere.has(`${windowId} ${id}`);
+        const isMixed = isMixedUp || changedHere.has(`${windowId} ${id}`);
         if (reply.ok && !isNamed && !isMixed && open.length === 1) {
           assert.ok(numberOf(url) >= numberOf(saved.get(id) ?? ""), `${at(step)}: ${id} went back to ${url}`);
         }
       }
+    } else if (choice === 8) {
+      // The user saves the current window, which gives it a new name.
+      if ((await listedOf(h, windowId)).older) continue;
+      for (let times = 1 + Math.floor(random() * 3); times; times--) {
+        await ask(h, "context.bind", {windowId, name: `Name ${++count}`});
+      }
     } else if (choice === 6) {
-      await pass(h, 700);
+      // Sometimes too soon for the last page to be saved.
+      if (random() < 0.5) {
+        await goesOn(h, windowId, "b", `v${++count}`);
+        isUnsaved = true;
+      } else await pass(h, 700);
       await closeWindow(h, windowId);
       h.firefox.events.windows.onRemoved.fire(windowId);
       closed.push(windowId);

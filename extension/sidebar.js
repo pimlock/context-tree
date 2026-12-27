@@ -6,7 +6,7 @@ let refreshTimer;
 let viewRevision = 0;
 let savedContextId;
 // The saved tabs that parking this window would remove from its context, as {id, title}.
-// {drops, newerPages}: what parking this window would take from its context.
+// What parking this window would take from its context.
 let savedContextLoss = {drops: [], newerPages: []};
 // {windows, windowId, drops, newerPages}: what archiving does when the context has several windows, or null.
 let savedContextArchive = null;

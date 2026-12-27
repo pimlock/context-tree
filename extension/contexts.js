@@ -526,7 +526,7 @@ async function closeContext(context, deleting, keeps = false) {
       const result = await (context.draft ? context.draft.saving(park) : park());
       if (result.saved) {
         context.windowId = null;
-        Object.assign(context, {drops: [], newerPages: []});
+        Object.assign(context, parkLoss({}));
         context.tabs = result.tabs;
         // An untouched empty context stays empty: its blank tab was not saved.
         if (!result.tabs) tabs = tabs.filter(tab => tab.contextId !== context.id);

@@ -5146,5 +5146,8 @@
   },
   "archiveAsItIs": {
     "message": "Archive as it is"
+  },
+  "parkReplacesPages": {
+    "message": "Pages opened later in its other tabs are replaced too."
   }
 }

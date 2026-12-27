@@ -612,12 +612,14 @@ async function capture(context, windowId, {isAuto = false, keep = null} = {}) {
   if (keep) snapshot.tabs = withKeptPages(tabs, keep, Date.parse(context.savedAt) || 0);
   if (!isAuto) snapshot = await withTabsElsewhere(windowId, context, snapshot, keep?.tabs);
   const goneOn = await tabsGoneOn(windowId, context, tree);
-  if (!keep) await followWindow(windowId, context, tree, {isAuto});
-  // The context has the other pages from these tabs now.
-  else for (const {id, tabId} of tree) if (!keep.pages.has(id)) await forgetFirstLook(tabId);
+  // Before the window gets its name, after which it must not close.
+  const origin = keep ? await originOf(windowId) : await currentOrigin(windowId, true);
   // Kept tabs and pages are as they were saved, so they stay from where they are.
-  const name = (await namesOf(windowId)).at(-1);
-  snapshot.tabs = withPageOrigins(snapshot.tabs, context.tabs, name, id => goneOn.has(id));
+  snapshot.tabs = withPageOrigins(snapshot.tabs, context.tabs, origin, id => goneOn.has(id));
+  const others = currentWindowsBeside(windowId, context.id);
+  if (!keep) await followWindow(windowId, context, tree, {isAuto});
+  else await takeUnkeptPages(context.id, tree, keep);
+  makeOlder(others);
   return {snapshot, browserTabs: tree, summary: {saved: true, tabs: snapshot.tabs.length}};
 }
 
@@ -1491,7 +1493,9 @@ async function dispatch({v, method, params = {}} = {}) {
             tabs: windowId === null ? tabs.length : liveCount(windowId),
             windowId,
             older: windowId !== null && (await isOlderWindow(windowId, {...context, tabs})),
-            ...(windowId === null ? {drops: [], newerPages: []} : await parkingLoss(windowId, {...context, tabs})),
+            ...(windowId === null
+              ? {drops: [], newerPages: [], mayReplacePages: false}
+              : await parkingLoss(windowId, {...context, tabs})),
             archive: await archivePlan(windows, {...context, tabs}, params.windowId),
             lastUsedAt: usage[context.id] ?? tabs.reduce((latest, tab) => Math.max(latest, tab.lastUsedAt ?? 0), 0),
           };

@@ -561,10 +561,6 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
   }
   const before = savedWindows.get(windowId);
   const wasCurrent = before?.contextId === context.id && before.isCurrent;
-  // Another window becomes an older one. The next save looks at its tabs, before the user goes on there (`takeFirstLook`).
-  for (const [id, other] of savedWindows) {
-    if (other.contextId === context.id && other.isCurrent && id !== windowId) noteWindowChange(id);
-  }
   // The context has these tabs' own data from now on. Before the window gets its name, after which it must not close.
   for (const {tabId} of tabs) await forgetFirstLook(tabId);
   let {name, names = []} = before ?? {};
@@ -699,7 +695,7 @@ async function withLiveTabs(context, window, {isElsewhere, isClosed, savedByUser
   });
   const merged = isCurrent ? currentTree(context, windowId, live, gone) : olderTree(context, tree, live, gone);
   const marked = markAutoSaved(withoutTabIds(merged), context.tabs, savedByUser);
-  const tabs = isCurrent ? withPageOrigins(marked, context.tabs, savedWindows.get(windowId).name) : marked;
+  const tabs = isCurrent ? withPageOrigins(marked, context.tabs, await currentOrigin(windowId)) : marked;
   const known = isCurrent ? [...(context.groups ?? []), ...groups] : [...groups, ...(context.groups ?? [])];
   const kept = groupsOf(tabs, known);
   const {groups: _, ...rest} = context;

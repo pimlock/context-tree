@@ -7,13 +7,14 @@ const PARK_LOSS_TITLES = 5;
 // Fewer when there are two lists.
 const PARK_LOSS_TITLES_BOTH = 3;
 
-// What a context would lose, {drops, newerPages}, both as {id, title}.
-const parkLoss = ({drops = [], newerPages = []}) => ({drops, newerPages});
+// What a context would lose: {drops, newerPages}, both as {id, title}, and `mayReplacePages`, whether other pages can be newer
+// too. Nothing is asked about those alone.
+const parkLoss = ({drops = [], newerPages = [], mayReplacePages = false}) => ({drops, newerPages, mayReplacePages});
 const hasParkLoss = ({drops, newerPages}) => drops.length + newerPages.length > 0;
 
 // Fills the box, which stays away when nothing goes. A dialog reads it aloud with aria-describedby, also while it is
 // hidden, so it is emptied then. `open` runs when the user would rather have the tabs back.
-function showParkLoss(box, {drops, newerPages}, open) {
+function showParkLoss(box, {drops, newerPages, mayReplacePages}, open) {
   box.hidden = !drops.length && !newerPages.length;
   box.replaceChildren();
   if (box.hidden) return;
@@ -30,14 +31,19 @@ function showParkLoss(box, {drops, newerPages}, open) {
     if (tabs.length > count) list.append(make("li", tp("paletteMore", tabs.length - count)));
     return list;
   };
+  const withOthers = text => (mayReplacePages ? `${text} ${t("parkReplacesPages")}` : text);
   if (!newerPages.length) {
     const button = make("button", tp("openMissingTabs", drops.length));
     button.type = "button";
     button.onclick = open;
-    return box.append(make("p", tp("parkDropsTabs", drops.length)), titles(drops), button);
+    return box.append(make("p", withOthers(tp("parkDropsTabs", drops.length))), titles(drops), button);
   }
   if (isBoth) box.append(make("p", tp("parkMissingTabs", drops.length)), titles(drops));
-  box.append(make("p", tp("parkNewerPages", newerPages.length)), titles(newerPages), make("p", t("parkLosesRest")));
+  box.append(
+    make("p", tp("parkNewerPages", newerPages.length)),
+    titles(newerPages),
+    make("p", withOthers(t("parkLosesRest"))),
+  );
 }
 
 // The buttons of such a question: `keep` is there only for newer pages, and is then the main one (see the styles). `labels` has the text of

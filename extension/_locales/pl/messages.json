@@ -6280,5 +6280,8 @@
   },
   "archiveAsItIs": {
     "message": "Archiwizuj tak, jak jest"
+  },
+  "parkReplacesPages": {
+    "message": "Strony otwarte później w pozostałych kartach też zostaną zastąpione."
   }
 }
