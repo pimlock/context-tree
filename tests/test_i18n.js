@@ -533,10 +533,16 @@ test("every message keeps the marks of a title inside it, and reads right-to-lef
   );
 });
 
+test("the add-on's description has at most 132 characters, which is Chrome's limit", () => {
+  for (const locale of ["en", "pl"]) {
+    const {length} = readMessages(locale).extensionDescription.message;
+    assert.ok(length > 0 && length <= 132, `${locale}: ${length}`);
+  }
+});
+
 test("texts about tools say tool, not client or CLI (#398)", () => {
   // Tools read the first ones, whose word is the API's. The others name the command itself, or are words to search for.
-  const kept =
-    /^(error_api\w+|extensionDescription|commandConnectLocalClientsDetail(NoAlfred)?|commandToolsKeywords|optionsToolsKeywords)$/;
+  const kept = /^(error_api\w+|commandConnectLocalClientsDetail(NoAlfred)?|commandToolsKeywords|optionsToolsKeywords)$/;
   for (const [locale, word] of [
     ["en", /\bclients?\b|\bCLI\b/i],
     ["pl", /klien[tc]|\bCLI\b/i],
