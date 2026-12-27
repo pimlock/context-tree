@@ -11,18 +11,24 @@
 //   TAGS=... RELEASED=... node scripts/release.js unreleased-tags
 //                                                    # newline lists in, release tags newer than every
 //                                                    # GitHub Release out, oldest first
+//   node scripts/release.js notes [--amo] [vX.Y.Z]   # print release-notes.md for GitHub, or in the Markdown that
+//                                                    # addons.mozilla.org knows; fail if it is for another version
 //   node scripts/release.js add-update FILE X.Y.Z URL SHA256
-//                                                    # prepend an entry to a Firefox updates.json
+//                                                    # prepend an entry to a Firefox updates.json, and write its
+//                                                    # release notes next to it, as release-notes/X.Y.Z.html
 // Releases use plain X.Y.Z. Firefox versions cannot carry pre-release suffixes such as -beta,
 // and AMO refuses to sign a version twice, so every release must be strictly newer.
 "use strict";
 
 const {execFileSync} = require("node:child_process");
-const {readFileSync, writeFileSync} = require("node:fs");
-const {join} = require("node:path");
+const {mkdirSync, readFileSync, writeFileSync} = require("node:fs");
+const {dirname, join} = require("node:path");
 
 const ROOT = join(__dirname, "..");
 const MANIFEST = join(ROOT, "extension", "manifest.json");
+const NOTES = join(ROOT, "release-notes.md");
+// What addons.mozilla.org accepts as the notes of a version.
+const AMO_NOTES_LIMIT = 3000;
 const ADDON_ID = "context-tree@pimlock.github.io";
 const PLACEHOLDER_VERSION = "0.0.0";
 const VERSION_PATTERN = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
@@ -114,7 +120,89 @@ function unreleasedTags(tags, released) {
   return pending.sort((a, b) => compareVersions(a.version, b.version)).map(entry => entry.tag);
 }
 
-function addUpdate(text, {version, link, sha256, addonId = ADDON_ID}) {
+// The notes without their first line, which names the version they are for. Without a `version`, any will do.
+function releaseNotes(text, version) {
+  const [, heading, notes] = /^# (.*)\n([\s\S]*)$/.exec(text) ?? [];
+  if (!notes?.trim()) throw new Error('release-notes.md must start with "# X.Y.Z" and have notes below it.');
+  parseVersion(heading);
+  if (version !== undefined && heading !== version) {
+    throw new Error(
+      `release-notes.md is for ${heading}, not ${version}. Write the notes for ${version} there and merge them first.`,
+    );
+  }
+  return notes.trim();
+}
+
+// The notes as blocks of lines: {heading}, {items} and {text}. Each paragraph and item is one line.
+function noteBlocks(notes) {
+  const blocks = [];
+  for (const line of notes.split("\n")) {
+    if (!line.trim()) continue;
+    if (line.startsWith("## ")) blocks.push({heading: line.slice(3)});
+    else if (line.startsWith("- ")) {
+      if (!blocks.at(-1)?.items) blocks.push({items: []});
+      blocks.at(-1).items.push(line.slice(2));
+    } else if (/^(\s|#|[*+>|]\s|\d+[.)]\s|```|---)/.test(line)) {
+      throw new Error(`release-notes.md can have ## headings, - lists and paragraphs of one line each, not "${line}".`);
+    } else blocks.push({text: line});
+  }
+  return blocks;
+}
+
+function noteHtml(text) {
+  const escaped = text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`);
+  return escaped
+    .split(/(`[^`]+`)/)
+    .map(part =>
+      /^`.+`$/.test(part)
+        ? `<code>${part.slice(1, -1)}</code>`
+        : part
+            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+            .replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g, '<a href="$2">$1</a>'),
+    )
+    .join("");
+}
+
+// The page that Firefox shows as Release Notes in its Add-ons Manager. Firefox keeps the headings, lists and links, and
+// drops the title, scripts and styles.
+function notesPage(notes, version) {
+  const body = noteBlocks(notes).map(({heading, items, text}) => {
+    if (heading) return `<h2>${noteHtml(heading)}</h2>`;
+    if (items) return `<ul>\n${items.map(item => `<li>${noteHtml(item)}</li>\n`).join("")}</ul>`;
+    return `<p>${noteHtml(text)}</p>`;
+  });
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Context Tree ${version}</title>
+</head>
+<body>
+${body.join("\n")}
+</body>
+</html>
+`;
+}
+
+// addons.mozilla.org's Markdown has no headings.
+function amoNotes(notes) {
+  const blocks = noteBlocks(notes).map(
+    ({heading, items, text}) => text ?? (heading ? `**${heading}**` : items.map(item => `- ${item}`).join("\n")),
+  );
+  const result = `${blocks.join("\n\n")}\n`;
+  if (result.length > AMO_NOTES_LIMIT) {
+    throw new Error(`release-notes.md has ${result.length} characters; addons.mozilla.org takes ${AMO_NOTES_LIMIT}.`);
+  }
+  return result;
+}
+
+// The site of updates.json, which the docs share.
+function notesUrl(version) {
+  return new URL(`release-notes/${version}.html`, JSON.parse(readFileSync(MANIFEST, "utf8")).homepage_url).href;
+}
+
+function addUpdate(text, {version, link, sha256, info, addonId = ADDON_ID}) {
   parseVersion(version);
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error("SHA-256 must be 64 lowercase hex characters.");
   if (!/^https:\/\//.test(link)) throw new Error("update_link must be an https URL.");
@@ -129,7 +217,12 @@ function addUpdate(text, {version, link, sha256, addonId = ADDON_ID}) {
     if (existing.update_link === link && existing.update_hash === `sha256:${sha256}`) return text;
     throw new Error(`updates.json already lists version ${version} with a different package.`);
   }
-  updates.unshift({version, update_link: link, update_hash: `sha256:${sha256}`});
+  updates.unshift({
+    version,
+    update_link: link,
+    update_hash: `sha256:${sha256}`,
+    ...(info && {update_info_url: info}),
+  });
   return `${JSON.stringify(data, null, 2)}\n`;
 }
 
@@ -213,15 +306,28 @@ function main([command, ...args]) {
       process.stdout.write(tag === undefined ? text : setManifestVersion(text, versionFromTag(tag)));
       return;
     }
+    case "notes": {
+      const isAmo = args[0] === "--amo";
+      const [tag] = isAmo ? args.slice(1) : args;
+      const notes = releaseNotes(readFileSync(NOTES, "utf8"), tag && versionFromTag(tag));
+      // Both forms are checked, so that a release does not stop later at the one it needs.
+      const amo = amoNotes(notes);
+      process.stdout.write(isAmo ? amo : `${notes}\n`);
+      return;
+    }
     case "add-update": {
       const [file, version, link, sha256] = args;
+      const notes = releaseNotes(readFileSync(NOTES, "utf8"), version);
       let text = "";
       try {
         text = readFileSync(file, "utf8");
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
-      writeFileSync(file, addUpdate(text, {version, link, sha256}));
+      writeFileSync(file, addUpdate(text, {version, link, sha256, info: notesUrl(version)}));
+      const page = join(dirname(file), "release-notes", `${version}.html`);
+      mkdirSync(dirname(page), {recursive: true});
+      writeFileSync(page, notesPage(notes, version));
       return;
     }
     case "unreleased-tags": {
@@ -239,7 +345,7 @@ function main([command, ...args]) {
     }
     default:
       throw new Error(
-        "Usage: release.js next-version [auto|patch|minor|major] | verify-tag vX.Y.Z | tag-version vX.Y.Z | stamp vX.Y.Z | listed-manifest [vX.Y.Z] | unreleased-tags | add-update FILE X.Y.Z URL SHA256",
+        "Usage: release.js next-version [auto|patch|minor|major] | verify-tag vX.Y.Z | tag-version vX.Y.Z | stamp vX.Y.Z | listed-manifest [vX.Y.Z] | unreleased-tags | notes [--amo] [vX.Y.Z] | add-update FILE X.Y.Z URL SHA256",
       );
   }
 }
@@ -256,13 +362,16 @@ if (require.main === module) {
 module.exports = {
   PLACEHOLDER_VERSION,
   addUpdate,
+  amoNotes,
   bumpFromCommits,
   checkNewer,
   compareVersions,
   latestReleased,
   listedManifest,
   nextVersion,
+  notesPage,
   parseVersion,
+  releaseNotes,
   setManifestVersion,
   unreleasedTags,
   versionFromTag,

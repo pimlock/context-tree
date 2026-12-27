@@ -8,7 +8,7 @@
     "description": "Extension name. Usually left untranslated."
   },
   "extensionDescription": {
-    "message": "Name windows as contexts, park and reopen them, and organize tabs in a tree with notes, a command palette, and a local CLI."
+    "message": "See your tabs as a tree, name windows for what you’re doing, and put them away until you need them again."
   },
   "commandOpenContexts": {
     "message": "Open Contexts"

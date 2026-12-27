@@ -6,7 +6,7 @@
     "message": "Context Tree"
   },
   "extensionDescription": {
-    "message": "Nazywaj okna jako konteksty, parkuj je i otwieraj ponownie oraz porządkuj karty w drzewie z notatkami, paletą poleceń i lokalnym CLI."
+    "message": "Zobacz karty jako drzewo, nazwij okna według tego, co w nich robisz, i odłóż je do czasu, aż znów będą potrzebne."
   },
   "commandOpenContexts": {
     "message": "Otwórz konteksty"
