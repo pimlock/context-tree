@@ -641,7 +641,7 @@ An open context is saved as it is at that moment. The file doesn't change afterw
 
 The contexts are added as parked ones, and archived ones go to the archive. Nothing opens, and nothing you already have is changed or replaced. If one of your contexts already has the name, the new one gets a number, as in **Trip (2)**.
 
-**Undo** takes away exactly what was loaded. It works until you leave or reload the page, and as long as you didn't open or change any of the loaded contexts.
+**Undo** takes away exactly what was loaded. The button stays until you leave the page, or save or load another file. It works as long as you didn't open or change any of the loaded contexts.
 
 ## Move to another computer
 
