@@ -428,9 +428,11 @@ function actionCard(record) {
   if (plainText(record.reason)) {
     card.append(appendNamed(clientElement("p", undefined, "action-reason"), t("actionReason", "{0}"), [record.reason]));
   }
+  const groups = actionStepGroups(record);
+  card.createAccess = groups.flatMap(({createAccess}) => createAccess ?? []);
   card.append(
     clientElement("p", t("actionCompareCode", record.code)),
-    ...actionStepGroups(record),
+    ...groups,
     ...(warning ? [warning] : []),
     clientElement("p", t("actionExpiry", formatDate(record.expiresAt, {timeStyle: "medium"}))),
     clientElement("p", t("actionRunsNow"), "description"),
@@ -452,6 +454,12 @@ function actionCard(record) {
   if (warning) card.buttons[0].setAttribute("aria-describedby", warning.id);
   actions.append(...card.buttons);
   card.append(actions);
+  return card;
+}
+
+// A card that is shown stays, with its focus. Only what the tool may do can have changed.
+function updatedCard(card, record) {
+  for (const text of card?.createAccess ?? []) text.textContent = createAccessText(record);
   return card;
 }
 
@@ -511,7 +519,7 @@ async function renderClients() {
   if (actions.some(record => !shown.has(record.id))) actionStatus.textContent = "";
   replaceCards(
     actionQueue,
-    actions.map(record => shown.get(record.id) ?? armedCard(actionCard(record), shown.size > 0)),
+    actions.map(record => updatedCard(shown.get(record.id), record) ?? armedCard(actionCard(record), shown.size > 0)),
   );
   clearTimeout(clientExpiry);
   const next = Math.min(...pending.map(client => client.expiresAt), ...actions.map(record => record.expiresAt));

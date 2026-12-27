@@ -799,14 +799,28 @@ async function forgetContexts(items, removed) {
   await forgetEmptiedContexts(item => removed.some(({id}) => id === item.contextId));
 }
 
-function namedContext(items, window, input) {
-  const name = typeof input === "string" ? input.trim() : "";
-  invariant(name && name.length <= 80, "nameLength");
-  invariant(
-    !Object.values(items).some(item => item.id !== window.contextId && isSameName(item.name, name)),
-    "nameInUse",
+function checkNewName(items, name) {
+  const used = usedName(
+    items.map(item => item.name),
+    name,
   );
-  return {...items[window.contextId], id: window.contextId ?? crypto.randomUUID(), name};
+  if (used === undefined) return;
+  invariant(!isEqualName(used, name), "nameInUse");
+  throw contextTreeError("nameLooksUsed", name, used);
+}
+
+function namedContext(items, window, input) {
+  const given = typeof input === "string" ? input.trim() : "";
+  const context = items[window.contextId];
+  // A context keeps the name it has. Another one can look the same: names were compared only by their case before.
+  if (context && context.name.trim() === given) return context;
+  const name = withoutHiddenText(given).trim();
+  invariant(name && name.length <= 80, "nameLength");
+  checkNewName(
+    Object.values(items).filter(item => item !== context),
+    name,
+  );
+  return {...context, id: window.contextId ?? crypto.randomUUID(), name};
 }
 
 // Waits for the window's addresses before it is parked or switched away from. The user can close it meanwhile, so an

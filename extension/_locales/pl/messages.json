@@ -6162,5 +6162,27 @@
   },
   "clientAutoNotes": {
     "message": "Może samo zastępować notatki. Cofnięcie nie jest gwarantowane."
+  },
+  "nameLooksUsed": {
+    "message": "„$NAME$” wygląda tak samo jak „$OTHER$”, a ta nazwa jest już używana.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "other": {
+        "content": "$2"
+      }
+    }
+  },
+  "error_nameLooksUsed": {
+    "message": "„$NAME$” wygląda tak samo jak „$OTHER$”, a ta nazwa jest już używana.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "other": {
+        "content": "$2"
+      }
+    }
   }
 }

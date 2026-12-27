@@ -2278,6 +2278,7 @@ test("rename checks names, renames any context, and names an unnamed window", as
   assert.match(h.get("preview").textContent, /already in use/);
   h.key("Enter");
   h.type("He\u200bre");
+  assert.match(h.get("preview").textContent, /“He\u200bre” looks the same as “Here”, which is in use/);
   h.key("Enter");
   assert.deepEqual(h.sent("context.rename"), [], "nor a name that only looks the same (#26)");
   h.type("  Reference ");
@@ -2293,6 +2294,23 @@ test("rename checks names, renames any context, and names an unnamed window", as
   unnamed.key("Enter");
   await settle();
   assert.deepEqual(unnamed.sent("context.bind"), [{windowId: WINDOW, name: "Fresh"}]);
+});
+
+test("a context's own name is accepted although another one looks the same (#26)", async () => {
+  const h = await palette({
+    contexts: [
+      {id: "one", name: "Q1", windowId: null, tabs: 1},
+      {id: "two", name: "Q①", windowId: null, tabs: 1},
+    ],
+  });
+  h.type("Q①");
+  h.key("ArrowRight");
+  h.type("rename");
+  h.key("Enter");
+  assert.equal(h.search.value, "Q①");
+  h.key("Enter");
+  await settle();
+  assert.deepEqual(h.sent("context.rename"), [{windowId: WINDOW, contextId: "two", name: "Q①"}]);
 });
 
 test("New context asks for a name, checks it, and opens a new named window", async () => {

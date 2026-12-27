@@ -20,6 +20,11 @@ function actionText(tag, text) {
   return element;
 }
 
+// What a tool may do afterwards with a context that it creates. Its access can change while the batch waits.
+function createAccessText({changesUnasked}) {
+  return changesUnasked ? t("actionCreateAccessUnasked") : t("actionCreateAccess");
+}
+
 // The steps of a pending batch, as the approval card lists them: what each does and the exact tabs. Websites write the
 // titles, and tools the notes.
 function actionStepGroups(record) {
@@ -64,8 +69,8 @@ function actionStepGroups(record) {
     }
     if (op.type === "create") {
       if (record.givesAccess) {
-        const access = record.changesUnasked ? t("actionCreateAccessUnasked") : t("actionCreateAccess");
-        group.append(actionText("p", access));
+        group.createAccess = actionText("p", createAccessText(record));
+        group.append(group.createAccess);
       }
       if (op.note) group.append(actionText("p", t("actionNewNote")), actionText("pre", plainLines(op.note)));
     } else if (op.note !== undefined) {

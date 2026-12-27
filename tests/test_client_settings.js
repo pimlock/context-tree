@@ -1222,6 +1222,38 @@ test("the approval card names a new context, says what the tool may do with it, 
   assert.match(fullText(unasked), /can also read this context and change it/);
 });
 
+test("a waiting request's card follows the tool's access, and keeps the focus (#26)", async () => {
+  const record = {
+    id: "a1",
+    clientName: "Agent",
+    code: "4f2a-91c0",
+    expiresAt: Date.now() + 60000,
+    givesAccess: true,
+    changesUnasked: false,
+    snapshots: [{id: "n", name: "New"}],
+    steps: [{operation: {type: "create", contextId: "n", name: "New"}, tabs: [], before: [{id: "n", tabs: []}]}],
+  };
+  const state = {clients: [], actions: [record], contexts: []};
+  const {browser} = settingsBrowser(state);
+  let changed;
+  browser.storage.onChanged.addListener = listener => (changed = listener);
+  const {get} = page(["action-settings.js", "client-settings.js"], browser);
+  await settle();
+  const [card] = get("action-queue").children;
+  assert.match(fullText(card), /ask to change it/);
+  for (const [changesUnasked, sentence] of [
+    [true, /read this context and change it/],
+    [false, /ask to change it/],
+  ]) {
+    state.actions = [{...record, changesUnasked}];
+    changed({"apiClients.v1": {}});
+    await settle();
+    assert.equal(get("action-queue").children[0], card);
+    assert.match(fullText(card), sentence);
+    assert.equal(fullText(card).match(/Afterwards this tool/g).length, 1);
+  }
+});
+
 test("a tool that asks only before it creates contexts keeps Don’t ask, and says so (#26)", async () => {
   const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
   const state = {

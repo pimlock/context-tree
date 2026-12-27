@@ -28,6 +28,7 @@ const ERROR_MESSAGES = Object.freeze({
   unnamedWindow: "Name this window before saving, parking, or switching it.",
   nameLength: "Use a name between 1 and 80 characters.",
   nameInUse: "That context name is already in use.",
+  nameLooksUsed: "“$1” looks the same as “$2”, which is in use.",
   tabMissing: "Tab no longer exists.",
   tabIdList: "Expected a list of tab IDs.",
   selectedTabMissing: "A selected tab no longer exists in this window.",

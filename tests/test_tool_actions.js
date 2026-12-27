@@ -15,8 +15,8 @@ const context = (id, name, ids) => ({
   tabs: ids.map((tabId, index) => tab(tabId, null, {active: index === 0})),
 });
 
-async function harness({live = ["work"], ...lists} = {}) {
-  const names = {work: "Work", trip: "Trip", home: "Home"};
+async function harness({live = ["work"], tripName = "Trip", ...lists} = {}) {
+  const names = {work: "Work", trip: tripName, home: "Home"};
   const ids = {work: ["w1", "w2", "w3"], trip: ["t1", "t2"], home: ["h1"], ...lists};
   const firefox = createFirefox({
     live,
@@ -966,8 +966,10 @@ function seeded(seed) {
 async function randomBatch(seed, {user = false, creates = false} = {}) {
   const random = seeded(seed);
   const pick = list => list[Math.floor(random() * list.length)];
-  const h = await harness({live: pick([["work"], ["work", "home"]]), trip: ["t1", "t2", "t3"]});
-  const names = {work: "Work", trip: "Trip", home: "Home", ...(creates && {made: "Made"})};
+  // With `creates`, two contexts look the same, as 0.32.1 allowed them.
+  const tripName = creates ? "Work\u200b" : "Trip";
+  const h = await harness({live: pick([["work"], ["work", "home"]]), trip: ["t1", "t2", "t3"], tripName});
+  const names = {work: "Work", trip: tripName, home: "Home", ...(creates && {made: "Made"})};
   const where = {work: ["w1", "w2", "w3"], trip: ["t1", "t2", "t3"], home: ["h1"], ...(creates && {made: []})};
   const card = id => `https://example.com/${id}`;
   const operations = creates ? [{type: "create", name: names.made}] : [];

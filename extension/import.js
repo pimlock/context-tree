@@ -68,10 +68,10 @@ async function importContainers(specs, create) {
 }
 
 async function importContext({name, tabs, containers = [], createContainers = false}) {
-  name = typeof name === "string" ? name.trim() : "";
+  name = typeof name === "string" ? withoutHiddenText(name).trim() : "";
   invariant(name && name.length <= 80, "nameLength");
   const items = await contexts();
-  invariant(!Object.values(items).some(item => isSameName(item.name, name)), "nameInUse");
+  checkNewName(Object.values(items), name);
   validateTree(tabs, containers);
   const identities = await importContainers(containers, createContainers === true);
   const ids = new Map(tabs.map(tab => [tab.id, crypto.randomUUID()]));

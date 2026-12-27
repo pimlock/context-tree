@@ -5066,5 +5066,27 @@
   },
   "clientAutoNotes": {
     "message": "Can replace notes on its own. Undo is not guaranteed."
+  },
+  "nameLooksUsed": {
+    "message": "“$NAME$” looks the same as “$OTHER$”, which is in use.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "other": {
+        "content": "$2"
+      }
+    }
+  },
+  "error_nameLooksUsed": {
+    "message": "“$NAME$” looks the same as “$OTHER$”, which is in use.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "other": {
+        "content": "$2"
+      }
+    }
   }
 }

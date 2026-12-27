@@ -210,6 +210,11 @@ function autoApproved(client) {
   return ACTION_TYPES.filter(type => client.autoApprove?.includes(type));
 }
 
+// Whether the client changes what is in a context without asking.
+function makesChanges(client) {
+  return !!client && autoApproved(client).some(type => type !== "create");
+}
+
 // Archiving closes the context's window and can replace its note, so it runs without asking when those do. It loses
 // less than closing does: the user can restore the context.
 function approvalTypes({type, note}) {
@@ -472,7 +477,7 @@ async function storeApiAction(record) {
 function newContext({type, name: given, note}, taken, created) {
   const name = cleanName(given);
   invariant(name && name.length <= 80, "nameLength");
-  invariant(![...created.keys()].some(other => isSameName(other, name)), "apiNameRepeated", name);
+  invariant(usedName([...created.keys()], name) === undefined, "apiNameRepeated", name);
   checkNameFree(taken, name);
   invariant(created.size < API_CREATE_LIMIT, "apiCreateCount");
   const contextId = crypto.randomUUID();
@@ -494,7 +499,7 @@ async function requestedNames() {
 }
 
 function checkNameFree(taken, name) {
-  invariant(!taken.some(other => isSameName(other, name)), "apiNameInUse", name);
+  invariant(usedName(taken, name) === undefined, "apiNameInUse", name);
 }
 
 // Contexts are named by id or exact name, and only within the client's scope, or are created earlier in the batch. Notes
@@ -746,7 +751,6 @@ async function submitAction(client, params, handle = {}) {
   // While everything is approved for all tools, no tool gets more than it has afterwards.
   if (created.size && !client.scopes.allContexts && (!automatic || automatic.approvalMode === "policy")) {
     record.givesAccess = true;
-    if (autoApproved(client).length) record.changesUnasked = true;
   }
   invariant(JSON.stringify(record).length <= 500000, "actionTooLarge");
   if (!automatic) {
@@ -1230,7 +1234,12 @@ async function apiSettingsStatus() {
     actions: Object.values(actions)
       .filter(record => actionState(record) === "pending")
       .sort((a, b) => a.createdAt - b.createdAt)
-      .map(({request, touched, ...record}) => record),
+      .map(({request, touched, ...record}) => ({
+        ...record,
+        ...(record.givesAccess && {
+          changesUnasked: activeActionPolicy(policy) || makesChanges(clients[record.clientId]),
+        }),
+      })),
     contexts: Object.values(items).map(({id, name}) => ({id, name})),
   };
 }

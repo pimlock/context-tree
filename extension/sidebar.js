@@ -428,10 +428,8 @@ function showMoveTitle() {
 function newMoveContext() {
   const name = $("move-search").value.trim();
   if (!name || name.length > 80) return [];
-  const taken = [savedContextName ?? "", ...moveTargets.map(context => context.name)].some(other =>
-    isSameName(other, name),
-  );
-  return taken ? [] : [{newName: name, name}];
+  const names = [savedContextName ?? "", ...moveTargets.map(context => context.name)];
+  return usedName(names, name) !== undefined ? [] : [{newName: name, name}];
 }
 
 function renderMoveDestinations() {
@@ -2902,7 +2900,11 @@ function setRenaming(on, park = false) {
 // Like the palette, a name in use is rejected before the park question. The field's maxlength keeps names to 80.
 let nameProblemShown = false;
 function nameInUse(name) {
-  return moveTargets.some(context => isSameName(context.name, name));
+  if (name === savedContextName) return undefined;
+  return usedName(
+    moveTargets.map(context => context.name),
+    name,
+  );
 }
 
 function clearNameProblem() {
@@ -2946,8 +2948,10 @@ function confirmPark(name, explains) {
 async function saveContext(closing) {
   const name = renaming ? $("name").value.trim() : savedContextName;
   if (!name || savingContext) return;
-  if (renaming && nameInUse(name)) {
-    showNamedStatus(name, mark => t("paletteNameInUse", mark), "", "notice");
+  const used = renaming ? nameInUse(name) : undefined;
+  if (used !== undefined) {
+    if (isEqualName(used, name)) showNamedStatus(name, mark => t("paletteNameInUse", mark), "", "notice");
+    else showStatus(t("nameLooksUsed", [name, used]), "notice");
     nameProblemShown = true;
     $("name").focus();
     return;

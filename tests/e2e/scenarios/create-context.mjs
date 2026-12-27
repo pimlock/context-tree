@@ -195,6 +195,47 @@ export default async function createContext(ctx) {
   );
   assert.equal(operations[0], await message("eventsCreate", NAME));
 
+  // A name that looks like another one is refused with the reason. The context's own name is not, also when there are two
+  // that look the same: up to 0.32.1 only the case was compared, so the pair is written as it was stored then.
+  const plans = await settings.evaluate(async url => (await browser.windows.create({url})).id, ctx.pageUrl("Plans"));
+  const {id: q1} = await ctx.call(settings, "context.bind", {windowId: plans, name: "Q1"});
+  const sidebar = await ctx.openExtensionPage("sidebar.html", {width: 200, height: 500});
+  const reason = await message("nameLooksUsed", ["Someday\u200b", "Someday"]);
+  await sidebar.evaluate(`windowId = ${plans}`);
+  await sidebar.evaluate("render()");
+  await sidebar.waitForFunction(() => document.querySelector("#context-name").textContent === "Q1");
+  const typeName = async name => {
+    await sidebar.click("#rename");
+    await sidebar.$eval(
+      "#name",
+      (field, value) => {
+        field.value = value;
+        field.dispatchEvent(new Event("input", {bubbles: true}));
+      },
+      name,
+    );
+    await sidebar.focus("#name");
+    await sidebar.keyboard.press("Enter");
+    await sidebar.waitForFunction(() => document.querySelector("#status").textContent);
+    return sidebar.$eval("#status", item => item.textContent);
+  };
+  assert.equal(await typeName("Someday\u200b"), reason);
+  await ctx.shot(sidebar, "looks-the-same-200");
+  await sidebar.keyboard.press("Escape");
+  await settings.evaluate(async someday => {
+    const {"contexts.v1": items} = await browser.storage.local.get("contexts.v1");
+    Object.values(items).find(({name}) => name === someday).name = "Q①";
+    await browser.storage.local.set({"contexts.v1": items});
+  }, "Someday");
+  await sidebar.waitForFunction("moveTargets.some(({name}) => name === 'Q①')");
+  assert.equal(await typeName("Q1"), await message("sidebarSaved", "Q1"));
+  await sidebar.click("#park");
+  await sidebar.waitForSelector("#park-dialog[open]");
+  await sidebar.click("#park-dialog button[value=park]");
+  for (let wait = 0; wait < 100 && (await list()).find(({id}) => id === q1).windowId !== null; wait++)
+    await ctx.settle(100);
+  assert.equal((await list()).find(({id}) => id === q1).windowId, null, "Q1 is parked although Q① looks the same");
+
   // The new context opens like any other.
   await ctx.call(settings, "context.open", {contextId: made.id});
   assert.equal((await list()).find(({name}) => name === NAME).tabs, 2);
