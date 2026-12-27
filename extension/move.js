@@ -363,19 +363,26 @@ async function moveTabs(
     if (placementTarget) slot = groupSlot(destinationTree, Math.max(at, pinned), placementTarget.groupId);
     else if (isPlaced) slot = groupPlace(destinationTree, {targetId, targetGroupId, position});
     const natives = destinationTree.map(tab => tab.tabId);
+    // Tabs placed at a tab of a group join that group, as Firefox does not nest groups.
+    const joined = placementTarget?.groupId;
+    const members = transferred.map(({id, tabId, pinned, groupId}) => ({
+      id,
+      tabId,
+      groupId: (!pinned && joined) || groupId,
+    }));
+    const records = members.some(tab => tab.groupId) ? [...groups, ...(await windowGroups(destinationWindowId))] : [];
+    await noteArrivingGroups(destinationWindowId, members, records);
     // If the background stops, or Firefox crashes, in the middle, the tabs that arrived are saved only where they are.
     if (source) await noteTabsLeave(windowId, source.id, transferred);
     await moveRows(rowsAcross(transferred, unloaded), destinationWindowId, {
       pinnedBefore: natives.slice(0, Math.min(at, pinned)),
       before: slot === undefined ? undefined : natives.slice(0, slot),
-      groupId: placementTarget?.groupId,
+      groupId: joined,
     });
 
     if ([...tree, ...destinationTree].some(tab => tab.groupId)) {
-      // Tabs placed at a tab of a group join that group, as Firefox does not nest groups.
-      const joined = placementTarget?.groupId;
-      const members = transferred.map(tab => ({tabId: tab.tabId, groupId: (!tab.pinned && joined) || tab.groupId}));
       await applyGroups(destinationWindowId, members, [...groups, ...(await windowGroups(destinationWindowId))]);
+      if (records.length) await forgetArrivingGroups(destinationWindowId);
     }
 
     const parentId = placementTarget ? (position === "inside" ? placementTarget.id : placementTarget.parentId) : null;
@@ -421,6 +428,7 @@ async function moveTabs(
     }
   } catch (error) {
     try {
+      await forgetArrivingGroups(destinationWindowId);
       // Unless the user has been elsewhere, the destination is only in front because the move opened it.
       if ((recentWindowIds.find(id => id !== destinationWindowId) ?? focusedId) === focusedId) {
         await returnFocus(focusedId, destinationWindowId);

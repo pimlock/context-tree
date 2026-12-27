@@ -2,7 +2,8 @@
 // animation has ended. A move right after such a close, and a large move in which tabs close, still arrive in order (#431).
 // So do a new tab and a copy (#435). A group comes back whose last tabs closed that way (#433, #436, #437), and a context can be
 // parked at once (#434). Tabs that move to another window land together when tabs close, open or leave there meanwhile (#462).
-// If the whole window closes, Reopen Closed Window brings them back with their names and notes (#470).
+// If the whole window closes, Reopen Closed Window brings them back with their names and notes (#470), and
+// with their group (#473).
 export default async function moveWhileClosing(ctx) {
   const {assert, log} = ctx;
   const page = await ctx.openExtensionPage("options.html", {width: 900, height: 600});
@@ -267,8 +268,10 @@ export default async function moveWhileClosing(ctx) {
         win.gBrowser.tabContainer.addEventListener("TabOpen", () => {
           if (++arrived === 35) win.setTimeout(() => win.close(), 0);
         });`);
-      const params = {tabIds: moving.map(tab => tab.id), targetWindowId: target.windowId};
-      const answer = await source.call("tab.move", params).then(
+      const {id: groupId} = await source.call("group.create", {tabIds: moving.map(tab => tab.id), title: "Trip"});
+      await source.call("group.note.set", {groupId, note: "In May"});
+      const params = {groupId, targetWindowId: target.windowId};
+      const answer = await source.call("group.move", params).then(
         () => "moved",
         error => error.message,
       );
@@ -286,7 +289,14 @@ export default async function moveWhileClosing(ctx) {
         const index = moving.findIndex(tab => tab.id === id);
         return index >= 0 && label === `Name ${index}` && note === `Note ${index}`;
       });
-      const isSaid = /^tab\.move: The target window was closed during the move\. Moved tabs that closed with it: \d+\./;
+      const groups = await ctx.call(page, "group.list", {windowId: back});
+      check(
+        "the group is back too",
+        groups.map(({title, note}) => `${title}/${note}`).concat(String(nodes.filter(tab => tab.groupId).length)),
+        ["Trip/In May", "60"],
+      );
+      const isSaid =
+        /^group\.move: The target window was closed during the move\. Moved tabs that closed with it: \d+\./;
       check("the target window closes", [String(isSaid.test(answer)), String(kept.length)], ["true", "60"]);
       await page.evaluate(id => browser.windows.remove(id), back);
     });

@@ -2270,6 +2270,7 @@ function placeReopened({parents, created}) {
     void serialize(async () => {
       const check = reopenCheck;
       reopenCheck = null;
+      await groupArrivedTabs().catch(() => {});
       await ungroupReopenedTabs().catch(() => {});
       // Groups first: a tab that joins a group goes to its edge, and is then placed among the group's tabs.
       await regroupReopenedTabs().catch(() => {});
@@ -2371,6 +2372,7 @@ async function rememberPlacedTabs() {
 void serialize(async () => {
   await loadTabNodes();
   await rememberPlacedTabs();
+  await groupArrivedTabs().catch(() => {});
 })
   .then(gatherPinnedChildren)
   .catch(() => {});

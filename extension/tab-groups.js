@@ -84,6 +84,41 @@ async function forOpenTabs(tabs, call) {
   }
 }
 
+// Window session value: the groups that tabs should have which Context Tree is moving to the window, while it does, as
+// {groups, tabs}: records, and the ID of its record by the stable ID of each tab. A move groups its tabs at the end. If the
+// window closes, the background stops or Firefox crashes before that, this still tells the groups of the tabs that had
+// arrived. Firefox stores it with the window's tabs.
+const ARRIVING_GROUPS_KEY = "arrivingGroups";
+// The windows without such a value from before: every window when the background starts, and later those that come back.
+const groupedWindows = new Set();
+browser.windows.onRemoved.addListener(windowId => groupedWindows.delete(windowId));
+
+async function noteArrivingGroups(windowId, members, groups) {
+  groupedWindows.add(windowId);
+  const used = groupsOf(members, groups);
+  if (!used.length) return;
+  const tabs = Object.fromEntries(members.filter(tab => tab.groupId).map(tab => [tab.id, tab.groupId]));
+  await browser.sessions.setWindowValue(windowId, ARRIVING_GROUPS_KEY, {groups: used, tabs});
+}
+
+async function forgetArrivingGroups(windowId) {
+  await browser.sessions.removeWindowValue(windowId, ARRIVING_GROUPS_KEY).catch(() => {});
+}
+
+// Groups the tabs that had arrived when a move was cut off.
+async function groupArrivedTabs() {
+  for (const {id: windowId, incognito} of await browser.windows.getAll({windowTypes: ["normal"]})) {
+    if (incognito || groupedWindows.has(windowId)) continue;
+    groupedWindows.add(windowId);
+    const arriving = await browser.sessions.getWindowValue(windowId, ARRIVING_GROUPS_KEY).catch(() => null);
+    if (!arriving) continue;
+    const tabs = (await windowTree(windowId)).filter(tab => arriving.tabs[tab.id] && !tab.pinned);
+    const members = tabs.map(({tabId, id}) => ({tabId, groupId: arriving.tabs[id]}));
+    await applyGroups(windowId, members, arriving.groups).catch(() => {});
+    await forgetArrivingGroups(windowId);
+  }
+}
+
 // Puts each member ({tabId, groupId}) in its group, or in none. A group that is not open in the window is created from
 // its record in `groups`. Members of one group must already be next to each other, in order. Returns the new ID of each
 // created group by its recorded one.

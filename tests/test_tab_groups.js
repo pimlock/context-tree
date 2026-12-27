@@ -1137,6 +1137,98 @@ test("a tab moves to the right place while another one is still closing (#431)",
   }
 });
 
+for (const moment of ["the target window closes", "the background stops", "nothing"]) {
+  test(`tabs that arrived keep their group when ${moment === "nothing" ? "a move ends" : `${moment} in a move`} (#473)`, async () => {
+    // A whole group, and a branch with two groups, one of them in part.
+    for (const kind of ["group", "branch", "into a group"]) {
+      for (let last = 1; last < 9; last++) {
+        const away = {id: "away", name: "Away", tabs: row("u", "v")};
+        const list = Array.from({length: 8}, (_, index) =>
+          tab(`g${index}`, index ? "g0" : null, {discarded: index > 5}),
+        );
+        const page = setup([tab("a"), ...list, tab("z")], {
+          contexts: {away},
+          firefox: {live: ["home", "away"]},
+        });
+        const {firefox, windowId} = page;
+        const target = page.contextWindow("away");
+        const withNote = async (title, tabIds, color, window = windowId) => {
+          const {id} = await page.request("group.create", {
+            windowId: window,
+            tabIds,
+            title,
+            color,
+            includeDescendants: false,
+          });
+          await page.request("group.note.set", {windowId: window, groupId: id, note: `About ${title}`});
+          return id;
+        };
+        const all = list.map(({id}) => id);
+        const isWhole = kind === "group";
+        const trip =
+          kind === "into a group" ? undefined : await withNote("Trip", isWhole ? all : ["g1", "g2", "g3"], "red");
+        if (kind === "branch") await withNote("Food", ["g5", "g6"], "green");
+        if (kind === "into a group") await withNote("There", ["v"], "cyan", target);
+        const expected = id => {
+          if (isWhole) return "Trip";
+          if (kind === "into a group") return "There";
+          return ["g1", "g2", "g3"].includes(id) ? "Trip" : ["g5", "g6"].includes(id) ? "Food" : undefined;
+        };
+        const {tabs} = firefox.browser;
+        const {move} = tabs;
+        let calls = 0;
+        let stop;
+        const stopped = new Promise(resolve => {
+          stop = resolve;
+        });
+        tabs.move = async (ids, options) => {
+          const result = await move(ids, options);
+          if (++calls !== last || moment === "nothing") return result;
+          if (moment === "the background stops") {
+            stop();
+            return new Promise(() => {});
+          }
+          await tabs.remove(firefox.windowTabs(target).map(({id}) => id));
+          return result;
+        };
+        const where = kind === "into a group" ? {targetId: "v", position: "after"} : {};
+        const params = isWhole ? {groupId: trip} : {tabIds: ["g0"], includeDescendants: true};
+        const done = page.background.request(isWhole ? "group.move" : "tab.move", {
+          windowId,
+          targetWindowId: target,
+          ...params,
+          ...where,
+        });
+        await Promise.race([done, stopped]);
+        tabs.move = move;
+        if (last > calls) break;
+        const background = moment === "the background stops" ? loadBackground(firefox) : page.background;
+        let shown = target;
+        if (moment === "the target window closes") {
+          const entry = firefox.recentlyClosed.find(({window}) => window);
+          shown = (await firefox.browser.sessions.restore(entry.window.sessionId)).window.id;
+        }
+        for (let i = 0; i < 3; i++) await background.request("tree.get", {windowId: shown});
+        await background.idle();
+        const {result: groups} = await background.request("group.list", {windowId: shown});
+        const titles = groups.map(({title}) => title);
+        const what = `${kind}, ${last} calls`;
+        assert.equal(new Set(titles).size, titles.length, `${what}: no group is there twice, ${titles}`);
+        const {result: tree} = await background.request("tree.get", {windowId: shown});
+        const arrived = tree.filter(({id}) => all.includes(id));
+        assert.ok(arrived.length, what);
+        for (const {id, groupId} of arrived) {
+          const group = groups.find(other => other.id === groupId);
+          assert.equal(group?.title, expected(id), `${what}: ${id}`);
+          if (group) assert.equal(group.note, `About ${group.title}`, what);
+          if (group) assert.equal(group.color, {Trip: "red", Food: "green", There: "cyan"}[group.title]);
+        }
+        if (moment === "nothing") break;
+      }
+    }
+  });
+}
+
 test("a move says how many tabs closed with the target window, and the others stay (#468)", async () => {
   // As many tabs have arrived when the window closes.
   for (const [arrived, code, params] of [
