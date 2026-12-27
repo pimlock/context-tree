@@ -336,7 +336,7 @@ function createFirefox({
     commands: {onCommand: new FakeEvent()},
   };
 
-  async function moveOne(id, {windowId, index: wanted}) {
+  function moveOne(id, {windowId, index: wanted}) {
     requireOpen([id]);
     failIf("tabsMove", id, windowId, wanted);
     if (tabs.get(id).splitViewId) return moveSplit([id], windowId, wanted);
@@ -359,6 +359,8 @@ function createFirefox({
     tabs.delete(id);
     reindex(from);
     const {groupId: _, ...ungrouped} = item;
+    // Firefox drops what is stored for an unloaded tab that changes windows.
+    if (from !== windowId && item.discarded) for (const key of ["metadata", "values"]) delete ungrouped[key];
     const native = insert(windowId, {...ungrouped, windowId, index});
     tabs.delete(native.id);
     tabs.set(id, {...native, id});
@@ -654,7 +656,8 @@ function createFirefox({
           const {windowId = tabs.get(id).windowId, index} = options;
           const isBefore = tabs.get(id).windowId === windowId && tabs.get(id).index <= last;
           const at = last === undefined ? index : isBefore ? last : last + 1;
-          moved.push(await moveOne(id, {windowId, index: at}));
+          // All in one go, as in Firefox.
+          moved.push(moveOne(id, {windowId, index: at}));
           last = tabs.get(id).index;
         }
         return moved.map(({id}) => clone(tabs.get(id)));

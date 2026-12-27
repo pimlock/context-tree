@@ -80,7 +80,7 @@ async function moveRows(rows, windowId, {pinnedBefore, before, groupId}) {
       }
       const ids = row.map(tab => tab.tabId);
       const {pinned} = row[0];
-      await moveNativeTabs(row, windowId, pinned ? pinnedBefore.length : (before?.length ?? -1));
+      await moveNativeTabs(row, windowId, pinned ? pinnedBefore.length : (before?.length ?? -1), true);
       if (pinned) {
         before &&= before.toSpliced(pinnedBefore.length, 0, ...ids);
         pinnedBefore = [...pinnedBefore, ...ids];
@@ -112,12 +112,15 @@ function endOf(strip, list) {
 
 // Moves a tab, both tabs of a split view (see splitUnits), or a row of other tabs, so that the first one gets the index
 // and the others follow in the given order. Firefox moves a row one after the other, as if every tab had a call of its own.
-async function moveNativeTabs(unit, windowId, index) {
+// `isAcross` says that they come from another window.
+async function moveNativeTabs(unit, windowId, index, isAcross = false) {
   const ids = unit.map(tab => tab.tabId);
   const left = ids.length > 1 && unit[0].splitId ? await showHiddenSplit(ids, windowId) : null;
   let result;
   try {
-    result = [await browser.tabs.move(ids.length > 1 ? ids : ids[0], {windowId, index})].flat();
+    const moving = browser.tabs.move(ids.length > 1 ? ids : ids[0], {windowId, index});
+    if (isAcross) storeMovedValues(ids);
+    result = [await moving].flat();
   } catch (error) {
     // The tabs stay, so closing one later must not go to the tab that was in front now.
     if (left) for (const id of ids) await browser.tabs.update(id, {successorTabId: -1}).catch(() => {});
@@ -427,7 +430,7 @@ async function moveTabs(
         const open = [];
         for (const tab of unit) if (!(await tabClosed(tab))) open.push(tab);
         const back = open.filter(tab => transferredIds.has(tab.tabId) && targetIds.has(tab.tabId));
-        if (back.length) await undoFor(back[0], () => moveNativeTabs(back, windowId, index));
+        if (back.length) await undoFor(back[0], () => moveNativeTabs(back, windowId, index, true));
         index += open.length;
       }
       if (groups.length) await applyGroups(windowId, tree, groups);

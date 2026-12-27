@@ -2,6 +2,7 @@
 // animation has ended. A move right after such a close, and a large move in which tabs close, still arrive in order (#431).
 // So do a new tab and a copy (#435). A group comes back whose last tabs closed that way (#433, #436, #437), and a context can be
 // parked at once (#434). Tabs that move to another window land together when tabs close, open or leave there meanwhile (#462).
+// If the whole window closes, Reopen Closed Window brings them back with their names and notes (#470).
 export default async function moveWhileClosing(ctx) {
   const {assert, log} = ctx;
   const page = await ctx.openExtensionPage("options.html", {width: 900, height: 600});
@@ -246,6 +247,50 @@ export default async function moveWhileClosing(ctx) {
       );
     });
   }
+  await inWindow(4, async target => {
+    await inWindow(61, async source => {
+      const moving = source.tabs.slice(1);
+      await page.evaluate(
+        async ids => {
+          const background = await browser.runtime.getBackgroundPage();
+          for (const [index, id] of ids.entries()) {
+            const value = await browser.sessions.getTabValue(id, "node");
+            await background.writeTabNode(id, {...value, label: `Name ${index}`, note: `Note ${index}`});
+          }
+        },
+        moving.map(tab => tab.tabId),
+      );
+      await ctx.settle(500);
+      await inFirefox(`
+        const win = windowTracker.getWindow(${target.windowId}, null);
+        let arrived = 0;
+        win.gBrowser.tabContainer.addEventListener("TabOpen", () => {
+          if (++arrived === 35) win.setTimeout(() => win.close(), 0);
+        });`);
+      const params = {tabIds: moving.map(tab => tab.id), targetWindowId: target.windowId};
+      const answer = await source.call("tab.move", params).then(
+        () => "moved",
+        error => error.message,
+      );
+      await ctx.settle(500);
+      const known = await page.evaluate(async () => (await browser.windows.getAll()).map(win => win.id));
+      await page.evaluate(async () => {
+        const [{window: closed}] = await browser.sessions.getRecentlyClosed({maxResults: 1});
+        await browser.sessions.restore(closed.sessionId);
+      });
+      await ctx.settle(1500);
+      const all = await page.evaluate(async () => (await browser.windows.getAll()).map(win => win.id));
+      const back = all.find(id => !known.includes(id));
+      const nodes = [...(await source.call("tree.get")), ...(await ctx.call(page, "tree.get", {windowId: back}))];
+      const kept = nodes.filter(({id, label, note}) => {
+        const index = moving.findIndex(tab => tab.id === id);
+        return index >= 0 && label === `Name ${index}` && note === `Note ${index}`;
+      });
+      const isSaid = /^tab\.move: The target window was closed during the move\. Moved tabs that closed with it: \d+\./;
+      check("the target window closes", [String(isSaid.test(answer)), String(kept.length)], ["true", "60"]);
+      await page.evaluate(id => browser.windows.remove(id), back);
+    });
+  });
   assert.deepEqual(failures, []);
   assert.deepEqual(ctx.consoleErrors, []);
 }

@@ -356,6 +356,58 @@ test("a move of a large branch that fails or loses a tab half-way brings every t
   }
 });
 
+// What a window's tabs are called, by their stable ID.
+const kept = nodes =>
+  Object.fromEntries(nodes.map(({id, parentId, label, note}) => [id, [parentId ?? null, label ?? null, note ?? ""]]));
+
+for (const moment of ["the target window closes", "the background stops", "Firefox crashes"]) {
+  test(`names, notes and places are kept when ${moment} in the middle of a move (#470)`, async () => {
+    const {length} = await (async () => {
+      const page = largeBranch();
+      await page.request("tab.move", {tabIds: ["p", "b0"], includeDescendants: true, targetWindowId: page.otherId});
+      return page.calls;
+    })();
+    for (let last = 1; last <= length; last++) {
+      const {firefox, background, windowId, otherId, stored} = largeBranch();
+      const before = kept([...stored(windowId), ...stored(otherId)]);
+      const {move, remove} = firefox.browser.tabs;
+      let done = 0;
+      const stopped = new Promise(resolve => {
+        firefox.browser.tabs.move = async (ids, where) => {
+          const result = await move(ids, where);
+          if (++done !== last) return result;
+          if (moment !== "the target window closes") {
+            resolve();
+            return new Promise(() => {});
+          }
+          await remove(firefox.windowTabs(otherId).map(({id}) => id));
+          return result;
+        };
+      });
+      const params = {windowId, tabIds: ["p", "b0"], includeDescendants: true, targetWindowId: otherId};
+      const reply = background.request("tab.move", params);
+      let windows = [windowId, otherId];
+      if (moment === "the target window closes") {
+        assert.equal((await reply).ok, false);
+        const {window} = firefox.recentlyClosed.find(entry => entry.window);
+        windows = [windowId, (await firefox.browser.sessions.restore(window.sessionId)).window.id];
+      } else await stopped;
+      const nodes = windows.flatMap(id => (firefox.windows.has(id) ? stored(id) : []));
+      const named = nodes.filter(node => node?.id in before);
+      assert.deepEqual(kept(named), before, `after call ${last} of ${length}`);
+      if (moment !== "the background stops") continue;
+      firefox.browser.tabs.move = move;
+      const next = loadBackground(firefox);
+      const shown = [];
+      for (const id of windows) shown.push(...(await next.request("tree.get", {windowId: id})).result);
+      // A branch that is in two windows for now shows its parts as tabs at the top.
+      for (const {id, label, note} of shown.filter(node => node.id in before)) {
+        assert.deepEqual([label ?? null, note ?? ""], before[id].slice(1), id);
+      }
+    }
+  });
+}
+
 test("a move that fails brings both tabs back together", async () => {
   const {firefox, background, windowId, otherId, strip} = setup(letters, {
     splits: [["b", "c"]],
