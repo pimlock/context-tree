@@ -340,6 +340,7 @@ async function readWindowTree(windowId, appearance, persist) {
       folded: value?.folded ?? false,
       label: value?.label,
       note: value?.note,
+      editedAt: value?.editedAt,
       openedAt: Object.hasOwn(value ?? {}, "openedAt") ? value.openedAt : openingTimes.get(tab.id),
       lastUsedAt: Object.hasOwn(value ?? {}, "lastUsedAt")
         ? value.lastUsedAt
@@ -590,13 +591,17 @@ async function liveContext(windowId) {
   const activeId = (used.find(tab => tab.active) ?? used[0])?.id;
   const live = {
     tabs: used.map(tab => ({...tab, active: tab.id === activeId})),
-    groups: used.some(tab => tab.groupId) ? await windowGroups(windowId) : [],
+    groups: used.some(tab => tab.groupId) ? await withGroupTimes(windowId, await windowGroups(windowId)) : [],
   };
   return {tree, live};
 }
 
 // The context with its window's tabs, as saved by the user: without the mark of auto-saved tabs (see auto-save.js).
 async function capture(context, windowId, {isAuto = false} = {}) {
+  // An older window can lack names and notes that the context has.
+  if (context.tabs?.length && !isAuto && !returningWindows.has(windowId)) {
+    if (!(await isCurrentWindow(windowId, context))) await keepNewerEdits(windowId, context, {keepsText: true});
+  }
   const {tree, live} = await liveContext(windowId);
   const {tabs: marked, groups} = await completeReturnedTree(windowId, context, live);
   const tabs = marked.map(({autoSaved: _, ...node}) => node);
@@ -1331,7 +1336,8 @@ async function editTabNode({windowId, contextId, tabId}, changes) {
   const parked = liveId === null;
   const changed = await changes(parked ? tab : withEarlierTitles([tab])[0], parked);
   if (parked) {
-    const edited = tabs.map(node => (node === tab ? {...node, ...changed} : node));
+    const withTimes = node => ({...node, editedAt: editTimes(tab, node)});
+    const edited = tabs.map(node => (node === tab ? withTimes({...node, ...changed}) : node));
     await save(items, {...context, tabs: edited, savedAt: new Date().toISOString()});
   } else {
     await writeTabNode(tab.tabId, {...(await withStoredParent(tab, liveId)), ...changed});
@@ -2051,6 +2057,7 @@ function mergedCopy(tabId) {
     folded: cached.folded,
     label: cached.label ?? own.label,
     note: cached.note || own.note,
+    editedAt: own.editedAt || cached.editedAt ? {...own.editedAt, ...cached.editedAt} : undefined,
     lastUsedAt: cached.lastUsedAt ?? own.lastUsedAt,
   };
 }

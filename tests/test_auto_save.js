@@ -996,6 +996,7 @@ test("after a crash, a window that Firefox restores some seconds old is still cu
   assert.deepEqual(stored(parked), before);
 });
 
+const withoutTimes = ({editedAt: _, ...node}) => node;
 for (const [how, saveIt] of Object.entries({
   "naming its window again": (h, windowId) => ask(h, "context.bind", {windowId, name: "Work"}),
   "a save": (h, windowId) => ask(h, "context.save", {windowId}),
@@ -1023,8 +1024,8 @@ for (const [how, saveIt] of Object.entries({
     await pass(h, 20000);
     const kept = stored(h).tabs.filter(node => before.tabs.some(({id}) => id === node.id));
     assert.deepEqual(
-      kept,
-      before.tabs.map(node => (node.id === "b" ? {...node, note: "Wax"} : node)),
+      kept.map(withoutTimes),
+      before.tabs.map(node => withoutTimes(node.id === "b" ? {...node, note: "Wax"} : node)),
     );
     assert.ok(urls(h).includes("new"), "new tabs and notes are still saved");
     // Saving it again makes the window the current one.
@@ -1116,6 +1117,308 @@ test("after a crash behind two moves, a window that has the tab of the second on
   const {h, work, before} = await crashBehindMove(undefined, {twice: true});
   assert.equal(await isOlder(h, work, "work"), true);
   for (const id of before.home.tabs.map(node => node.id)) assert.ok(ids(h, "home").includes(id));
+});
+
+// The names, notes and folding that a context has, and those that its window shows, by the stable ID of the tab.
+const texts = tabs =>
+  Object.fromEntries(tabs.map(({id, label, note, folded}) => [id, [label ?? null, note ?? "", folded === true]]));
+const shownTexts = async (h, windowId) => texts(await ask(h, "tree.get", {windowId}));
+
+// Runs `edit` when Firefox has just stored its windows, lets the context be saved, and crashes. `before` runs earlier.
+async function crashBehindEdit(edit, {before = async () => {}, wait = 700, ...options} = {}) {
+  const h = await settled(setup(options));
+  const windowId = windowOf(h);
+  await before(h, windowId);
+  await pass(h, 20000);
+  const file = sessionFile(h);
+  await edit(h, windowId);
+  await pass(h, wait);
+  const saved = structuredClone(stored(h));
+  file();
+  const again = await restart(h);
+  await pass(again, 20000);
+  return {h: again, windowId, saved};
+}
+// The user sets the computer's clock. What waits still waits as long.
+function setClock({firefox, timers}, ms) {
+  firefox.clock.advance(ms);
+  for (const timer of timers) timer.at += ms;
+}
+const setNote = (tabId, note) => (h, windowId) => ask(h, "tab.note.set", {windowId, tabId, note});
+const setName = (tabId, name) => (h, windowId) => ask(h, "tab.name.set", {windowId, tabId, name});
+const setFold = (tabId, folded) => (h, windowId) => ask(h, "tab.fold", {windowId, tabId, folded});
+
+for (const [what, edit, id, expected] of [
+  ["a new note", setNote("b", "Honey"), "b", [null, "Honey", false]],
+  ["a changed note", setNote("a", "Three bikes"), "a", [null, "Three bikes", true]],
+  ["a deleted note", setNote("a", ""), "a", [null, "", true]],
+  ["a new name", setName("b", "Bee"), "b", ["Bee", "", false]],
+  ["a changed name", setName("a1", "Second"), "a1", ["Second", "", false]],
+  ["a removed name", setName("a1", ""), "a1", [null, "", false]],
+  ["an expanded branch", setFold("a", false), "a", [null, "Two bikes", false]],
+  ["a collapsed branch", setFold("root", true), "root", [null, "", true]],
+]) {
+  test(`${what} that was saved stays after a crash that brings the window back without it (#488)`, async () => {
+    const {h, windowId, saved} = await crashBehindEdit(edit);
+    assert.deepEqual(texts(saved.tabs)[id], expected);
+    assert.deepEqual(texts(stored(h).tabs), texts(saved.tabs), "in the context");
+    assert.deepEqual(await shownTexts(h, windowId), texts(saved.tabs), "in the window");
+    await isFollowed(h, windowId);
+    // It is stored with the tab too, and stays when the window closes and comes back.
+    const again = await restart(h);
+    await pass(again, 20000);
+    assert.deepEqual(await shownTexts(again, windowId), texts(saved.tabs));
+  });
+}
+
+test("a change that Firefox stored, but the context not yet, wins after a crash (#488)", async () => {
+  for (const [edit, id, expected] of [
+    [setNote("b", "Honey"), "b", "Honey"],
+    [setNote("a", ""), "a", ""],
+  ]) {
+    const h = await settled(setup());
+    const windowId = windowOf(h);
+    await edit(h, windowId);
+    const again = await restart(h);
+    await pass(again, 20000);
+    assert.equal(texts(stored(again).tabs)[id][1], expected);
+    assert.equal((await shownTexts(again, windowId))[id][1], expected);
+  }
+});
+
+test("a clock that was changed does not bring back an older note after a crash, and deletes none (#488)", async () => {
+  const DAY = 86400000;
+  for (const shift of [-3 * DAY, 3 * DAY]) {
+    for (const note of ["Newer", ""]) {
+      const {h, windowId, saved} = await crashBehindEdit(
+        async (h, windowId) => {
+          setClock(h, shift);
+          await setNote("b", note)(h, windowId);
+        },
+        {before: setNote("b", "Older"), wait: 6000},
+      );
+      assert.equal(texts(saved.tabs).b[1], note);
+      assert.equal((await shownTexts(h, windowId)).b[1], note, `clock ${shift / DAY} days, "${note}"`);
+      // The clock is right again.
+      setClock(h, -shift);
+      const again = await restart(h);
+      await pass(again, 20000);
+      assert.equal(texts(stored(again).tabs).b[1], note);
+    }
+  }
+});
+
+// 0.33.0 knows no times: it drops them from each tab that it writes, and keeps them in a parked context.
+function forgetTimes(h, {inContext = true} = {}) {
+  for (const item of h.firefox.tabs.values()) if (item.metadata) item.metadata = withoutTimes(item.metadata);
+  if (!inContext) return;
+  for (const context of Object.values(h.firefox.storage["contexts.v1"])) context.tabs = context.tabs.map(withoutTimes);
+}
+
+test("data without times: a saved text is not replaced by nothing after a crash, and otherwise the window counts (#488)", async () => {
+  for (const [saved, shown, expected] of [
+    ["Saved", "", "Saved"],
+    ["Saved", "Shown", "Shown"],
+    ["", "Shown", "Shown"],
+  ]) {
+    const h = await settled(setup());
+    const windowId = windowOf(h);
+    forgetTimes(h);
+    native(h, "b").metadata.note = shown;
+    stored(h).tabs.find(node => node.id === "b").note = saved;
+    const again = await restart(h);
+    await pass(again, 20000);
+    assert.equal(texts(stored(again).tabs).b[1], expected);
+    assert.equal((await shownTexts(again, windowId)).b[1], expected);
+  }
+  // Before 0.31.0, a context was not saved by itself, so it can be the older one.
+  const h = await settled(setup());
+  forgetTimes(h);
+  native(h, "b").metadata.note = "";
+  stored(h).tabs.find(node => node.id === "b").note = "Saved long ago";
+  delete stored(h).window;
+  delete h.firefox.windows.get(windowOf(h)).values.contextWindow;
+  const again = await restart(h);
+  await pass(again, 20000);
+  assert.equal(texts(stored(again).tabs).b[1], "");
+});
+
+test("going back to 0.33.0, and forward again, loses no text (#488)", async () => {
+  // The context goes on in 0.33.0, in another window, while Firefox can bring back the one from before.
+  for (const isParked of [false, true]) {
+    const h = await settled(setup());
+    parkedWindowsReopen(h);
+    const older = windowOf(h);
+    await setNote("b", "From this version")(h, older);
+    await pass(h, 700);
+    await ask(h, "context.park", {windowId: older});
+    // As 0.33.0 does it: an open tab and what is saved of it lose the time, a parked context keeps it as it was.
+    const b = stored(h).tabs.find(node => node.id === "b");
+    if (!isParked) delete b.editedAt;
+    b.note = "From 0.33.0";
+    h.firefox.clock.advance(60000);
+    Object.assign(stored(h), {savedAt: new Date(h.firefox.clock.now()).toISOString()});
+    const before = structuredClone(stored(h));
+    await reopenWindow(h, older);
+    const again = await restart(h);
+    await pass(again, 20000);
+    assert.deepEqual(texts(stored(again).tabs), texts(before.tabs));
+    // And saving that window doesn't bring the old note back either.
+    await ask(again, "context.save", {windowId: windowOf(again)});
+    if (!isParked) assert.equal(texts(stored(again).tabs).b[1], "From 0.33.0");
+  }
+});
+
+test("saving, parking or archiving an older window keeps the names and notes that were changed last (#488)", async () => {
+  for (const [method, params] of [
+    ["context.save", {}],
+    ["context.park", {}],
+    ["context.archive", {contextId: "work"}],
+  ]) {
+    const h = await settled(setup());
+    parkedWindowsReopen(h);
+    const older = windowOf(h);
+    await setNote("other", "In both")(h, older);
+    await pass(h, 700);
+    await ask(h, "context.park", {windowId: older});
+    await ask(h, "context.open", {contextId: "work"});
+    const newer = windowOf(h);
+    await setNote("b", "Newer")(h, newer);
+    await setNote("a", "")(h, newer);
+    await setName("a1", "Newer name")(h, newer);
+    await setNote("other", "Newer too")(h, newer);
+    await ask(h, "context.park", {windowId: newer});
+    const reopened = await reopenWindow(h, older);
+    await pass(h, 20000);
+    await setNote("other", "Newest, in the older window")(h, reopened);
+    await pass(h, 700);
+    await ask(h, method, {windowId: reopened, ...params});
+    const {[method.endsWith("archive") ? "archivedContexts.v1" : "contexts.v1"]: items} = h.firefox.storage;
+    const kept = texts(items.work.tabs);
+    assert.deepEqual([kept.b[1], kept.a[1], kept.a1[0]], ["Newer", "", "Newer name"], method);
+    assert.equal(kept.other[1], "Newest, in the older window", method);
+    if (method !== "context.save") continue;
+    await pass(h, 20000);
+    assert.deepEqual(texts(stored(h).tabs), kept, "the window has them too");
+    assert.deepEqual(await shownTexts(h, reopened), kept);
+  }
+});
+
+test("archiving a context with two windows keeps the names and notes that were changed last (#488)", async () => {
+  const h = await settled(setup());
+  parkedWindowsReopen(h);
+  const older = windowOf(h);
+  await setNote("other", "First")(h, older);
+  await pass(h, 700);
+  await ask(h, "context.park", {windowId: older});
+  await ask(h, "context.open", {contextId: "work"});
+  const newer = windowOf(h);
+  const reopened = await reopenWindow(h, older);
+  await pass(h, 20000);
+  await setNote("other", "")(h, newer);
+  await setNote("b", "Current")(h, newer);
+  await pass(h, 1000);
+  await setNote("a", "Older window, but later")(h, reopened);
+  await setName("root", "Root")(h, reopened);
+  await pass(h, 700);
+  await ask(h, "context.archive", {contextId: "work", windowId: newer});
+  const kept = texts(h.firefox.storage["archivedContexts.v1"].work.tabs);
+  assert.deepEqual(
+    [kept.other[1], kept.b[1], kept.a[1], kept.root[0]],
+    ["", "Current", "Older window, but later", "Root"],
+  );
+});
+
+test("the name of a tab group, and a group as a whole, that were saved stay after a crash (#488)", async () => {
+  const inGroup = async (h, windowId) => {
+    const {id} = await ask(h, "group.create", {windowId, tabIds: ["b"], title: "Bees", color: "red"});
+    await ask(h, "group.note.set", {windowId, groupId: id, note: "Honey"});
+  };
+  const rename = async (h, windowId) => {
+    const [{id}] = await ask(h, "group.list", {windowId});
+    await ask(h, "group.update", {windowId, groupId: id, title: "Wasps"});
+  };
+  const ungroup = async (h, windowId) => {
+    const [{id}] = await ask(h, "group.list", {windowId});
+    await ask(h, "group.ungroup", {windowId, groupId: id});
+  };
+  for (const [edit, before, expected] of [
+    [inGroup, undefined, ["Bees/red/Honey"]],
+    [rename, inGroup, ["Wasps/red/Honey"]],
+    [ungroup, inGroup, null],
+  ]) {
+    const {h, windowId} = await crashBehindEdit(edit, {before});
+    const groups = (await ask(h, "group.list", {windowId})).map(({title, color, note}) => `${title}/${color}/${note}`);
+    // Whether a group that comes back was ungrouped, nobody can tell. In doubt it stays.
+    assert.deepEqual(groups, expected ?? ["Bees/red/Honey"]);
+    assert.deepEqual(
+      stored(h).groups?.map(({title, note}) => [title, note]),
+      groups.map(text => text.split("/red/")),
+    );
+  }
+});
+
+test("a note keeps its time when its tab closes and comes back, moves to another context, or is parked (#488)", async () => {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs: tree()},
+    home: {id: "home", name: "Home", tabs: [tab("h", null, {active: true})]},
+  };
+  const h = await settled(setup({contexts}));
+  parkedWindowsReopen(h);
+  let windowId = windowOf(h);
+  await setNote("a1", "Honey")(h, windowId);
+  await pass(h, 700);
+  const nodeIn = contextId => h.firefox.storage["contexts.v1"][contextId].tabs.find(({note}) => note === "Honey");
+  const {editedAt} = nodeIn("work");
+  assert.ok(editedAt.note);
+  await pass(h, 20000);
+  await ask(h, "tab.close", {windowId, tabIds: ["a"], includeDescendants: true});
+  await pass(h, 700);
+  await ask(h, "branch.undo", {windowId});
+  await pass(h, 700);
+  assert.deepEqual(nodeIn("work").editedAt, editedAt, "undo");
+  await ask(h, "context.park", {windowId});
+  await pass(h, 700);
+  assert.deepEqual(nodeIn("work").editedAt, editedAt, "parked");
+  ({windowId} = await ask(h, "context.open", {contextId: "work"}));
+  await pass(h, 700);
+  assert.deepEqual(nodeIn("work").editedAt, editedAt, "opened again");
+  await ask(h, "tab.move", {windowId, contextId: "home", tabIds: [nodeIn("work").id]});
+  await pass(h, 700);
+  assert.deepEqual(nodeIn("home").editedAt, editedAt, "moved");
+});
+
+test("a tool gets no times of names, notes and groups (#488)", async () => {
+  const h = await settled(setup());
+  const windowId = windowOf(h);
+  const host = await connectHost(h.firefox, h);
+  const client = host.client("Agent");
+  await client.pair();
+  const settings = (apiSettings, params = {}) => h.message("options.html", {apiSettings, ...params});
+  const [{id: clientId}] = (await settings("status")).result.clients;
+  const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: false};
+  await settings("approve-pairing", {clientId, scopes, autoApprove: []});
+  await setNote("b", "Honey")(h, windowId);
+  await pass(h, 700);
+  assert.match(JSON.stringify(stored(h)), /editedAt.*timesSince/);
+  for (const [method, params] of [
+    ["context.list", {}],
+    ["context.get", {context: "Work"}],
+    ["tab.search", {query: "Honey"}],
+  ]) {
+    const {result, error} = await client.call(method, params);
+    assert.ok(result, JSON.stringify(error));
+    assert.doesNotMatch(JSON.stringify(result), /editedAt|titledAt|timesSince/, method);
+  }
+});
+
+test("a context's own name and note are not in Firefox's session, so a crash changes nothing in them (#488)", async () => {
+  const {h, saved} = await crashBehindEdit(async h => {
+    await ask(h, "context.note.set", {contextId: "work", note: "Its note"});
+    await ask(h, "context.rename", {contextId: "work", name: "Works"});
+  });
+  assert.deepEqual([saved.name, saved.note], ["Works", "Its note"]);
+  assert.deepEqual([stored(h).name, stored(h).note], ["Works", "Its note"]);
 });
 
 test("Move to… out of an older window, or into one, changes nothing else in the saved context (#354)", async () => {
@@ -2017,7 +2320,8 @@ async function randomArchive(seed) {
   assert.equal(byId.size, tabs.length, `seed ${seed}: each tab once`);
   for (const id of new Set([...older.keys(), ...newer.keys()])) assert.ok(byId.has(id), `seed ${seed}: ${id}`);
   for (const [id, {url, metadata}] of newer) {
-    const note = metadata.note || older.get(id)?.metadata.note || "";
+    // The one that was typed last.
+    const note = [metadata.note ?? "", older.get(id)?.metadata.note ?? ""].sort((a, b) => numberOf(b) - numberOf(a))[0];
     assert.deepEqual([byId.get(id).url, byId.get(id).note], [url, note], `seed ${seed}: ${id}`);
   }
   for (const [id, {url, pinned, metadata}] of older) {
@@ -3128,7 +3432,10 @@ function sessionFile({firefox}) {
 }
 
 // What must never change without a reason, whatever the fields are. Times change with use, and the mark is checked above.
-const comparable = ({openedAt: _, lastUsedAt: __, autoSaved: ___, active: ____, groupId: _____, ...node}) => node;
+const comparable = node => {
+  const {openedAt: _, lastUsedAt: __, autoSaved: ___, active: ____, groupId: _____, editedAt: ______, ...rest} = node;
+  return rest;
+};
 const recordOf = h => stored(h).tabs.map(comparable);
 
 // A tree that an earlier version could save: pinned tabs under unpinned ones, and now and then a loop of parents.
@@ -3202,6 +3509,9 @@ async function randomWork(seed, steps = 25) {
   let isSure = true;
   let maybe = [];
   noteRevision(stored(h).tabs);
+  // When each name, note and folding in the record was changed, by the stable ID of its tab.
+  const timesOf = tabs => new Map(tabs.map(node => [node.id, node.editedAt ?? {}]));
+  let times = timesOf(stored(h).tabs);
   const isOpen = () => h.firefox.windows.has(current);
   const ownWindows = () => [...h.firefox.windows.values()].filter(win => win.contextId === "work").map(win => win.id);
   const added = new Map();
@@ -3260,6 +3570,10 @@ async function randomWork(seed, steps = 25) {
         if (field === "parentId" && now.pinned && !after.get(node.parentId).pinned) continue;
         if (field === "title" && sources.length) continue;
         if (sources.some(source => shown(source)[field] === now[field])) continue;
+        // An older window can have a change that was never saved, and that is newer than the saved one.
+        const textField = field === "title" ? "label" : field;
+        const isLater = ({metadata}) => (metadata.editedAt?.[textField] ?? 0) > (times.get(id)[textField] ?? 0);
+        if (ownWindows().some(windowId => [nativeIn(windowId, id)].some(item => item && isLater(item)))) continue;
         problem(`${field} of ${id} went from ${node[field]} to ${now[field]}`);
       }
     }
@@ -3277,6 +3591,12 @@ async function randomWork(seed, steps = 25) {
     const next = context.tabs.map(comparable);
     if (!explicit) compare(next);
     else isWritten = true;
+    for (const {id, editedAt = {}} of context.tabs) {
+      for (const [field, time] of Object.entries(times.get(id) ?? {})) {
+        if (time > (editedAt[field] ?? 0)) problem(`${field} of ${id} went back to an older one`);
+      }
+    }
+    times = timesOf(context.tabs);
     noteRevision(context.tabs);
     // Another window's new tabs are its own.
     const known = new Set(last.map(node => node.id));

@@ -78,7 +78,8 @@ async function takeBackId(tab, node) {
   const isUsed = others.some(context => context.tabs.some(saved => saved.id === id));
   if (isUsed || (await openTabNodeIds()).has(id)) return node;
   const last = closedNode(id) ?? items[contextId]?.tabs.find(saved => saved.id === id) ?? node;
-  const own = {...node, id, label: last.label, note: last.note, folded: last.folded};
+  const {label, note, folded, editedAt} = last;
+  const own = {...node, id, label, note, folded, editedAt};
   await writeTabNode(tab.id, own);
   return own;
 }
