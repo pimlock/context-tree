@@ -86,7 +86,7 @@ a.row:hover { background: var(--surface); }
 .file-status:empty { display: none; }
 .file-status:focus { outline: none; }
 .file-panel { display: grid; gap: 12px; padding: 14px 18px 18px; overflow-wrap: anywhere; }
-.card > .file-status:not(:empty) + .file-panel.file-panel { padding-top: 0; border-top: 0; }
+#contexts-file > .file-status:not(:empty) + .file-panel { padding-top: 0; border-top: 0; }
 .file-panel > :is(.actions, details, .check) { min-width: 0; }
 .file-panel h3:focus { outline: none; }
 .file-panel summary { width: fit-content; max-width: 100%; font-size: 13px; cursor: pointer; }

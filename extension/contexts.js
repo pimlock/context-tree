@@ -1069,7 +1069,7 @@ function commandEntries() {
       "archive",
       () => finish(() => SettingsFocus.open("save-contexts")),
       false,
-      t("fileKeywords"),
+      t("fileSaveKeywords"),
     ],
     [
       "load-contexts",
@@ -1078,7 +1078,7 @@ function commandEntries() {
       "open",
       () => finish(() => SettingsFocus.open("load-contexts")),
       false,
-      t("fileKeywords"),
+      t("fileLoadKeywords"),
     ],
     ...(branchUndoAvailable
       ? [["undo", t("commandUndo"), t("commandUndoDetail"), "undo", () => finish(() => call("branch.undo"))]]

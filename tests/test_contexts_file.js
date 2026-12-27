@@ -245,8 +245,9 @@ test("what is here unchanged is told, and loading it all the same adds a second 
   const {text} = await s.save();
   let file = await s.read(text);
   assert.deepEqual([file.contexts[0].here, file.archive[0].here], ["contexts", "archive"]);
-  // Only viewed since.
+  // Only viewed since, and the palette opened Settings there.
   s.firefox.storage[DATA].trip.tabs[3].lastUsedAt = 1780000000000;
+  s.firefox.storage[DATA].trip.tabs.push(tab("set", null, {url: "moz-extension://test/options.html#save-contexts"}));
   assert.equal((await s.read(text)).contexts[0].here, "contexts");
   s.firefox.storage[DATA].trip.tabs[3].note = "changed";
   file = await s.read(text);
@@ -434,6 +435,17 @@ test("a file that is something else, damaged, too new or too large says so and c
   }
   assert.equal((await s.h.request("contexts-file.read", {text: 7})).code, "fileNotContexts");
   assert.deepEqual(structuredClone(s.firefox.storage), before);
+});
+
+test("saving tells when the file is too large to be loaded again, or lacks a tab then", async () => {
+  const many = Array.from({length: 50001}, (_, index) => tab(`m${index}`));
+  const large = await setup({contexts: {m: {id: "m", name: "Many", tabs: many}}});
+  assert.equal((await large.save()).isTooLarge, true);
+  const long = tab("long", null, {url: `data:text/plain,${"x".repeat(2000001)}`, title: "Long"});
+  const s = await setup({contexts: {l: {id: "l", name: "Long ones", tabs: [tab("a"), long]}}});
+  const saved = await s.save();
+  assert.equal(saved.isTooLarge, false);
+  assert.deepEqual(saved.problems.list, [{kind: "long", title: "Long", context: "Long ones"}]);
 });
 
 test("tabs that can't be loaded are named with the reason, and their child tabs move up", async () => {

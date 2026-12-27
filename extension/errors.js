@@ -205,7 +205,7 @@ const ERROR_MESSAGES = Object.freeze({
     "This file is too large: Context Tree can load up to 50 MB, 5,000 contexts and 50,000 tabs at once. Nothing was changed.",
   fileNothingChosen: "Choose at least one context to load.",
   fileContainer:
-    "Firefox could not create the container “$1”, so nothing was loaded. Try again without creating containers.",
+    "The container “$1” could not be created, so nothing was loaded. Try again without creating containers.",
   fileUndoChanged: "“$1” was opened or changed since, so nothing was undone.",
   fileUndoGone: "Some of the loaded contexts are no longer where they were, so nothing was undone.",
   // Imports

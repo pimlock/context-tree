@@ -5101,8 +5101,11 @@
   "commandLoadContextsDetail": {
     "message": "Shows what is in the file, then adds the contexts you choose."
   },
-  "fileKeywords": {
-    "message": "save load all contexts file export import backup copy restore move computer download json"
+  "fileSaveKeywords": {
+    "message": "save all contexts file export backup copy download move computer json"
+  },
+  "fileLoadKeywords": {
+    "message": "load contexts file import restore backup copy open move computer json"
   },
   "fileSaveDescription": {
     "message": "Open, parked and archived contexts, with their notes. Windows without a name, settings and connected tools are left out. The file is readable text with all addresses and notes, so keep it somewhere safe."
@@ -5227,7 +5230,7 @@
     }
   },
   "fileMissingContainers_one": {
-    "message": "$COUNT$ tab was in a container that isn’t in this Firefox. Without a tick, it is added without a container.",
+    "message": "$COUNT$ tab was in a container that isn’t here. Without a tick, it is added without a container.",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -5235,7 +5238,7 @@
     }
   },
   "fileMissingContainers_other": {
-    "message": "$COUNT$ tabs were in containers that aren’t in this Firefox. Without a tick, they are added without a container.",
+    "message": "$COUNT$ tabs were in containers that aren’t here. Without a tick, they are added without a container.",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -5400,7 +5403,7 @@
     "message": "Choose at least one context to load."
   },
   "error_fileContainer": {
-    "message": "Firefox could not create the container “$NAME$”, so nothing was loaded. Try again without creating containers.",
+    "message": "The container “$NAME$” could not be created, so nothing was loaded. Try again without creating containers.",
     "placeholders": {
       "name": {
         "content": "$1"

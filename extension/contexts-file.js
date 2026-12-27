@@ -400,8 +400,14 @@ function flattened(tree) {
 }
 
 // What tells whether two contexts are the same to the user: everything but the name, the times, and which tab is
-// selected, which change with every look at a tab. `containers` are the ones that the IDs in its tabs mean.
-function contextFingerprint({note, groups, tabs}, containers) {
+// selected, which change with every look at a tab. Tabs of Settings don't count, as the palette opens one in the window to
+// save or load a file. `containers` are the ones that the IDs in its tabs mean.
+function contextFingerprint({note, groups, tabs: all}, containers) {
+  const settings = browser.runtime.getURL("options.html");
+  const own = new Set(
+    all.flatMap(node => (node.url.startsWith(settings) && !node.label && !node.note ? [node.id] : [])),
+  );
+  const tabs = own.size ? pruneTree(all, id => !own.has(id)) : all;
   const tabPlaces = new Map(tabs.map(({id}, index) => [id, index]));
   const groupPlaces = new Map(groups.map(({id}, index) => [id, index]));
   const keys = new Map(containers.map(container => [container.id, containerKey(container)]));
