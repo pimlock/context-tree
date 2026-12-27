@@ -19,6 +19,8 @@ A name or note that you typed but didn't save is not stored in your profile. Con
 
 Firefox itself remembers the note, the name, the times and the place in the tree of a tab together with the tab, so that they are back after a restart. It does this for open tabs, and for tabs and windows you closed lately.
 
+If you [save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md), that file is your own copy. It has the names, notes, addresses, titles and times of all your contexts, also archived ones, as readable text. Firefox puts it where your downloads go. Context Tree doesn't keep track of it, so it is up to you where you keep it and when you delete it. Tools can't make or load such a file.
+
 Nothing of this is encrypted by Context Tree. Someone who can use your computer account can read it, as they can read your bookmarks. Firefox's sync doesn't copy it to your other devices.
 
 ## What it can't see
@@ -75,7 +77,7 @@ In **Settings → Tools and agents**, click **Remove access** for one tool, or t
 
 ## Remove everything
 
-In Firefox, open the **Add-ons Manager** (`about:addons`), click **⋯** next to Context Tree, and choose **Remove**. Firefox deletes what Context Tree stored: contexts, archive, notes and settings. **This can't be undone.** [Keep what you still need](https://pimlock.github.io/context-tree/pr-preview/pr-492/help/faq.md#what-happens-to-my-contexts-if-i-remove-context-tree) first.
+In Firefox, open the **Add-ons Manager** (`about:addons`), click **⋯** next to Context Tree, and choose **Remove**. Firefox deletes what Context Tree stored: contexts, archive, notes and settings. **This can't be undone.** [Save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md) first if you may still need them. Such files stay where you saved them, so delete them too if you want nothing left.
 
 Tabs that are open, and tabs and windows you closed lately, parked ones too, keep their names, notes, groups, times and places in the tree in Firefox's own session data until Firefox forgets them.
 

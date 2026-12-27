@@ -11,13 +11,17 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `window.list`, `context.list` | None |
 | `context.get` | `contextId` |
 | `context.import` | `name`, `tabs`, optional `containers` and `createContainers`. A tab with a `label` can carry its page's own title in `pageTitle` |
+| `contexts-file.create` | None. Returns the `text` and `name` of the [file with all contexts](https://pimlock.github.io/context-tree/pr-preview/pr-492/reference/contexts-file.md), what is in it, and `problems`: entries that couldn't be loaded from it again |
+| `contexts-file.read` | `text`. Returns what is in the file, without storing anything: for each context its number of tabs, whether it is already `here` unchanged, the `newName` it would get, and how many tabs go into each `existing` and each `missing` container |
+| `contexts-file.load` | `text`, `contexts` and `archive` (places in the lists of `contexts-file.read`), optional `createContainers`. Adds them in one write, with new IDs. Returns `undo` |
+| `contexts-file.undo` | What `contexts-file.load` returned as `undo`. Fails if one of the contexts was opened or changed since |
 | `context.bind` | `windowId`, `name`. In a window that is older than its context, it changes only the name |
 | `context.create` | `name` — opens a new focused window saved as a context with that name |
 | `context.rename` | `contextId`, `name` — renames an open or saved context without changing its tabs |
 | `tree.get` | `windowId` |
 | `context.save` | `windowId`, optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `context.delete` | `contextId`, `expectedTabs` (saved tab count; context must be closed) |
-| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. Optional `replaces`: IDs of tabs whose newer saved pages may be replaced; without them it fails with `savedPagesNewer`. `keeps: true` keeps all of these instead. `context.list` lists them all as `drops` and `newerPages`, and for a context with several windows, those for archiving in `archive` |
+| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. Optional `replaces`: IDs of tabs whose newer saved pages may be replaced; without them it fails with `savedPagesNewer`. `keeps: true` keeps all of these instead. `context.list` lists them all as `drops` and `newerPages`, with `mayReplacePages` when other pages could be newer too, and for a context with several windows, those for archiving in `archive` |
 | `context.open-missing` | `windowId`. Opens those tabs in the window |
 | `context.open` | `contextId` |
 | `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops`, `replaces` and `keeps` (see `context.park`) |

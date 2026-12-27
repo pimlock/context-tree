@@ -311,6 +311,10 @@ If you park only one of the two windows, tabs that only the other one shows stay
 
 [Image: The Archive page with a search field and two archived contexts, each with its note, its tabs, and buttons to restore or delete it]
 
+## Keep a copy
+
+Context Tree saves everything in this Firefox only, and Firefox deletes it when you remove the add-on. To keep a copy, or to take your contexts to another computer, [save them to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md).
+
 ## Delete a parked context
 
 In the list of contexts, press <kbd>Right</kbd> on the context, or click **All actions** in the lower part. Then choose **Delete…** and confirm. This can't be undone.
@@ -614,6 +618,73 @@ Press <kbd>Control+Command+U</kbd> (macOS) / <kbd>Alt+U</kbd> (Windows/Linux), o
 
 Parked contexts and private windows aren't counted. The numbers come from the addresses of your tabs, on your computer. Context Tree doesn't contact any site for them.
 
+# Save your contexts to a file
+
+> Keep a copy of all your contexts, and take them to another computer or browser profile.
+
+> **Caution**
+>
+> Firefox deletes all your contexts when you remove Context Tree. **Save them to a file before you remove it**, before you set up Firefox anew, and before you move to another computer.
+
+## Save a file
+
+Run **Save all contexts to a file…** in the [command palette](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/command-palette.md), or click **Save file** in [**Settings → Tabs and contexts**](https://pimlock.github.io/context-tree/pr-preview/pr-492/reference/settings.md#a-file-with-your-contexts). Firefox downloads a file with the date in its name, such as `context-tree-2026-08-01.json`.
+
+| In the file | Not in it |
+| --- | --- |
+| All contexts: open, parked and empty ones | Windows without a name |
+| The archive | Settings |
+| Names, notes, the tree, groups, pinned and collapsed tabs | Connected tools and their requests |
+| Every tab's address, title, container and times | Everything that a [parked context doesn't keep](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/contexts.md#what-a-parked-context-keeps) either |
+
+Context Tree tells you when something isn't in the file:
+
+- **Windows without a name.** Name them first if you want to keep their tabs.
+- **Tabs that haven't loaded yet.** Their address isn't known until the site answers. Context Tree waits two seconds and then names the tabs it had to leave out. Wait for them, then save again.
+
+An open context is saved as it is at that moment. The file doesn't change afterwards, so save a new one from time to time.
+
+> **Note**
+>
+> The file is readable text. Anyone who opens it can read all addresses and notes. Keep it somewhere safe, and delete copies you no longer need.
+
+## Load a file
+
+1. Run **Load contexts from a file…** in the palette and press <kbd>Enter</kbd>, or click **Choose file…** in **Settings → Tabs and contexts**. Pick the file.
+2. Look at what is in it. Every context has a tick, except those that you already have unchanged. Take the tick off what you don't need.
+3. Click **Load**.
+
+The contexts are added as parked ones, and archived ones go to the archive. Nothing opens, and nothing you already have is changed or replaced. If one of your contexts already has the name, the new one gets a number, as in **Trip (2)**.
+
+**Undo** takes away exactly what was loaded. The button stays until you leave the page, or save or load another file. It works as long as you didn't open or change any of the loaded contexts.
+
+## Move to another computer
+
+1. On the old computer, save a file.
+2. Copy it to the new one, for example with a USB stick.
+3. Install Context Tree there and load the file.
+
+You still have to log in to websites again, and settings and tools have to be set up anew. The two computers don't stay in sync after that.
+
+**Tabs in containers**
+
+A tab goes into the container that has the same name, color and icon as before. If a container is missing, Context Tree says how many tabs that concerns. Tick **Create the missing container** to have it made. Otherwise these tabs are added without a container. At most 100 containers are created at once.
+
+If you already have the container, its tabs open with the logins you have there. Context Tree names such containers before you load, so look at them if the file is from someone else.
+
+## When a file can't be loaded
+
+If something is wrong with the whole file, a message says so, and nothing is changed:
+
+- **It is not a file with contexts from Context Tree.** Look for a file whose name starts with `context-tree-`.
+- **It is damaged or incomplete.** Copy it again from where it came from, or use an older one.
+- **It is from a newer version.** Update Context Tree, then try again.
+- **It is too large.** Context Tree loads up to 50 MB, 5,000 contexts and 50,000 tabs at once.
+
+If only some tabs can't be loaded, you see which ones and why, and the rest loads.
+
+If you want to read or make such files with your own program, see [The contexts file](https://pimlock.github.io/context-tree/pr-preview/pr-492/reference/contexts-file.md).
+
 # Settings
 
 > Every setting of Context Tree, what it does, what it is at first, and its command in the palette.
@@ -648,6 +719,15 @@ What happens when you open, move and [park](https://pimlock.github.io/context-tr
 | **Open new tabs** | Where Firefox's new tab button and shortcut place a tab: **At the end of the window**, **As a child of the current tab**, or **Below the current tab**. | At the end of the window | **Choose where new tabs open…** |
 | **Ask before parking a context** | Asks you to confirm before parking closes the window. When off, unsaved text is lost without a reminder, except in pages that warn you themselves. Context Tree still asks when parking would remove saved tabs that you didn't close, or replace newer pages. | On | **Don’t ask before parking** / **Ask before parking** |
 | **Switch to the destination after moving tabs** | Brings the other window to the front when you move tabs there. When off, you stay where you are. | Off | **Switch to the destination after moving tabs** / **Don’t switch to the destination after moving tabs** |
+
+### A file with your contexts
+
+See [Save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md).
+
+| Setting | What it does | Default | Palette command |
+| --- | --- | --- | --- |
+| **Save all contexts to a file…** | Downloads a file with all contexts and the archive. | None | **Save all contexts to a file…** |
+| **Load contexts from a file…** | Shows what is in such a file and adds what you choose. | None | **Load contexts from a file…** |
 
 ## Search
 
@@ -862,11 +942,17 @@ Yes. You can have both installed. Firefox shows one sidebar at a time, so pick t
 
 ### Can I use my contexts on another computer?
 
-No. They are saved in this Firefox only. Firefox's own sync doesn't include them.
+Yes, if you take them there: [save them to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md#move-to-another-computer) and load it on the other computer. After that, each computer has its own contexts. Firefox's own sync doesn't include them.
 
 ### What happens to my contexts if I remove Context Tree?
 
-They are deleted with it. Archived ones too, and they aren't in the list: [restore](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/contexts.md#archive) what you need from the archive first. Then open the contexts you still need, and bookmark their tabs. You can also run **Copy all tabs as Markdown** on a context to keep a list of its links.
+Firefox deletes them, with the archive. **Before you remove Context Tree, or move to another computer, [save all contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md).** If you install Context Tree again, you can load them from that file.
+
+If you don't want to use Context Tree again, open the contexts you still need and bookmark their tabs. You can also run **Copy all tabs as Markdown** on a context to get a list of its links.
+
+### Can I keep a backup of my contexts?
+
+Yes. Run **Save all contexts to a file…** in the palette from time to time. [How it works](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md)
 
 ### Why does Firefox say that Context Tree requires Container Tabs?
 
@@ -943,6 +1029,8 @@ A name or note that you typed but didn't save is not stored in your profile. Con
 
 Firefox itself remembers the note, the name, the times and the place in the tree of a tab together with the tab, so that they are back after a restart. It does this for open tabs, and for tabs and windows you closed lately.
 
+If you [save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md), that file is your own copy. It has the names, notes, addresses, titles and times of all your contexts, also archived ones, as readable text. Firefox puts it where your downloads go. Context Tree doesn't keep track of it, so it is up to you where you keep it and when you delete it. Tools can't make or load such a file.
+
 Nothing of this is encrypted by Context Tree. Someone who can use your computer account can read it, as they can read your bookmarks. Firefox's sync doesn't copy it to your other devices.
 
 ## What it can't see
@@ -999,7 +1087,7 @@ In **Settings → Tools and agents**, click **Remove access** for one tool, or t
 
 ## Remove everything
 
-In Firefox, open the **Add-ons Manager** (`about:addons`), click **⋯** next to Context Tree, and choose **Remove**. Firefox deletes what Context Tree stored: contexts, archive, notes and settings. **This can't be undone.** [Keep what you still need](https://pimlock.github.io/context-tree/pr-preview/pr-492/help/faq.md#what-happens-to-my-contexts-if-i-remove-context-tree) first.
+In Firefox, open the **Add-ons Manager** (`about:addons`), click **⋯** next to Context Tree, and choose **Remove**. Firefox deletes what Context Tree stored: contexts, archive, notes and settings. **This can't be undone.** [Save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md) first if you may still need them. Such files stay where you saved them, so delete them too if you want nothing left.
 
 Tabs that are open, and tabs and windows you closed lately, parked ones too, keep their names, notes, groups, times and places in the tree in Firefox's own session data until Firefox forgets them.
 
@@ -1690,6 +1778,90 @@ An error has `code`, `message`, `retryable`, and sometimes `details`. `retryable
 
 Protocol 2 was the socket protocol of the old Python bridge, with one read-only grant and per-request action credentials. The extension still accepts it for one release so an older bridge keeps working, after which it will be removed. Install the `context-tree` command and use protocol 3. A read-only grant made with the old bridge keeps working as a read-only protocol 3 client until you revoke it under **Tools and agents → Read-only access**.
 
+# The contexts file
+
+> The format of the file that Context Tree saves all contexts to, for people who want to read or make one.
+
+This page is for people who want to read or make such a file with a program of their own. To save and load one, see [Save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md).
+
+The file is JSON in UTF-8. This is version 1 of the format:
+
+```json
+{
+  "format": "context-tree-contexts",
+  "version": 1,
+  "savedAt": "2026-08-01T09:30:00.000Z",
+  "savedBy": "Context Tree 0.34.0",
+  "containers": [
+    {"id": 1, "name": "Travel", "color": "blue", "icon": "vacation"}
+  ],
+  "contexts": [
+    {
+      "name": "Lisbon in May",
+      "note": "Eight days",
+      "savedAt": "2026-07-31T20:15:00.000Z",
+      "groups": [{"id": 1, "name": "Flights", "color": "orange"}],
+      "tabs": [
+        {"id": 1, "title": "City guide", "url": "https://example.com/lisbon", "selected": true},
+        {"id": 2, "parent": 1, "title": "Museum", "url": "https://example.com/museum", "container": 1},
+        {"id": 3, "title": "Morning flight", "url": "https://example.com/flight", "group": 1}
+      ]
+    }
+  ],
+  "archive": []
+}
+```
+
+## Rules
+
+- **Fields that a version doesn't know are ignored.** New fields can come without a new version.
+- **The version goes up only when an older Context Tree would misread the file.** It then refuses the file and asks for an update. Every later Context Tree reads all earlier versions.
+- **A field that has nothing to say is left out**, such as `note` without a note, or `pinned` for a tab that isn't.
+- **IDs are whole numbers from 1.** They only connect things: those of tabs and groups within one context, those of containers in the whole file. What is loaded gets new IDs.
+- **Times** are written as `2026-08-01T09:30:00.000Z`.
+- **Texts** can have up to 10,000 characters, and addresses up to 2 million. A file can have up to 50 MB, 5,000 contexts and 50,000 tabs.
+
+## The file
+
+| Field | Needed | What it is |
+| --- | --- | --- |
+| `format` | Yes | Always `context-tree-contexts` |
+| `version` | Yes | `1` |
+| `savedAt`, `savedBy` | No | When the file was made, and by which version |
+| `contexts` | Yes | Open, parked and empty contexts |
+| `archive` | No | Archived contexts |
+| `containers` | No | The containers of the tabs: `id`, `name`, `color` and `icon`, all needed |
+
+## A context
+
+| Field | Needed | What it is |
+| --- | --- | --- |
+| `name` | Yes | Has to show something. A name longer than 80 characters is cut off |
+| `tabs` | Yes | The tabs in the order of the tab bar. Can be empty |
+| `note` | No | The note of the context |
+| `groups` | No | Its tab groups: `id` (needed), `name`, `color`, `collapsed` and `note` |
+| `savedAt`, `lastUsedAt`, `archivedAt` | No | Times |
+
+## A tab
+
+| Field | Needed | What it is |
+| --- | --- | --- |
+| `id` | Yes | |
+| `url` | Yes | The address. Context Tree's own pages are written as `context-tree:/group.html#Name`, as their real address is different in each browser |
+| `parent` | No | The `id` of the tab it is under |
+| `title` | No | The title of the page. Missing if it isn't known |
+| `name` | No | The name that the user gave the tab |
+| `note` | No | The note of the tab |
+| `pinned`, `collapsed`, `selected` | No | `true` if it is |
+| `group`, `container` | No | The `id` of its tab group and container |
+| `openedAt`, `lastViewedAt` | No | Times |
+
+## What Context Tree puts right
+
+A tab whose data or address is wrong is left out, and Context Tree says so. Its child tabs move up. An address that starts with `javascript:` is always left out, and so is one of Context Tree's own that is none of its pages. Addresses that Firefox doesn't let add-ons open, such as files, are kept and open as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/contexts.md#what-a-parked-context-keeps).
+
+A tree that Firefox can't show is changed without a message: pinned tabs go first, the tabs of a group next to each other, and a tab whose parent is missing, in another group or in a loop goes to the next tab above that fits, or to the top level.
+
 # Internal API
 
 > The messages that Context Tree's own pages send to its background script, for people who work on its code.
@@ -1703,13 +1875,17 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `window.list`, `context.list` | None |
 | `context.get` | `contextId` |
 | `context.import` | `name`, `tabs`, optional `containers` and `createContainers`. A tab with a `label` can carry its page's own title in `pageTitle` |
+| `contexts-file.create` | None. Returns the `text` and `name` of the [file with all contexts](https://pimlock.github.io/context-tree/pr-preview/pr-492/reference/contexts-file.md), what is in it, and `problems`: entries that couldn't be loaded from it again |
+| `contexts-file.read` | `text`. Returns what is in the file, without storing anything: for each context its number of tabs, whether it is already `here` unchanged, the `newName` it would get, and how many tabs go into each `existing` and each `missing` container |
+| `contexts-file.load` | `text`, `contexts` and `archive` (places in the lists of `contexts-file.read`), optional `createContainers`. Adds them in one write, with new IDs. Returns `undo` |
+| `contexts-file.undo` | What `contexts-file.load` returned as `undo`. Fails if one of the contexts was opened or changed since |
 | `context.bind` | `windowId`, `name`. In a window that is older than its context, it changes only the name |
 | `context.create` | `name` — opens a new focused window saved as a context with that name |
 | `context.rename` | `contextId`, `name` — renames an open or saved context without changing its tabs |
 | `tree.get` | `windowId` |
 | `context.save` | `windowId`, optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `context.delete` | `contextId`, `expectedTabs` (saved tab count; context must be closed) |
-| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. Optional `replaces`: IDs of tabs whose newer saved pages may be replaced; without them it fails with `savedPagesNewer`. `keeps: true` keeps all of these instead. `context.list` lists them all as `drops` and `newerPages`, and for a context with several windows, those for archiving in `archive` |
+| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. Optional `replaces`: IDs of tabs whose newer saved pages may be replaced; without them it fails with `savedPagesNewer`. `keeps: true` keeps all of these instead. `context.list` lists them all as `drops` and `newerPages`, with `mayReplacePages` when other pages could be newer too, and for a context with several windows, those for archiving in `archive` |
 | `context.open-missing` | `windowId`. Opens those tabs in the window |
 | `context.open` | `contextId` |
 | `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops`, `replaces` and `keeps` (see `context.park`) |

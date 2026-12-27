@@ -129,6 +129,10 @@ If you park only one of the two windows, tabs that only the other one shows stay
 
 [Image: The Archive page with a search field and two archived contexts, each with its note, its tabs, and buttons to restore or delete it]
 
+## Keep a copy
+
+Context Tree saves everything in this Firefox only, and Firefox deletes it when you remove the add-on. To keep a copy, or to take your contexts to another computer, [save them to a file](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/save-to-file.md).
+
 ## Delete a parked context
 
 In the list of contexts, press <kbd>Right</kbd> on the context, or click **All actions** in the lower part. Then choose **Delete…** and confirm. This can't be undone.
