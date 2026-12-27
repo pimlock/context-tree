@@ -2647,6 +2647,107 @@ for (const [name, destination] of [
     assert.equal(h.focused(), h.source);
   });
 
+  test(`a window that opens on top as ${name} opens, and closes later, leaves the source window in front (#476)`, async () => {
+    for (const {closes, goes} of [{closes: "during"}, {closes: "after"}, {closes: "after", goes: true}]) {
+      const h = focusSetup();
+      await h.focus(h.source);
+      let opened;
+      // Firefox then shows the window below, which is the new one.
+      const close = async () => {
+        await h.firefox.browser.windows.remove(h.third);
+        h.firefox.events.windows.onRemoved.fire(h.third);
+        await h.focus(opened);
+        await new Promise(setImmediate);
+      };
+      h.onCreate(async created => {
+        opened = created.id;
+        await h.focus(created.id);
+        await h.focus(h.third);
+      });
+      const {move} = h.firefox.browser.tabs;
+      h.firefox.browser.tabs.move = async (...args) => {
+        if (closes === "during") await close();
+        return move(...args);
+      };
+      assert.equal((await h.move(destination)).ok, true);
+      if (closes === "after") {
+        assert.equal(h.focused(), h.third);
+        // From then on, the new window is one that the user has chosen.
+        if (goes) for (const id of [opened, h.third]) await h.focus(id);
+        await close();
+      }
+      assert.equal(h.focused(), goes ? opened : h.source, `closes ${closes} the move${goes ? ", visited before" : ""}`);
+    }
+  });
+
+  test(`the user can go to the new window after ${name} opened, whatever closed before (#476)`, async () => {
+    const none = -1;
+    for (const [what, steps] of [
+      ["another program came to the front", [none, "close", 3000, "new"]],
+      ["the window on top closed while another program was in front", ["close", none, 3000, "new"]],
+      ["the user had gone to the source window", ["source", "third", "close", "new"]],
+      ["the window on top closed long after the move", [20000, "close", none, "new"]],
+    ]) {
+      const h = focusSetup();
+      await h.focus(h.source);
+      let opened;
+      h.onCreate(async created => {
+        opened = created.id;
+        await h.focus(created.id);
+        await h.focus(h.third);
+      });
+      assert.equal((await h.move(destination)).ok, true);
+      assert.equal(h.focused(), h.third, what);
+      for (const step of steps) {
+        if (step === none) h.firefox.events.windows.onFocusChanged.fire(none);
+        else if (typeof step === "number") h.firefox.clock.advance(step);
+        else if (step === "close") {
+          await h.firefox.browser.windows.remove(h.third);
+          h.firefox.events.windows.onRemoved.fire(h.third);
+        } else await h.focus({new: opened, source: h.source, third: h.third}[step]);
+        await new Promise(setImmediate);
+      }
+      assert.equal(h.focused(), opened, what);
+    }
+  });
+
+  test(`a desktop that is slow to show the user's window while ${name} opens still shows that one (#476)`, async () => {
+    const h = focusSetup();
+    await h.focus(h.source);
+    const {windows} = h.firefox.browser;
+    const {update} = windows;
+    const asked = [];
+    h.onCreate(async created => {
+      for (const id of [created.id, h.third, created.id]) await h.focus(id);
+      windows.update = async (id, options) => {
+        asked.push(id);
+        // It comes to the front only later.
+        return id === h.third ? undefined : update(id, options);
+      };
+    });
+    assert.equal((await h.move(destination)).ok, true);
+    assert.deepEqual(asked, [h.third]);
+  });
+
+  test(`a third window that closes just as ${name} gives it the focus leaves the source window in front (#476)`, async () => {
+    const h = focusSetup();
+    await h.focus(h.source);
+    const {windows} = h.firefox.browser;
+    const {update} = windows;
+    h.onCreate(async created => {
+      for (const id of [created.id, h.third, created.id]) await h.focus(id);
+      windows.update = async (id, options) => {
+        if (id === h.third && h.firefox.windows.has(id)) {
+          await windows.remove(id);
+          h.firefox.events.windows.onRemoved.fire(id);
+        }
+        return update(id, options);
+      };
+    });
+    assert.equal((await h.move(destination)).ok, true);
+    assert.equal(h.focused(), h.source);
+  });
+
   for (const follow of [false, true]) {
     test(`a failed move to ${name} leaves the source window in front (follow: ${follow}) (#249)`, async () => {
       const h = focusSetup();

@@ -2250,7 +2250,11 @@ async function noteBlankTabUsed({id, windowId}) {
   }
 }
 
-browser.tabs.onAttached.addListener((tabId, {newWindowId}) => void finishTabNodeMove(tabId, newWindowId));
+browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
+  // At once, in case the background stops. In a new window that comes too early, and finishTabNodeMove does it again.
+  if (!arrival?.moving.has(tabId)) storeMovedValues([tabId]);
+  void finishTabNodeMove(tabId, newWindowId);
+});
 browser.tabs.onAttached.addListener(tabId => {
   tabGroupIds.delete(tabId);
   browser.tabs.get(tabId).then(noteTabGroup, () => {});
@@ -2291,6 +2295,7 @@ function placeReopened({parents, created}) {
     void serialize(async () => {
       const check = reopenCheck;
       reopenCheck = null;
+      await groupArrivedTabs().catch(() => {});
       await ungroupReopenedTabs().catch(() => {});
       // Groups first: a tab that joins a group goes to its edge, and is then placed among the group's tabs.
       await regroupReopenedTabs().catch(() => {});
@@ -2392,6 +2397,7 @@ async function rememberPlacedTabs() {
 void serialize(async () => {
   await loadTabNodes();
   await rememberPlacedTabs();
+  await groupArrivedTabs().catch(() => {});
 })
   .then(gatherPinnedChildren)
   .catch(() => {});

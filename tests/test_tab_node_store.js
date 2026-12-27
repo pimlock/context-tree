@@ -224,6 +224,16 @@ for (const unloaded of [false, true]) {
   }
 }
 
+test("an unloaded tab that the user drags to an open window has its value again at once, also during a long command", async () => {
+  const {firefox, h, id, stored} = await movingTab();
+  const {windowId} = firefox.openWindow([{url: "https://example.com/c", metadata: node("c")}]);
+  h.run("void serialize(() => new Promise(() => {}))");
+  moveToWindow(firefox, id, {windowId, unloaded: true, open: true});
+  // The background can stop now.
+  await new Promise(setImmediate);
+  assert.deepEqual(stored(), moving);
+});
+
 test("a tab moved again before its value is stored keeps it", async () => {
   const {firefox, h, home, id, stored} = await movingTab();
   const first = moveToWindow(firefox, id, {unloaded: true});
@@ -288,8 +298,10 @@ test("a tab that moves again while Firefox answers about its first move waits fo
   answer.resolve();
   // Longer than the store waits between two questions.
   await wait(120);
-  assert.equal(stored(), undefined, "nothing is written while the tab still moves");
+  assert.equal(h.run("storingMovedTabs"), true, "it waits for the second move to end");
+  // Firefox drops the value only now.
   second.finish();
+  assert.equal(stored(), undefined);
   await movesStored(h);
   assert.deepEqual(stored(), moving);
 });
@@ -309,7 +321,7 @@ test("a move that Firefox never ends is given up after 10 seconds, and the value
   t.after(finish);
   firefox.clock.advance(10000);
   await wait(120);
-  assert.equal(stored(), undefined);
+  delete firefox.tabs.get(id).metadata;
   assert.equal(h.run("storingMovedTabs"), true);
   firefox.clock.advance(1);
   await movesStored(h);
