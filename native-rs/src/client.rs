@@ -61,6 +61,22 @@ impl ApiError {
 
 pub type Reply = std::result::Result<Value, ApiError>;
 
+/// Whether an extension refused a batch because it doesn't know `create`: then no kind of operation fits that one. An
+/// extension that knows it says what is wrong inside the operation instead.
+fn lacks_create(error: &Value, operations: &Value) -> bool {
+    let failures = error["details"]["errors"].as_array().map_or(&[][..], Vec::as_slice);
+    error["code"] == "invalid_params"
+        && operations.as_array().is_some_and(|operations| {
+            operations.iter().enumerate().any(|(index, operation)| {
+                let path = format!("/operations/{index}");
+                operation["type"] == "create"
+                    && failures
+                        .iter()
+                        .any(|failure| failure["path"] == path.as_str() && failure["keyword"] == "oneOf")
+            })
+        })
+}
+
 /// Sends one request and reads reply lines until the final one, passing progress lines to `progress`.
 pub fn call_with_progress(
     method: &str,
@@ -112,6 +128,13 @@ pub fn call_with_progress(
                 let mut message = field("message");
                 if message.is_empty() {
                     message = format!("{} rejected the request.", capitalized(&browser_in_messages()));
+                }
+                if method == "action.submit" && lacks_create(&value, &request["params"]["operations"]) {
+                    message = format!(
+                        "The Context Tree extension in {} is too old to create contexts for tools, so nothing changed. \
+                         Update it, or ask the user to create the context.",
+                        browser_in_messages()
+                    );
                 }
                 Ok(Err(ApiError {
                     code: field("code"),
@@ -399,6 +422,17 @@ pub fn idempotency_key() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_extension_without_create_is_called_too_old() {
+        let operations = json!([{"type": "close"}, {"type": "create", "name": "A"}]);
+        let error = |path: &str, keyword: &str| json!({"code": "invalid_params", "details": {"errors": [{"path": path, "keyword": keyword}]}});
+        assert!(lacks_create(&error("/operations/1", "oneOf"), &operations));
+        for (path, keyword) in [("/operations/0", "oneOf"), ("/operations/1/name", "maxLength")] {
+            assert!(!lacks_create(&error(path, keyword), &operations), "{path}");
+        }
+        assert!(!lacks_create(&json!({"code": "conflict"}), &operations));
+    }
 
     #[test]
     fn client_names_are_safe_file_names() {

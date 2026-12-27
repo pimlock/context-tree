@@ -2279,6 +2279,25 @@ test("renaming a context with the pencil changes only its name", async () => {
   assert.equal(get("name-form").hidden, true);
 });
 
+test("saving a context's own name works although another one looks the same (#26)", async () => {
+  const page = sidebar({
+    contexts: [
+      {id: "work", windowId: 7, name: "Q1", drops: []},
+      {id: "twin", windowId: null, name: "Q①"},
+    ],
+    replies: {"context.rename": ({name}) => ({id: "work", name})},
+  });
+  const get = id => page.document.getElementById(id);
+  page.run("windowId = 7");
+  await page.run("render()");
+  get("rename").onclick();
+  get("name").value = " Q1 ";
+  get("name").oninput();
+  await page.run("saveContext(false)");
+  assert.equal(get("status").textContent, "Saved “Q1”.");
+  assert.equal(get("name-form").hidden, true);
+});
+
 test("the park question can open the saved tabs instead (#457)", async () => {
   const page = sidebar({
     contexts: [{id: "work", windowId: 7, name: "Work", drops: lostTabs(2)}],
@@ -2369,6 +2388,11 @@ test("the park name step checks the name before asking, and Esc returns to the P
   for (let i = 0; i < 5; i++) await settle();
   assert.notEqual(dialog.open, true, "a name in use is not confirmed");
   assert.equal(get("status").textContent, "“taken” is already in use.");
+  get("name").value = "tak\u200ben";
+  get("name").oninput();
+  get("name-form").onsubmit({preventDefault() {}});
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(get("status").textContent, "“tak\u200ben” looks the same as “Taken”, which is in use.", "(#26)");
   assert.equal(page.document.activeElement, get("name"));
   assert.deepEqual(parked(page), []);
   get("name").value = "Errands";

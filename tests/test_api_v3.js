@@ -989,7 +989,7 @@ test("approving everything lets every paired client read and change all contexts
   assert.deepEqual(status.result.approval, {
     mode: "policy",
     auto: true,
-    operations: ["move", "close", "note", "reparent"],
+    operations: ["move", "close", "note", "reparent", "create"],
   });
   assert.equal((await client.call("context.list")).result.contexts.length, 2);
   const ran = valid("action.submit", await client.call("action.submit", {...note, idempotencyKey: key(2)}));

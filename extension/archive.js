@@ -110,9 +110,9 @@ async function listArchive() {
 
 // The name, or "Name (2)" and so on when a context took it since.
 function freeName(items, name) {
-  const taken = new Set(Object.values(items).map(item => item.name.toLowerCase()));
+  const taken = new Set(Object.values(items).map(item => nameKey(item.name)));
   let free = name;
-  for (let number = 2; taken.has(free.toLowerCase()); number++) {
+  for (let number = 2; taken.has(nameKey(free)); number++) {
     const suffix = ` (${number})`;
     free = name.slice(0, 80 - suffix.length) + suffix;
   }

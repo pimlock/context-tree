@@ -41,6 +41,7 @@ const TOOL_ANALYTICS_ACTIONS = new Map([
   ["note", "tab.note.set"],
   ["reparent", "tab.reparent"],
   ["archive", "context.archive"],
+  ["create", "context.create"],
 ]);
 
 function analyticsDayKey(date) {
