@@ -275,13 +275,37 @@ async function actionSteps(normalized, state = {}, selectable = () => true) {
       after: ids.map(id => ({id, note: model[id].note ?? "", tabs: structuredClone(model[id].tabs)})),
     };
   });
-  // The card says that archiving closes every window of the context.
-  const windows = steps.some(step => step.operation.type === "archive") ? await openWindows() : [];
+  // Archiving closes every window of the context, so the card lists the tabs of all of them.
   for (const step of steps) {
-    const count = windows.filter(win => win.contextId === step.operation.contextId).length;
-    if (step.operation.type === "archive" && count > 1) step.windows = count;
+    if (step.operation.type !== "archive") continue;
+    const {contextId} = step.operation;
+    const {windows, tabs} = await otherWindowTabs(contextId, state[contextId].windowId);
+    if (!windows) continue;
+    Object.assign(step, {windows: windows + 1, otherTabs: tabs});
+    const listed = new Set(step.tabs.map(tabAtPage));
+    step.tabs.push(...tabs.filter(tab => !listed.has(tabAtPage(tab))));
   }
   return {snapshots, steps, state};
+}
+
+const tabAtPage = ({id, url}) => `${id} ${url}`;
+
+// How many other windows of the context are open, and their tabs as {id, title, url}, each page of a tab once.
+async function otherWindowTabs(contextId, windowId) {
+  const others = (await openWindows()).filter(win => win.contextId === contextId && win.id !== windowId);
+  const tabs = new Map();
+  for (const win of others) {
+    for (const node of withKnownAddresses(await windowTree(win.id))) {
+      if (!isBlankTab(node)) tabs.set(tabAtPage(node), {id: node.id, title: node.title, url: node.url});
+    }
+  }
+  return {windows: others.length, tabs: [...tabs.values()]};
+}
+
+// Whether the context's other windows show only tabs that the card of this step listed for them.
+async function sameOtherWindows({operation, otherTabs = []}, windowId) {
+  const listed = new Set(otherTabs.map(tabAtPage));
+  return (await otherWindowTabs(operation.contextId, windowId)).tabs.every(tab => listed.has(tabAtPage(tab)));
 }
 
 // The contexts that a batch leaves without tabs at any step, with how many saved tabs that loses: {id, name, tabs,
@@ -682,6 +706,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
     }
   }
   if (operation.type === "archive") {
+    invariant(await sameOtherWindows(step, current[operation.contextId].windowId), "tabsChangedDuringExecution");
     await archiveContext(operation);
     return;
   }

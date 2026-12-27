@@ -42,10 +42,12 @@ async function closeArchivedWindows(contextId, {main, others}, drops) {
   await checkParkingDrops(main.id, context, drops);
   const {snapshot, browserTabs} = await capture(context, main.id);
   const saved = new Set(snapshot.tabs.map(node => node.id));
+  const inMain = new Set(browserTabs.map(node => node.id));
   const closing = [];
   for (const {id} of others) {
     const tree = await windowTree(id);
     invariant(!tree.some(node => !saved.has(node.id) && !isEmptyTab(node)), "tabsChangedWhileSaving");
+    snapshot.tabs = withLaterChanges(snapshot.tabs, inMain, tree);
     closing.push([id, tree]);
   }
   await save(items, snapshot);

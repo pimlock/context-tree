@@ -586,6 +586,28 @@ for (const how of ["moves to another window", "closes and comes back"]) {
   });
 }
 
+test("a copy that closes while its own ID is being written is not taken for the tab it copied", async () => {
+  const {firefox, id, h} = sourceTab(createClock(5000));
+  await h.idle();
+  const {setTabValue} = firefox.browser.sessions;
+  let write;
+  firefox.browser.sessions.setTabValue = (tabId, ...rest) =>
+    tabId === id
+      ? setTabValue(tabId, ...rest)
+      : new Promise(resolve => {
+          write = () => resolve(setTabValue(tabId, ...rest));
+        });
+  const copyId = await duplicated(firefox, id);
+  for (let i = 0; i < 100 && !write; i++) await wait(1);
+  const {id: closing} = plain(h.call("closingTabNode", copyId)) ?? {};
+  assert.notEqual(closing, "a");
+  assert.match(closing, /^[0-9a-f-]{36}$/);
+  write();
+  await wait(5);
+  await h.idle();
+  assert.equal(firefox.tabs.get(copyId).metadata.id, closing);
+});
+
 test("a copy of a busy page that closes during a long command comes back as itself (#445)", async () => {
   const {firefox, windowId, id, h} = sourceTab(createClock(5000));
   const {windowId: other} = firefox.openWindow([{url: "https://example.com/c", active: true, metadata: node("c")}]);

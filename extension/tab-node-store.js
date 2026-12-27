@@ -24,6 +24,8 @@ const TAB_KEY = "node";
 // Second session value, of a tab that closes because a tab in another container takes its place: the ID that it gives to
 // that tab.
 const REPLACED_KEY = "replacedId";
+// Third session value, of a tab in an older window of a context: how it was when an auto-save first looked at it.
+const FIRST_LOOK_KEY = "firstLook";
 const MOVE_POLL_MS = 50;
 const MOVE_WAIT_MS = 10000;
 // Requests wait for a new tab that moves at once, so not for long.
@@ -177,7 +179,8 @@ async function writeTabNode(tabId, fields) {
     tabNodeCache.set(tabId, entry);
   }
   const previous = entry.value;
-  entry.last = previous ?? entry.last;
+  // Also when a copy gets its own ID in place of the other tab's.
+  entry.last = value;
   delete entry.value;
   const version = ++entry.version;
   let failure;
@@ -198,6 +201,15 @@ async function writeTabNode(tabId, fields) {
   const changed = ["id", "parentId", "folded", "label", "note"].filter(key => previous && previous[key] !== value[key]);
   if (previous && !changed.length) return;
   for (const watcher of tabNodeWatchers) watcher(tabId, entry.windowId, changed);
+}
+
+function readFirstLook(tabId) {
+  return browser.sessions.getTabValue(tabId, FIRST_LOOK_KEY);
+}
+
+async function writeFirstLook(tabId, look) {
+  if (look) await browser.sessions.setTabValue(tabId, FIRST_LOOK_KEY, look);
+  else await browser.sessions.removeTabValue(tabId, FIRST_LOOK_KEY);
 }
 
 function readReplacedId(tabId) {
