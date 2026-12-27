@@ -2879,6 +2879,14 @@
   "error_moveTabClosed": {
     "message": "Podczas przenoszenia zamknięto kartę, więc żadna karta nie została przeniesiona."
   },
+  "error_moveWindowClosed": {
+    "message": "Podczas przenoszenia zamknięto okno docelowe. Liczba przeniesionych kart, które zamknęły się razem z nim: $COUNT$. Wrócą, gdy przywrócisz zamknięte okno.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "error_moveRollbackFailed": {
     "message": "Firefox nie mógł dokończyć ani cofnąć przeniesienia. Sprawdź oba okna przed ich zamknięciem."
   },
@@ -5244,6 +5252,38 @@
       }
     }
   },
+  "sidebarMovedTabsHere_one": {
+    "message": "Przeniesiono $COUNT$ kartę do tego okna.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "sidebarMovedTabsHere_few": {
+    "message": "Przeniesiono $COUNT$ karty do tego okna.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "sidebarMovedTabsHere_many": {
+    "message": "Przeniesiono $COUNT$ kart do tego okna.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "sidebarMovedTabsHere_other": {
+    "message": "Przeniesiono $COUNT$ karty do tego okna.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "sidebarMovedTabsUnnamed_one": {
     "message": "Przeniesiono $COUNT$ kartę do kontekstu.",
     "placeholders": {
@@ -5651,6 +5691,38 @@
       },
       "name": {
         "content": "$2"
+      }
+    }
+  },
+  "containersWillBeLost_one": {
+    "message": "$COUNT$ karta otworzy się bez kontenera, bo jej kontener usunięto w Firefoksie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "containersWillBeLost_few": {
+    "message": "$COUNT$ karty otworzą się bez kontenera, bo ich kontenery usunięto w Firefoksie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "containersWillBeLost_many": {
+    "message": "$COUNT$ kart otworzy się bez kontenera, bo ich kontenery usunięto w Firefoksie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "containersWillBeLost_other": {
+    "message": "$COUNT$ karty otworzy się bez kontenera, bo ich kontenery usunięto w Firefoksie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
     }
   },
