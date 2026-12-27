@@ -2567,6 +2567,10 @@ test("Move to… offers a new context named by the typed text and moves the tabs
   assert.deepEqual(h.labels(), [], "the source context's own name is taken too");
   h.type("do\u00adcs");
   assert.deepEqual(h.labels(), [], "and so is what looks like it (#26)");
+  const reason = () => h.get("results").children.at(-1).textContent;
+  assert.equal(reason(), "“do\u00adcs” looks the same as “Docs”, which is in use.");
+  h.type("docs");
+  assert.doesNotMatch(reason(), /looks the same/, "an equal name needs no reason");
   h.type("n".repeat(81));
   assert.deepEqual(h.labels(), []);
   h.type("  Reading list ");

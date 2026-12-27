@@ -172,12 +172,13 @@ async function showHiddenSplit(ids, windowId) {
 // the moved tabs arrive. Without `follow`, it does not stay in front.
 async function openNewContextWindow(context, follow) {
   const created = await openBlankWindow(follow);
+  let blank;
   try {
-    const [blank] = await browser.tabs.query({windowId: created.id});
+    [blank] = await browser.tabs.query({windowId: created.id});
     await browser.sessions.setWindowValue(created.id, WINDOW_KEY, context.id);
     return {targetId: created.id, blankId: blank.id};
   } catch (error) {
-    await browser.windows.remove(created.id).catch(() => {});
+    await closeOwnWindow(created.id, {blankId: blank?.id}).catch(() => {});
     throw error;
   }
 }
@@ -280,7 +281,7 @@ async function withoutUnusedBlank(result) {
   if (!isUntouchedBlank(tab, blank)) return result;
   const moved = tree.find(node => node !== blank);
   if (tab.active) await browser.tabs.update(moved.tabId, {active: true});
-  await browser.tabs.remove(blank.tabId);
+  await closeOwnBlank(blank.tabId);
   return result;
 }
 
@@ -444,7 +445,7 @@ async function moveTabs(
         ? (transferred.find(tab => tab.active) ?? transferred.find(tab => tab.id === tabIds[0]))
         : destinationTree.find(tab => tab.active && !hasLeftWindow(tab, destinationWindowId));
     if (selected) await browser.tabs.update(selected.tabId, {active: true});
-    if (fillsEmpty) await browser.tabs.remove(blankId);
+    if (fillsEmpty) await closeOwnBlank(blankId);
 
     if (destination || source) {
       const next = {...items};
@@ -491,10 +492,10 @@ async function moveTabs(
       }
       // Without it, the window would close too if no tab came back.
       const isNeeded = (await Promise.all(tree.map(tabClosed))).every(Boolean);
-      if (placeholder && !isNeeded) await browser.tabs.remove(placeholder.id);
+      if (placeholder && !isNeeded) await closeOwnBlank(placeholder.id);
       // The source window is gone when its last tab closed. Firefox quits without any window, so the new one then stays.
       if (fillsEmpty && (await browser.windows.getAll()).length > 1) {
-        await browser.windows.remove(destinationWindowId).catch(() => {});
+        await closeOwnWindow(destinationWindowId, {blankId}).catch(() => {});
       }
     } catch {
       throw contextTreeError("moveRollbackFailed");

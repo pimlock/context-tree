@@ -195,12 +195,6 @@ function restoredTree(undo, current) {
   return settlePinned(restored);
 }
 
-// Closes a blank tab unless it has started loading a page.
-async function closeBlankTab({tabId}) {
-  const tab = await browser.tabs.get(tabId);
-  if (tab.status !== "loading" && isBlankTab(tab)) await browser.tabs.remove(tabId);
-}
-
 async function forgetBranchUndo(id) {
   const latest = (await browser.storage.local.get(BRANCH_UNDO_KEY))[BRANCH_UNDO_KEY];
   if (latest?.id === id) await browser.storage.local.remove(BRANCH_UNDO_KEY);
@@ -326,10 +320,13 @@ async function undoClosedBranch(record) {
     await browser.windows.update(windowId, {focused: true});
     await forgetBranchUndo(stored.id);
     await forgetBranchSessions(undo, windowId);
-    if (blank) await closeBlankTab(blank).catch(() => {});
+    if (blank) await closeOwnBlank(blank.tabId).catch(() => {});
   } catch (error) {
     if (!live && windowId !== undefined) {
-      await browser.windows.remove(windowId).catch(() => {});
+      const reopenedIds = new Set(merged.map(node => node.id));
+      const tree = await windowTree(windowId).catch(() => []);
+      const pages = tree.filter(node => reopenedIds.has(node.id)).map(node => node.tabId);
+      await closeOwnWindow(windowId, {pages}).catch(() => {});
     } else if (live) {
       for (const id of created.reverse()) await browser.tabs.remove(id).catch(() => {});
       for (const node of changed) {

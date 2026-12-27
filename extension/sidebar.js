@@ -424,12 +424,15 @@ function showMoveTitle() {
       : tp("sidebarMoveTabsTitle", requestedMove.length);
 }
 
+function contextNames() {
+  return [savedContextName ?? "", ...moveTargets.map(context => context.name)];
+}
+
 // The typed text as a new destination, when it is a valid name no context uses yet.
 function newMoveContext() {
   const name = $("move-search").value.trim();
   if (!name || name.length > 80) return [];
-  const names = [savedContextName ?? "", ...moveTargets.map(context => context.name)];
-  return usedName(names, name) !== undefined ? [] : [{newName: name, name}];
+  return usedName(contextNames(), name) !== undefined ? [] : [{newName: name, name}];
 }
 
 function renderMoveDestinations() {
@@ -485,10 +488,11 @@ function renderMoveDestinations() {
       return option;
     }),
   );
-  $("move-empty").hidden = moveMatches.length > 0;
-  $("move-empty").textContent = $("move-search").value.trim()
-    ? t("paletteNoDestinations")
-    : t("paletteTypeContextName");
+  const typed = $("move-search").value.trim();
+  const alike = lookAlike(contextNames(), typed);
+  $("move-empty").hidden = moveMatches.length > 0 && alike === undefined;
+  if (alike !== undefined) $("move-empty").textContent = t("nameLooksUsed", [typed, alike]);
+  else $("move-empty").textContent = typed ? t("paletteNoDestinations") : t("paletteTypeContextName");
   $("move-submit").disabled = !moveMatches.length;
   highlightMove(0);
 }
