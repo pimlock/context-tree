@@ -58,10 +58,11 @@ const droppableTabs = new Map();
 // Window ID -> stable IDs of tabs that Firefox moved from it to another window. A tab that is only open elsewhere can be a
 // copy, which Firefox makes with the same stable ID.
 const movedTabIds = new Map();
-// Native tab ID -> {url, pinned, usedAt}: how a tab of an older window was when a save first looked at it, for a tab that
-// the context has from elsewhere. Auto-saves leave its page alone, so this tells what the user changed there since. It is
-// stored with the tab, and so holds after a restart. `usedAt` is its last use until then, without the one of a window that
-// comes back and shows its tab.
+// Native tab ID -> {page, salt, pinned, usedAt}: how a tab of an older window was when a save first looked at it, for a tab
+// that the context has from elsewhere. Auto-saves leave its page alone, so this tells what the user changed there since. It
+// is stored with the tab, and so holds after a restart. `usedAt` is its last use until then, without the one of a window
+// that comes back and shows its tab. `page` is a hash of the address (`pageHash`): Firefox keeps the value after the tab
+// has gone to another page and after the add-on is removed, and no address may be left there.
 const firstLooks = new Map();
 // Context ID -> stable ID of a saved tab -> native ID of the open tab that its data come from.
 const sourceTabs = new Map();
@@ -433,9 +434,9 @@ async function withTabsElsewhere(windowId, context, snapshot) {
 
 // The tabs of a snapshot of the context's current window, which had `inMain`, together with what is later in another window
 // of it, `tree`, that is about to close too. A tab that both have keeps a name and a note that only the other one has.
-function withLaterChanges(tabs, inMain, tree) {
+async function withLaterChanges(tabs, inMain, tree) {
   const live = new Map(storedTabs(tree, tabs).map(node => [node.id, node]));
-  return tabs.map(node => {
+  const merge = async node => {
     const other = live.get(node.id);
     if (!other) return node;
     const next = {...node};
@@ -453,13 +454,19 @@ function withLaterChanges(tabs, inMain, tree) {
     const counts = (here, saved, before) =>
       here !== saved && (wasAhead || (here !== before && (saved === before || (other.lastUsedAt ?? 0) >= savedUse)));
     if (wasAhead && other.note) next.note = other.note;
-    if (!isBlankTab(other) && counts(other.url, node.url, first.url)) {
+    const [here, saved] = await Promise.all([other.url, node.url].map(url => pageHash(first.salt, url)));
+    if (!isBlankTab(other) && counts(here, saved, first.page)) {
       const {url, pageTitle, cookieStoreId} = other;
       Object.assign(next, {url, pageTitle, cookieStoreId, title: next.label || pageTitle || url});
     }
-    if (counts(other.pinned === true, node.pinned === true, first.pinned)) next.pinned = other.pinned === true;
+    if (counts(other.pinned === true, node.pinned === true, first.pinned)) {
+      next.pinned = other.pinned === true;
+      // Firefox has no pinned tabs in groups.
+      if (next.pinned) delete next.groupId;
+    }
     return next;
-  });
+  };
+  return Promise.all(tabs.map(merge));
 }
 
 // Throws unless the user agreed to lose each of those tabs: `agreed` holds the stable IDs of the ones that were shown.
@@ -522,13 +529,36 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
   if (!returningWindows.has(windowId)) noteWindowChange(windowId);
 }
 
+// Mixed into the hashes of addresses. It is only in the add-on's own storage, so nobody can try out addresses with what
+// Firefox keeps.
+const PAGE_SECRET_KEY = "pageSecret.v1";
+let pageSecret;
+
+async function loadPageSecret() {
+  const {[PAGE_SECRET_KEY]: stored} = await browser.storage.local.get(PAGE_SECRET_KEY);
+  if (stored) return stored;
+  const secret = crypto.randomUUID();
+  await browser.storage.local.set({[PAGE_SECRET_KEY]: secret});
+  return secret;
+}
+
+// Tells whether a tab shows the same page as before. The random `salt` is stored with the hash.
+async function pageHash(salt, url) {
+  pageSecret ??= loadPageSecret().catch(error => {
+    pageSecret = undefined;
+    throw error;
+  });
+  return tokenDigest(JSON.stringify([await pageSecret, salt, url]));
+}
+
 async function takeFirstLook(node) {
   const {tabId} = node;
   // A tab that Firefox brings back is blank until its page loads.
   if (firstLooks.has(tabId) || isBlankTab(node)) return;
   const stored = await readFirstLook(tabId).catch(() => null);
   const usedAt = earlierUses.get(tabId) ?? node.lastUsedAt ?? 0;
-  const look = stored ?? {url: node.url, pinned: node.pinned === true, usedAt};
+  const salt = crypto.randomUUID();
+  const look = stored ?? {page: await pageHash(salt, node.url), salt, pinned: node.pinned === true, usedAt};
   firstLooks.set(tabId, look);
   if (!stored) await writeFirstLook(tabId, look).catch(() => {});
 }

@@ -1750,6 +1750,58 @@ test("archiving takes what changed in a tab that only the older window has, also
   assert.equal(byId("other").url, page("newer page"), "the older window's page is not newer");
 });
 
+test("no page's address is left in Firefox's session data for the tabs of an older window (#466)", async () => {
+  const {h: before, older, newer} = await twoWindows();
+  const h = await restart(before);
+  await pass(h, 700);
+  const {firefox} = h;
+  const own = firefox.windowTabs(older).find(({url}) => url === page("own"));
+  await update(h, own.id, {url: page("own later"), title: "Own later"});
+  await pass(h, 20000);
+  const values = [older, newer].flatMap(id => [
+    firefox.windows.get(id).values,
+    ...firefox.windowTabs(id).map(item => ({...item.metadata, ...item.values})),
+  ]);
+  const looks = values.flatMap(({firstLook}) => (firstLook ? [firstLook] : []));
+  assert.ok(looks.length >= 2);
+  for (const look of looks) {
+    assert.deepEqual(Object.keys(look).sort(), ["page", "pinned", "salt", "usedAt"]);
+    assert.match(look.page, /^[0-9a-f]{64}$/);
+  }
+  assert.doesNotMatch(JSON.stringify(values), /example\.com|https?:/, "names, notes and times only");
+  // What is left there can't be used to try out addresses: the secret is in the add-on's own storage.
+  const secret = firefox.storage["pageSecret.v1"];
+  assert.match(secret, /^[0-9a-f-]{36}$/);
+  assert.ok(!JSON.stringify(values).includes(secret));
+  assert.equal(new Set(looks.map(look => look.page)).size, looks.length);
+  // The same after another restart.
+  const again = await restart(h);
+  await pass(again, 700);
+  assert.equal(again.firefox.storage["pageSecret.v1"], secret);
+  await ask(again, "context.archive", {windowId: newer, contextId: "work"});
+  assert.equal(archivedWork(again).tabs.find(({id}) => id === own.metadata.id).url, page("own later"));
+});
+
+test("a tab that was pinned in the older window is archived without its group (#466)", async () => {
+  const {h, older, newer} = await twoWindows();
+  const {firefox} = h;
+  const {id: tabId} = await open(h, page("grouped"), {windowId: newer, title: "Grouped"});
+  const other = firefox.windowTabs(newer).find(({metadata}) => metadata.id === "other");
+  await ask(h, "group.create", {windowId: newer, tabIds: ["other"], title: "Trip", color: "red"});
+  await pass(h, 700);
+  assert.ok(nodeOf(h, "other").groupId);
+  await firefox.browser.tabs.remove(tabId);
+  await firefox.browser.tabs.remove(other.id);
+  await pass(h, 700);
+  assert.ok(nodeOf(h, "other").groupId, "it stays saved with its group");
+  await ask(h, "tab.pin", {windowId: older, tabId: "other", pinned: true});
+  await pass(h, 700);
+  await ask(h, "context.archive", {windowId: newer, contextId: "work"});
+  const {tabs, groups} = archivedWork(h);
+  const {pinned, groupId} = tabs.find(({id}) => id === "other");
+  assert.deepEqual([pinned, groupId ?? null, groups ?? []], [true, null, []]);
+});
+
 test("archiving keeps a name and a note that only the older window has for a tab of both (#466)", async () => {
   const {h, older, newer} = await twoWindows();
   const edit = (method, windowId, tabId, params) => ask(h, method, {windowId, tabId, ...params});
