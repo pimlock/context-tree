@@ -123,7 +123,7 @@ const SchemaCheck = (() => {
     return check(definition(name, ""), value, "");
   }
 
-  return {KEYWORDS, errors};
+  return {KEYWORDS, canonical, errors};
 })();
 
 if (typeof module === "object" && module.exports) module.exports = SchemaCheck;

@@ -80,6 +80,18 @@ a.row:hover { background: var(--surface); }
 .row:has(.key-hint:not([hidden])) { flex-wrap: wrap; row-gap: 10px; }
 .row-text:has(> .key-hint:not([hidden])) { flex: 1 1 14em; }
 .row > button, .row > select, .row > input { flex: none; }
+.file-row { flex-wrap: wrap; row-gap: 10px; }
+.file-row > .row-text { flex: 1 1 18em; }
+.file-status { padding: 14px 18px; font-size: 13px; overflow-wrap: anywhere; }
+.file-status:empty { display: none; }
+.file-status:focus { outline: none; }
+.file-panel { display: grid; gap: 12px; padding: 14px 18px 18px; overflow-wrap: anywhere; }
+#contexts-file > .file-status:not(:empty) + .file-panel { padding-top: 0; border-top: 0; }
+.file-panel > :is(.actions, details, .check) { min-width: 0; }
+.file-panel h3:focus { outline: none; }
+.file-panel summary { width: fit-content; max-width: 100%; font-size: 13px; cursor: pointer; }
+.file-panel ul { display: grid; gap: 4px; max-height: 240px; margin-top: 6px; padding-inline-start: 20px; overflow-y: auto; font-size: 12.5px; }
+.file-panel .selection-actions { margin: -6px 0 -8px -11px; }
 
 button, select { font: inherit; font-size: 13px; min-height: 32px; padding: 5px 11px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--surface); }

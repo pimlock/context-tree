@@ -51,6 +51,10 @@ _Avoid_: Privileged tab, blocked tab
 **Placeholder page**:
 The Context Tree page (`placeholder.html`) that stands in for a reopened **Unsupported page**. It keeps the tab's place in the **Tab tree** and carries the original URL and title in its fragment, which the tab tree reports as the tab's URL and title.
 
+**Contexts file**:
+The file that the user saves all **Contexts** and the archive to, and loads them from. It is the user's own copy: Context Tree doesn't keep track of it. Its format is documented in `docs/src/content/docs/reference/contexts-file.mdx`.
+_Avoid_: Export, backup file, snapshot. The interface says **save to a file** and **load from a file**.
+
 ## Tab trees
 
 **Tab tree**:

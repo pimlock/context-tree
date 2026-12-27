@@ -183,6 +183,7 @@ async function linkToControl(element) {
   if (!(await SettingsFocus.take(element.id).catch(() => false))) return;
   askedControl = element;
   focusLinkedControl(element);
+  if (SettingsFocus.presses.includes(element.id)) element.click();
 }
 
 // The browser itself focuses the control that an address names, at the latest when the page has loaded.

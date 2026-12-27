@@ -66,6 +66,8 @@
       "review-access.js",
       "action-access.js",
       "schema-check.js",
+      "contexts-file.js",
+      "contexts-file-store.js",
       "api-schema.js",
       "api-v3.js",
       "shortcuts.js",
