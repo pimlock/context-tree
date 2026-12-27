@@ -445,17 +445,13 @@ async function tabsParkingDrops(windowId, context) {
   return lost.filter(node => !lists.some(list => isClosedByUser(list, node)) && !open.has(node.id));
 }
 
-async function parkingDropTitles(windowId, context) {
-  return (await tabsParkingDrops(windowId, context)).map(({id, title, url}) => ({id, title: title || url}));
-}
-
 // What a page says about archiving an open context that has several windows, or undefined. Reads and changes nothing.
 async function archivePlan(windows, context, windowId) {
   const own = windows.filter(win => win.contextId === context.id);
   if (own.length < 2) return undefined;
   const isCurrent = ({id}) => savedWindows.get(id)?.contextId === context.id && savedWindows.get(id).isCurrent;
   const main = own.find(isCurrent) ?? own.find(win => win.id === windowId) ?? own[0];
-  return {windows: own.length, windowId: main.id, drops: await parkingDropTitles(main.id, context)};
+  return {windows: own.length, windowId: main.id, ...(await parkingLoss(main.id, context))};
 }
 
 // The IDs of the context's other open windows.
@@ -469,12 +465,14 @@ async function tabsOf(windowIds) {
 }
 
 // What the user saves of a window, `snapshot`, together with the context's saved tabs that another open window of it still
-// shows. They stay as they were saved, at their places.
-async function withTabsElsewhere(windowId, context, snapshot) {
+// shows, or that the user keeps. They stay as they were saved, at their places.
+async function withTabsElsewhere(windowId, context, snapshot, keep = new Set()) {
   if (!context.tabs?.length) return snapshot;
   const here = new Set(snapshot.tabs.map(node => node.id));
   const elsewhere = await tabsOf(await otherWindows(windowId, context.id));
-  const kept = new Set(context.tabs.flatMap(({id}) => (elsewhere.has(id) && !here.has(id) ? [id] : [])));
+  const kept = new Set(
+    context.tabs.flatMap(({id}) => ((elsewhere.has(id) || keep.has(id)) && !here.has(id) ? [id] : [])),
+  );
   if (!kept.size) return snapshot;
   const gone = new Set(context.tabs.flatMap(({id}) => (kept.has(id) ? [] : [id])));
   // The window can have the context's groups under other IDs, and its own selected tab counts.
@@ -578,7 +576,12 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
     // the window doesn't, so that the window would count as older when it comes back.
     await browser.sessions.setWindowValue(windowId, NAMES_KEY, names);
   }
-  for (const window of savedWindows.values()) if (window.contextId === context.id) window.isCurrent = false;
+  for (const [id, window] of savedWindows) {
+    if (window.contextId !== context.id) continue;
+    // The next save looks at its tabs, before the user goes on there (`takeFirstLook`).
+    if (window.isCurrent && id !== windowId) noteWindowChange(id);
+    window.isCurrent = false;
+  }
   savedWindows.set(windowId, {contextId: context.id, isCurrent: true, name, names});
   for (const {id, tabId} of tabs) sourcesOf(context.id).set(id, tabId);
   if (!returningWindows.has(windowId)) noteWindowChange(windowId);
@@ -696,7 +699,8 @@ async function withLiveTabs(context, window, {isElsewhere, isClosed, savedByUser
     return source === undefined ? withUserEdits(known, node, savedTime) : known;
   });
   const merged = isCurrent ? currentTree(context, windowId, live, gone) : olderTree(context, tree, live, gone);
-  const tabs = markAutoSaved(withoutTabIds(merged), context.tabs, savedByUser);
+  const marked = markAutoSaved(withoutTabIds(merged), context.tabs, savedByUser);
+  const tabs = isCurrent ? withPageOrigins(marked, context.tabs, savedWindows.get(windowId).name) : marked;
   const known = isCurrent ? [...(context.groups ?? []), ...groups] : [...groups, ...(context.groups ?? [])];
   const kept = groupsOf(tabs, known);
   const {groups: _, ...rest} = context;

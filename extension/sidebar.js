@@ -6,9 +6,9 @@ let refreshTimer;
 let viewRevision = 0;
 let savedContextId;
 // The saved tabs that parking this window would remove from its context, as {id, title}.
-let savedContextDrops = [];
-let savedContextOlder = false;
-// {windows, windowId, drops}: what archiving does when the context has several windows, or null.
+// {drops, newerPages}: what parking this window would take from its context.
+let savedContextLoss = {drops: [], newerPages: []};
+// {windows, windowId, drops, newerPages}: what archiving does when the context has several windows, or null.
 let savedContextArchive = null;
 let savedContextName;
 let savedContextNote = "";
@@ -647,26 +647,37 @@ async function saveNote() {
 
 // Asks for the note and archives this window's context, which closes the window.
 let archiveDraft;
+const archiveKey = $("archive-key");
 function showArchiveDialog() {
   showNamed($("archive-title"), t("archiveTitle", "{0}"), savedContextName);
   archiveDraft = openDraft(`archive:context:${savedContextId}`, savedContextNote);
   $("archive-note").oninput = editDraft($("archive-note"), $("archive-draft"), archiveDraft);
-  const {windowId: from, drops} = archivePlan();
+  const plan = archivePlan();
   $("archive-hint").textContent = archiveHint(savedContextArchive?.windows);
-  showParkLoss($("archive-loss"), drops, savedContextOlder && !savedContextArchive, () =>
-    openMissingTabs($("archive-dialog"), from),
-  );
+  const loss = parkLoss(plan);
+  showParkLoss($("archive-loss"), loss, () => openMissingTabs($("archive-dialog"), plan.windowId));
+  const confirm = $("archive-confirm");
+  showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")]);
+  // The keys do what loses nothing.
+  const canKeep = !$("archive-keep").hidden;
+  if (canKeep) confirm.removeAttribute("aria-keyshortcuts");
+  else confirm.setAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  (canKeep ? $("archive-keep") : confirm).append(" ", archiveKey);
   $("archive-dialog").showModal();
   $("archive-note").focus();
 }
 
 function archivePlan() {
-  return savedContextArchive ?? {windowId, drops: savedContextDrops};
+  return savedContextArchive ?? {windowId, ...savedContextLoss};
 }
 
-async function archiveThisContext() {
+async function archiveThisContext(keeps = false) {
   if (savingContext) return;
-  const params = {contextId: savedContextId, note: $("archive-note").value, ...parkLossParams(archivePlan().drops)};
+  const params = {
+    contextId: savedContextId,
+    note: $("archive-note").value,
+    ...parkLossParams(parkLoss(archivePlan()), keeps),
+  };
   let isStale = false;
   $("archive-dialog").close();
   savingContext = true;
@@ -675,13 +686,13 @@ async function archiveThisContext() {
     try {
       await archiveDraft.saving(() => call("context.archive", params));
     } catch (error) {
-      isStale = error.code === "savedTabsNotOpen";
+      isStale = isParkLossError(error);
       throw error;
     }
   });
   savingContext = false;
   updateSaveButtons();
-  if (isStale && (await refreshDrops(archivePlan))) showArchiveDialog();
+  if (isStale && (await refreshLoss(archivePlan))) showArchiveDialog();
 }
 
 // Closes the question and opens the saved tabs in this window.
@@ -693,30 +704,30 @@ function openMissingTabs(dialog, from = windowId) {
   });
 }
 
-// The background found more saved tabs to lose than this page knew. Returns whether it knows them now.
-async function refreshDrops(plan = () => ({drops: savedContextDrops})) {
+// The background found more to lose than this page knew. Returns whether it knows them now.
+async function refreshLoss(plan = () => savedContextLoss) {
   const contexts = await call("context.list").catch(() => []);
   const current = contexts.find(context => context.windowId === windowId);
-  savedContextDrops = current?.drops ?? [];
+  savedContextLoss = parkLoss(current ?? {});
   savedContextArchive = current?.archive ?? null;
-  const isKnown = plan().drops.length > 0;
+  const isKnown = hasParkLoss(parkLoss(plan()));
   if (isKnown) statusLine.clear();
   return isKnown;
 }
 
-renderKeyCaps($("archive-key"), keySymbols(isMac ? "Meta+Enter" : "Control+Enter"));
+renderKeyCaps(archiveKey, keySymbols(isMac ? "Meta+Enter" : "Control+Enter"));
 $("cancel-archive").onclick = () => {
   archiveDraft.cancel();
   $("archive-dialog").close();
 };
 $("archive-form").onsubmit = event => {
   event.preventDefault();
-  void archiveThisContext();
+  void archiveThisContext(event.submitter === $("archive-keep"));
 };
 $("archive-form").onkeydown = event => {
   if (event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
   event.preventDefault();
-  void archiveThisContext();
+  void archiveThisContext(!$("archive-keep").hidden);
 };
 
 let nameTarget;
@@ -2723,8 +2734,7 @@ async function render() {
   moveTargets = sortContexts(contexts, uiLanguage).filter(context => context.id !== current?.id);
   savedContextId = current?.id ?? null;
   savedContextNote = current?.note ?? "";
-  savedContextDrops = current?.drops ?? [];
-  savedContextOlder = current?.older === true;
+  savedContextLoss = parkLoss(current ?? {});
   savedContextArchive = current?.archive ?? null;
   $("older-window").hidden = !current?.older;
   const contextName = current?.name ?? "";
@@ -2933,15 +2943,17 @@ function showContainers() {
   renderTree(lastTree);
 }
 
-// Asks before parking in the same dialog and words as the palette. `explains`: also what parking does.
+// Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. Resolves to "park",
+// "keep" or "" for no.
 function confirmPark(name, explains) {
   const dialog = $("park-dialog");
   showNamed($("park-title"), t("paletteParkTitle", "{0}"), name);
-  showParkLoss($("park-loss"), savedContextDrops, savedContextOlder, () => openMissingTabs(dialog));
+  showParkLoss($("park-loss"), savedContextLoss, () => openMissingTabs(dialog));
+  showParkChoices($("park-confirm"), $("park-keep"), savedContextLoss, [t("parkContext"), t("parkAsItIs")]);
   $("park-description").hidden = !explains;
   dialog.returnValue = "";
   return new Promise(resolve => {
-    dialog.onclose = () => resolve(dialog.returnValue === "park");
+    dialog.onclose = () => resolve(["park", "keep"].includes(dialog.returnValue) ? dialog.returnValue : "");
     dialog.showModal();
     // In the sidebar panel Firefox showed no focus ring on the autofocused Cancel button, so focus it again with one.
     document.activeElement?.blur?.();
@@ -2962,7 +2974,9 @@ async function saveContext(closing) {
   }
   savingContext = true;
   const ask = closing && (await ParkConfirmPreference.load().catch(() => true));
-  if ((ask || (closing && savedContextDrops.length)) && !(await confirmPark(name, ask))) {
+  const asks = ask || (closing && hasParkLoss(savedContextLoss));
+  const answer = asks ? await confirmPark(name, ask) : "park";
+  if (!answer) {
     savingContext = false;
     updateSaveButtons();
     $(renaming ? "name" : "park").focus();
@@ -2973,7 +2987,7 @@ async function saveContext(closing) {
   let isStale = false;
   await action(async () => {
     try {
-      const agreed = closing ? parkLossParams(savedContextDrops) : {};
+      const agreed = closing ? parkLossParams(savedContextLoss, answer === "keep") : {};
       const save = async () => {
         if (closing || !savedContextId) return await call(closing ? "context.park" : "context.bind", {name, ...agreed});
         await call("context.rename", {contextId: savedContextId, name});
@@ -2983,7 +2997,7 @@ async function saveContext(closing) {
       saved = result.saved;
       if (saved) showNamedStatus(name, mark => (closing ? t("contextParked", mark) : t("sidebarSaved", mark)));
     } catch (error) {
-      isStale = error.code === "savedTabsNotOpen";
+      isStale = isParkLossError(error);
       if (!closing || error.code !== "windowNotClosed") throw error;
       saved = true;
       showStillOpen(name);
@@ -2994,7 +3008,7 @@ async function saveContext(closing) {
   updateSaveButtons();
   // The dialog gave the focus back while the button was disabled.
   if (closing && !saved && document.activeElement === document.body) $(renaming ? "name" : "park").focus();
-  if (isStale && (await refreshDrops())) await saveContext(closing);
+  if (isStale && (await refreshLoss())) await saveContext(closing);
 }
 
 $("name").oninput = () => {

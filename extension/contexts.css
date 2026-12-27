@@ -203,7 +203,7 @@ footer .icon { flex: none; display: grid; place-items: center; width: 26px; heig
 
 dialog { max-width: 420px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); }
 dialog h2 { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
-dialog form { display: flex; justify-content: flex-end; gap: 8px; }
+dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* The saved tabs that go when an older window is parked. */
 .park-loss { margin: 6px 0; overflow-wrap: anywhere; }
 .park-loss p { margin: 0; }

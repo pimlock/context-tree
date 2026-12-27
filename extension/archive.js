@@ -25,22 +25,22 @@ async function archivedWindows(context, windowId) {
   return {main, others: windows.filter(win => win !== main)};
 }
 
-async function checkArchiveDrops(contextId, windowId, drops) {
+async function checkArchiveLoss(contextId, windowId, agreed) {
   const context = contextById(await contexts(), contextId);
   const {main} = await archivedWindows(context, windowId);
-  if (main) await checkParkingDrops(main.id, context, drops);
+  if (main) await checkParkingLoss(main.id, context, agreed);
 }
 
 // Saves what all windows of the context show, together, and then closes them: the main one last.
-async function closeArchivedWindows(contextId, {main, others}, drops) {
+async function closeArchivedWindows(contextId, {main, others}, agreed) {
   const windows = [main, ...others];
   for (const {id} of windows) await waitForAddresses(id);
   // The context gets what the other windows have, also from the last moment.
   await saveOpenContexts(windows.map(win => win.id));
   const items = await contexts();
   const context = contextById(items, contextId);
-  await checkParkingDrops(main.id, context, drops);
-  const {snapshot, browserTabs} = await capture(context, main.id);
+  const keep = await checkParkingLoss(main.id, context, agreed);
+  const {snapshot, browserTabs} = await capture(context, main.id, {keep});
   const saved = new Set(snapshot.tabs.map(node => node.id));
   const inMain = new Set(browserTabs.map(node => node.id));
   const closing = [];
@@ -70,11 +70,11 @@ async function closeArchivedWindows(contextId, {main, others}, drops) {
 
 // Saves an open context and closes its windows first. If one stays open, the context is not archived. `note` replaces the
 // context's note, and stays also when a window does.
-async function archiveContext({contextId, windowId, note, drops}) {
-  await checkArchiveDrops(contextId, windowId, drops);
+async function archiveContext({contextId, windowId, note, ...agreed}) {
+  await checkArchiveLoss(contextId, windowId, agreed);
   if (note !== undefined) await contextNote({contextId, note}, true);
   const windows = await archivedWindows(contextById(await contexts(), contextId), windowId);
-  if (windows.main) await closeArchivedWindows(contextId, windows, drops);
+  if (windows.main) await closeArchivedWindows(contextId, windows, agreed);
   const [{[contextId]: context, ...rest}, archived, usage] = await Promise.all([
     contexts(),
     archivedContexts(),

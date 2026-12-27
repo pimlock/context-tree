@@ -596,7 +596,9 @@ async function liveContext(windowId) {
 }
 
 // The context with its window's tabs, as saved by the user: without the mark of auto-saved tabs (see auto-save.js).
-async function capture(context, windowId, {isAuto = false} = {}) {
+// `keep` is what the user keeps of a context that is newer than its window (see newer-pages.js). The window then stays the
+// older one, also when a page keeps it open.
+async function capture(context, windowId, {isAuto = false, keep = null} = {}) {
   const {tree, live} = await liveContext(windowId);
   const {tabs: marked, groups} = await completeReturnedTree(windowId, context, live);
   const tabs = marked.map(({autoSaved: _, ...node}) => node);
@@ -607,8 +609,15 @@ async function capture(context, windowId, {isAuto = false} = {}) {
     savedAt: new Date().toISOString(),
     tabs,
   };
-  if (!isAuto) snapshot = await withTabsElsewhere(windowId, context, snapshot);
-  await followWindow(windowId, context, tree, {isAuto});
+  if (keep) snapshot.tabs = withKeptPages(tabs, keep, Date.parse(context.savedAt) || 0);
+  if (!isAuto) snapshot = await withTabsElsewhere(windowId, context, snapshot, keep?.tabs);
+  const goneOn = await tabsGoneOn(windowId, context, tree);
+  if (!keep) await followWindow(windowId, context, tree, {isAuto});
+  // The context has the other pages from these tabs now.
+  else for (const {id, tabId} of tree) if (!keep.pages.has(id)) await forgetFirstLook(tabId);
+  // Kept tabs and pages are as they were saved, so they stay from where they are.
+  const name = (await namesOf(windowId)).at(-1);
+  snapshot.tabs = withPageOrigins(snapshot.tabs, context.tabs, name, id => goneOn.has(id));
   return {snapshot, browserTabs: tree, summary: {saved: true, tabs: snapshot.tabs.length}};
 }
 
@@ -852,11 +861,11 @@ async function openSpareWindow(count) {
   return blank;
 }
 
-async function park(named, window, before, drops) {
+async function park(named, window, before, agreed) {
   const items = await contextsAfterWait(window.id, before);
   const context = {...named, ...items[named.id], name: named.name};
-  await checkParkingDrops(window.id, context, drops);
-  const {snapshot, browserTabs, summary} = await capture(context, window.id);
+  const keep = await checkParkingLoss(window.id, context, agreed);
+  const {snapshot, browserTabs, summary} = await capture(context, window.id, {keep});
   await save(items, snapshot);
   if (window.contextId !== context.id) {
     await browser.sessions.setWindowValue(window.id, WINDOW_KEY, context.id);
@@ -1482,7 +1491,7 @@ async function dispatch({v, method, params = {}} = {}) {
             tabs: windowId === null ? tabs.length : liveCount(windowId),
             windowId,
             older: windowId !== null && (await isOlderWindow(windowId, {...context, tabs})),
-            drops: windowId === null ? [] : await parkingDropTitles(windowId, {...context, tabs}),
+            ...(windowId === null ? {drops: [], newerPages: []} : await parkingLoss(windowId, {...context, tabs})),
             archive: await archivePlan(windows, {...context, tabs}, params.windowId),
             lastUsedAt: usage[context.id] ?? tabs.reduce((latest, tab) => Math.max(latest, tab.lastUsedAt ?? 0), 0),
           };
@@ -1567,7 +1576,7 @@ async function dispatch({v, method, params = {}} = {}) {
       if (params.name === undefined) boundWindow(windows, win.id);
       const context =
         params.name === undefined ? contextById(items, win.contextId) : namedContext(items, win, params.name);
-      return await park(context, win, items, params.drops);
+      return await park(context, win, items, params);
     }
     case "context.open-missing":
       return await openMissingTabs(params.windowId);
@@ -1585,10 +1594,9 @@ async function dispatch({v, method, params = {}} = {}) {
         items = await contextsAfterWait(win.id, items);
       }
       const context = contextById(items, win.contextId);
-      if (method === "context.save" || params.contextId !== win.contextId) {
-        await checkParkingDrops(win.id, context, params.drops);
-      }
-      const {snapshot: captured, browserTabs, summary} = await capture(context, win.id);
+      const isParking = method === "context.save" || params.contextId !== win.contextId;
+      const keep = isParking ? await checkParkingLoss(win.id, context, params) : null;
+      const {snapshot: captured, browserTabs, summary} = await capture(context, win.id, {keep});
       // The window can close while the other context opens. The context is saved with its name all the same.
       const snapshot = withWindow(captured);
       if (method === "context.save") {

@@ -404,8 +404,8 @@ function createFirefox({
       closedWindows.set(sessionId, {
         contextId: windows.get(win).contextId,
         values: clone(windows.get(win).values),
-        tabs: openTabs(win).map(({url, title, pinned, active, cookieStoreId, lastAccessed, metadata}) =>
-          clone({url, title, pinned, active, cookieStoreId, lastAccessed, metadata}),
+        tabs: openTabs(win).map(({url, title, pinned, active, cookieStoreId, lastAccessed, metadata, values}) =>
+          clone({url, title, pinned, active, cookieStoreId, lastAccessed, metadata, values}),
         ),
       });
     }
@@ -520,12 +520,13 @@ function createFirefox({
           const win = {id: ++sequence, incognito: false, type: "normal", focused: true, contextId, values};
           for (const other of windows.values()) other.focused = false;
           windows.set(win.id, win);
-          const restoredTabs = closedTabs.map(({metadata, ...spec}) => {
+          const restoredTabs = closedTabs.map(({metadata, values: stored, ...spec}) => {
             const discarded = restoreTabsLazily && !spec.active;
             const loading = reopenedPagesLoad &&
               !discarded && {url: "about:blank", status: "loading", pendingUrl: spec.url};
             const restored = insert(win.id, {...spec, discarded, ...loading});
             if (metadata) tabs.get(restored.id).metadata = clone(metadata);
+            if (stored) tabs.get(restored.id).values = clone(stored);
             return restored;
           });
           for (const restored of restoredTabs) events.tabs.onCreated.fire(clone(tabs.get(restored.id)));

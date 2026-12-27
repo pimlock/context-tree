@@ -1,30 +1,52 @@
 "use strict";
 
-// Says in a question which saved tabs go when a window is parked that is older than its context.
+// Says in a question what goes when a window is parked, switched away from or archived: saved tabs that aren't open in it,
+// and saved pages that are newer than those it shows. Newer pages can be kept, and then nothing that is saved goes.
 
 const PARK_LOSS_TITLES = 5;
+// Fewer when there are two lists.
+const PARK_LOSS_TITLES_BOTH = 3;
 
-// `tabs` ({title}) fill the box, which stays away without any. A dialog reads it aloud with aria-describedby, also while it
-// is hidden, so it is emptied then. `open` runs when the user would rather have the tabs back. `isOlder`: the window is
-// surely older than what is saved, so the pages in its other tabs are too.
-function showParkLoss(box, tabs, isOlder, open) {
-  box.hidden = !tabs.length;
+// What a context would lose, {drops, newerPages}, both as {id, title}.
+const parkLoss = ({drops = [], newerPages = []}) => ({drops, newerPages});
+const hasParkLoss = ({drops, newerPages}) => drops.length + newerPages.length > 0;
+
+// Fills the box, which stays away when nothing goes. A dialog reads it aloud with aria-describedby, also while it is
+// hidden, so it is emptied then. `open` runs when the user would rather have the tabs back.
+function showParkLoss(box, {drops, newerPages}, open) {
+  box.hidden = !drops.length && !newerPages.length;
   box.replaceChildren();
-  if (!tabs.length) return;
+  if (box.hidden) return;
+  const isBoth = drops.length > 0 && newerPages.length > 0;
   const make = (name, text) => Object.assign(document.createElement(name), {textContent: text});
-  const list = document.createElement("ul");
-  for (const {title} of tabs.slice(0, PARK_LOSS_TITLES)) {
-    const item = make("li", plainText(title));
-    item.dir = "auto";
-    list.append(item);
+  const titles = tabs => {
+    const count = isBoth ? PARK_LOSS_TITLES_BOTH : PARK_LOSS_TITLES;
+    const list = document.createElement("ul");
+    for (const {title} of tabs.slice(0, count)) {
+      const item = make("li", plainText(title));
+      item.dir = "auto";
+      list.append(item);
+    }
+    if (tabs.length > count) list.append(make("li", tp("paletteMore", tabs.length - count)));
+    return list;
+  };
+  if (!newerPages.length) {
+    const button = make("button", tp("openMissingTabs", drops.length));
+    button.type = "button";
+    button.onclick = open;
+    return box.append(make("p", tp("parkDropsTabs", drops.length)), titles(drops), button);
   }
-  const rest = tabs.length - PARK_LOSS_TITLES;
-  if (rest > 0) list.append(make("li", tp("paletteMore", rest)));
-  const button = make("button", tp("openMissingTabs", tabs.length));
-  button.type = "button";
-  button.onclick = open;
-  const text = tp("parkDropsTabs", tabs.length);
-  box.append(make("p", isOlder ? `${text} ${t("parkReplacesPages")}` : text), list, button);
+  if (isBoth) box.append(make("p", tp("parkMissingTabs", drops.length)), titles(drops));
+  box.append(make("p", tp("parkNewerPages", newerPages.length)), titles(newerPages), make("p", t("parkLosesRest")));
+}
+
+// The buttons of such a question: `keep` is there only for newer pages, and is then the main one (see the styles). `labels` has the text of
+// `confirm` for both cases.
+function showParkChoices(confirm, keep, {drops, newerPages}, [label, labelAsItIs]) {
+  const canKeep = newerPages.length > 0;
+  keep.hidden = !canKeep;
+  keep.textContent = drops.length ? t("keepTabsAndPages") : tp("keepNewerPages", newerPages.length);
+  confirm.textContent = canKeep ? labelAsItIs : label;
 }
 
 // What archiving an open context does. `windows`: how many it has.
@@ -33,5 +55,12 @@ function archiveHint(windows = 1) {
   return windows === 2 ? t("archiveHintBoth") : tp("archiveHintWindows", windows);
 }
 
-// The answer for the background: the tabs that the user saw and agreed to lose.
-const parkLossParams = tabs => (tabs.length ? {drops: tabs.map(tab => tab.id)} : {});
+// The answer for the background: to keep all of it, or what the user saw and agreed to lose.
+function parkLossParams({drops, newerPages}, keeps = false) {
+  if (keeps) return {keeps};
+  const ids = tabs => tabs.map(tab => tab.id);
+  return {...(drops.length && {drops: ids(drops)}), ...(newerPages.length && {replaces: ids(newerPages)})};
+}
+
+// Whether the background found more to lose than the page knew.
+const isParkLossError = error => ["savedTabsNotOpen", "savedPagesNewer"].includes(error.code);

@@ -2699,9 +2699,6 @@
   "openMissingTabs_other": {
     "message": "Otwórz te karty"
   },
-  "parkReplacesPages": {
-    "message": "Strony otwarte później w pozostałych kartach też zostaną zastąpione."
-  },
   "openedMissingTabs_one": {
     "message": "Otwarto $COUNT$ zapisaną kartę.",
     "placeholders": {
@@ -6184,5 +6181,104 @@
         "content": "$2"
       }
     }
+  },
+  "error_savedPagesNewer": {
+    "message": "Zapisane strony, które są nowsze niż te w tym oknie, zostałyby zastąpione: $COUNT$. Aby zdecydować, zaparkuj go w panelu bocznym lub palecie.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkMissingTabs_one": {
+    "message": "$COUNT$ zapisana karta nie jest otwarta w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkMissingTabs_few": {
+    "message": "$COUNT$ zapisane karty nie są otwarte w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkMissingTabs_many": {
+    "message": "$COUNT$ zapisanych kart nie jest otwartych w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkMissingTabs_other": {
+    "message": "$COUNT$ zapisanej karty nie jest otwarte w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkNewerPages_one": {
+    "message": "Zapisana strona $COUNT$ karty jest nowsza niż ta w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkNewerPages_few": {
+    "message": "Zapisane strony $COUNT$ kart są nowsze niż te w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkNewerPages_many": {
+    "message": "Zapisane strony $COUNT$ kart są nowsze niż te w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkNewerPages_other": {
+    "message": "Zapisane strony $COUNT$ karty są nowsze niż te w tym oknie:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "keepNewerPages_one": {
+    "message": "Zachowaj nowszą stronę"
+  },
+  "keepNewerPages_few": {
+    "message": "Zachowaj nowsze strony"
+  },
+  "keepNewerPages_many": {
+    "message": "Zachowaj nowsze strony"
+  },
+  "keepNewerPages_other": {
+    "message": "Zachowaj nowsze strony"
+  },
+  "parkLosesRest": {
+    "message": "Czego nie zachowasz, przepadnie, a tej operacji nie można cofnąć."
+  },
+  "keepTabsAndPages": {
+    "message": "Zachowaj te karty i strony"
+  },
+  "parkAsItIs": {
+    "message": "Zaparkuj tak, jak jest"
+  },
+  "switchAsItIs": {
+    "message": "Przełącz tak, jak jest"
+  },
+  "archiveAsItIs": {
+    "message": "Archiwizuj tak, jak jest"
   }
 }

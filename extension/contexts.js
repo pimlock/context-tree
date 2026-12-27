@@ -301,38 +301,39 @@ function action(label, iconName, detail, run, extra = {}) {
 // ---------- Contexts ----------
 function openContext(context, replace = false) {
   if (!replace) return finish(() => call("context.open", {contextId: context.id}));
-  return parkThrough(currentContext(), t("paletteSwitch"), "context.switch", {contextId: context.id});
+  const labels = [t("paletteSwitch"), t("switchAsItIs")];
+  return parkThrough(currentContext(), labels, "context.switch", {contextId: context.id});
 }
 
-// Runs a command that parks the window of `parked` on its way. It asks first when saved tabs would be lost.
+// Runs a command that parks the window of `parked` on its way. It asks first when saved tabs or pages would be lost.
 // `view` gives what counts of a context for the command.
-function parkThrough(context, label, method, params, {saving = save => save(), view = item => item} = {}) {
+function parkThrough(context, labels, method, params, {saving = save => save(), view = item => item} = {}) {
   const parked = view(context);
-  const lost = parked.drops ?? [];
-  const run = async () => {
+  const loss = parkLoss(parked);
+  const run = async keeps => {
     let isStale = false;
     await finish(() =>
-      saving(() => call(method, {...params, ...parkLossParams(lost)})).catch(error => {
-        isStale = error.code === "savedTabsNotOpen";
+      saving(() => call(method, {...params, ...parkLossParams(loss, keeps)})).catch(error => {
+        isStale = isParkLossError(error);
         throw error;
       }),
     );
     const known = isStale && (await refreshParked(parked, view));
-    if (known) parkThrough(known, label, method, params, {saving, view});
+    if (known) parkThrough(known, labels, method, params, {saving, view});
   };
-  if (!lost.length) return run();
+  if (!hasParkLoss(loss)) return run();
   const dialog = $("park-dialog");
   showNamed($("park-title"), t("paletteParkTitle", "{0}"), parked.name);
-  showParkLoss($("park-loss"), lost, parked.older, () => openMissingTabs(parked));
+  showParkLoss($("park-loss"), loss, () => openMissingTabs(parked));
   $("park-description").hidden = true;
   const confirm = $("park-confirm");
   confirm.value = "park";
-  confirm.textContent = label;
+  showParkChoices(confirm, $("park-keep"), loss, labels);
   const focused = document.activeElement;
   dialog.returnValue = "";
   dialog.onclose = () => {
     focused?.focus?.();
-    if (dialog.returnValue === confirm.value) return run();
+    if (["park", "keep"].includes(dialog.returnValue)) return run(dialog.returnValue === "keep");
   };
   dialog.showModal();
 }
@@ -343,11 +344,11 @@ function openMissingTabs(context) {
   return finish(() => call("context.open-missing", {windowId: context.windowId}));
 }
 
-// The context as it is now, after the background found more saved tabs to lose than this page knew. Null if it finds none.
+// The context as it is now, after the background found more to lose than this page knew. Null if it finds none.
 async function refreshParked({id}, view = item => item) {
   contexts = await call("context.list").catch(() => contexts);
   const context = contexts.find(item => item.id === id);
-  return context && view(context).drops?.length ? context : null;
+  return context && hasParkLoss(parkLoss(view(context))) ? context : null;
 }
 
 function contextItem(context) {
@@ -480,31 +481,33 @@ function contextActions(context) {
 function confirmContextClose(context) {
   if (busy) return;
   const deleting = context.windowId === null;
-  const lost = deleting ? [] : (context.drops ?? []);
+  const loss = parkLoss(deleting ? {} : context);
   const explains = deleting || askBeforeParking;
-  if (!explains && !lost.length) return closeContext(context, false);
+  if (!explains && !hasParkLoss(loss)) return closeContext(context, false);
   const dialog = $("park-dialog");
   showNamed($("park-title"), deleting ? t("paletteDeleteTitle", "{0}") : t("paletteParkTitle", "{0}"), context.name);
   $("park-description").textContent = deleting
     ? tp("paletteDeleteDescription", context.tabs)
     : t("paletteParkDescription");
   $("park-description").hidden = !explains;
-  showParkLoss($("park-loss"), lost, context.older, () => openMissingTabs(context));
+  showParkLoss($("park-loss"), loss, () => openMissingTabs(context));
   const confirm = $("park-confirm");
   confirm.value = deleting ? "delete" : "park";
-  confirm.textContent = deleting ? t("paletteDeletePermanently") : t("parkContext");
+  const label = deleting ? t("paletteDeletePermanently") : t("parkContext");
+  showParkChoices(confirm, $("park-keep"), loss, [label, t("parkAsItIs")]);
   dialog.returnValue = "";
   dialog.onclose = async () => {
-    if (dialog.returnValue !== confirm.value) {
+    const keeps = dialog.returnValue === "keep";
+    if (!keeps && dialog.returnValue !== confirm.value) {
       search.focus();
       return;
     }
-    await closeContext(context, deleting);
+    await closeContext(context, deleting, keeps);
   };
   dialog.showModal();
 }
 
-async function closeContext(context, deleting) {
+async function closeContext(context, deleting, keeps = false) {
   busy = true;
   let isStale = false;
   try {
@@ -517,13 +520,13 @@ async function closeContext(context, deleting) {
       const params = {
         windowId: context.windowId,
         ...(context.id ? {contextId: context.id} : {name: context.name}),
-        ...parkLossParams(context.drops ?? []),
+        ...parkLossParams(parkLoss(context), keeps),
       };
       const park = () => call("context.park", params);
       const result = await (context.draft ? context.draft.saving(park) : park());
       if (result.saved) {
         context.windowId = null;
-        context.drops = [];
+        Object.assign(context, {drops: [], newerPages: []});
         context.tabs = result.tabs;
         // An untouched empty context stays empty: its blank tab was not saved.
         if (!result.tabs) tabs = tabs.filter(tab => tab.contextId !== context.id);
@@ -536,7 +539,7 @@ async function closeContext(context, deleting) {
   } catch (error) {
     status.textContent = error.message;
     if (!deleting && error.code === "windowNotClosed") parkWhenClosed(context);
-    isStale = error.code === "savedTabsNotOpen";
+    isStale = isParkLossError(error);
   } finally {
     busy = false;
     search.focus();
@@ -1529,9 +1532,9 @@ function commitNote(note) {
   const {tab, context, group, archive, draft} = step;
   if (archive) {
     const params = {contextId: context.id, note};
-    return parkThrough(context, t("archiveConfirm"), "context.archive", params, {
+    return parkThrough(context, [t("archiveConfirm"), t("archiveAsItIs")], "context.archive", params, {
       saving: save => draft.saving(save),
-      view: item => (item.archive ? {...item, ...item.archive, older: false} : item),
+      view: item => (item.archive ? {...item, ...item.archive} : item),
     });
   }
   const save = () => {
