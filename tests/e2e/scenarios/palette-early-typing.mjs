@@ -188,6 +188,9 @@ export default async function paletteEarlyTyping(ctx) {
       await ctx.settle(30);
     }
   };
+  // While the palette still closes a tab, or has not drawn new results yet, it ignores every key. Of a held key only the
+  // first press counts, so that one has to come after that.
+  const atRest = () => page.waitForFunction("!busy && performance.now() > drawnAt");
   const listed = () => page.$$eval("#results [role=option]", rows => rows.length);
   let left = 11;
   for (const [modifier, key] of [
@@ -220,6 +223,7 @@ export default async function paletteEarlyTyping(ctx) {
     await page.keyboard.up(modifier);
     await page.keyboard.type("web");
     await ctx.settle();
+    await atRest();
     await page.keyboard.down(modifier);
     await repeat(key, 20);
     await page.keyboard.up(key);
@@ -229,11 +233,13 @@ export default async function paletteEarlyTyping(ctx) {
       await page.keyboard.up(modifier);
       // Tabs are listed by when they were last viewed, so a web tab is first once this page's own row is not.
       while (!(await highlighted()).startsWith("Web ")) await page.keyboard.press("ArrowDown");
+      await atRest();
       await page.keyboard.down(modifier);
       await repeat(key, 20);
       await page.keyboard.up(key);
       await ctx.settle(300);
     }
+    await atRest();
     left--;
     check(
       `${name} held on a result closes only that one`,
@@ -241,8 +247,10 @@ export default async function paletteEarlyTyping(ctx) {
       [left, key === "Backspace" || left],
     );
     assert.match(await ctx.focused(page), /^input#search/);
+    await atRest();
     await page.keyboard.press(key);
     await ctx.settle(300);
+    await atRest();
     left--;
     check(`${name} pressed again closes the next`, [(await webTabs()).length], [left]);
     await page.keyboard.up(modifier);
@@ -260,6 +268,7 @@ export default async function paletteEarlyTyping(ctx) {
     // "Close branch" matches too, when the tab has children.
     for (let i = 0; i < 5 && (await highlighted()) !== closeTab; i++) await page.keyboard.press("ArrowDown");
     assert.equal(await highlighted(), closeTab);
+    await atRest();
     await repeat("Enter", 20);
     await page.keyboard.up("Enter");
     await ctx.settle(300);
