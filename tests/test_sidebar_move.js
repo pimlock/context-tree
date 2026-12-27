@@ -133,6 +133,7 @@ function sidebar({platform = "Linux", session = {}} = {}) {
   });
   const run = code => vm.runInContext(code, context);
   run(readFileSync(join(__dirname, "../extension/search-match.js"), "utf8"));
+  run(readFileSync(join(__dirname, "../extension/context-names.js"), "utf8"));
   run(readFileSync(join(__dirname, "../extension/shortcuts.js"), "utf8"));
   run(readFileSync(join(__dirname, "../extension/drafts.js"), "utf8"));
   run(readFileSync(join(__dirname, "../extension/draft-line.js"), "utf8"));
@@ -238,6 +239,8 @@ test("typed text that names no context is offered as a new context and moves the
   assert.deepEqual(options(), ["Trip planning"], "an existing name is not offered as a new context");
   type("current");
   assert.deepEqual(options(), [], "nor is the current context's name");
+  type("cur\u200brent");
+  assert.deepEqual(options(), [], "nor what looks like it (#26)");
   type("  Reading list ");
   assert.deepEqual(options(), ["New context “Reading list”"]);
   assert.equal(highlighted(), "New context “Reading list”");

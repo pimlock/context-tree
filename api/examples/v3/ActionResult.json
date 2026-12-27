@@ -36,7 +36,19 @@
       "approval": {"mode": "manual", "auto": false, "howTo": "Run “Approve action” in the command palette"},
       "next": {"method": "action.wait", "params": {"actionId": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "waitMs": 120000}}
     },
-    {"actionId": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "state": "rejected", "executed": false}
+    {"actionId": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "state": "rejected", "executed": false},
+    {
+      "actionId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "state": "failed",
+      "executed": true,
+      "approval": {"mode": "policy", "auto": true, "operations": ["move", "create"]},
+      "completed": 1,
+      "total": 2,
+      "operations": [
+        {"type": "create", "context": {"id": "c12", "name": "AI research"}, "tabs": [], "removed": true}
+      ],
+      "error": {"code": "stale_snapshot", "retryable": false, "message": "Tabs changed during execution."}
+    }
   ],
   "invalid": [
     {

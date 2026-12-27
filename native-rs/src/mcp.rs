@@ -139,7 +139,8 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "apply_changes",
-            "Propose a batch of tab changes (move, close, note, reparent, archive a whole context). If the user \
+            "Propose a batch of tab changes (move, close, note, reparent, archive a whole context, create a context). \
+             To move tabs to a new context, put create before the move and use the new name as its destination. If the user \
              auto-approves changes it runs at once. Otherwise the user approves a verification code in the browser; the call waits up to wait_seconds \
              (default 60) and sends progress notifications with the code. If the result says it is not applied yet, \
              ask the user to approve the code, then call wait_for_action. Never resubmit the same batch.",
@@ -449,7 +450,7 @@ mod tests {
         let apply = tools.iter().find(|tool| tool.name == "apply_changes").unwrap();
         let operations = &apply.input_schema["properties"]["operations"];
         assert_eq!(operations["maxItems"], 100);
-        assert_eq!(operations["items"]["oneOf"].as_array().unwrap().len(), 5);
+        assert_eq!(operations["items"]["oneOf"].as_array().unwrap().len(), 6);
         assert_eq!(operations["items"]["oneOf"][1]["properties"]["type"]["const"], "close");
     }
 

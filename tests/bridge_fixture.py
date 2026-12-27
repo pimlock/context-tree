@@ -193,6 +193,7 @@ class FakeFirefox:
         self.clients: dict[str, JSONObject] = {}
         self.actions: dict[str, Action] = {}
         self.auto_approve = False
+        self.lacks_create = False
         self.reply_delay = 0.0
         self.handler: Callable[[str, JSONObject], None] | None = None
         self.thread: threading.Thread | None = None
@@ -300,6 +301,8 @@ class FakeFirefox:
         method = request["method"]
         params = request["params"]
         try:
+            if self.lacks_create and method == "action.submit":
+                self.refuse_create(params)
             errors = list(validator(method_schema(method, "params")).iter_errors(params))
             if errors:
                 raise ApiFailure("invalid_params", errors[0].message)
@@ -308,6 +311,17 @@ class FakeFirefox:
             self.respond(ticket, {"id": request["id"], "ok": False, "error": failure.error})
             return
         self.ok(ticket, request, result)
+
+    @staticmethod
+    def refuse_create(params: JSONObject) -> None:
+        """What extensions up to 0.32.1 answer: no kind of operation that they know fits."""
+        errors = [
+            {"path": f"/operations/{index}", "keyword": "oneOf"}
+            for index, operation in enumerate(params["operations"])
+            if operation["type"] == "create"
+        ]
+        if errors:
+            raise ApiFailure("invalid_params", "Invalid parameters.", errors=errors)
 
     def client_for(self, request: JSONObject, pending_ok: bool = False) -> JSONObject:
         auth = request.get("auth")
@@ -521,6 +535,12 @@ class FakeFirefox:
         receipts = []
         for operation in action.params["operations"]:
             client = action.client
+            if operation["type"] == "create":
+                created: JSONObject = {"id": f"new{len(self.contexts)}", "name": operation["name"], "state": "parked"}
+                self.contexts.append({**created, "note": operation.get("note", ""), "tabs": []})
+                label = {"id": created["id"], "name": created["name"]}
+                receipts.append({"type": "create", "context": label, "tabs": []})
+                continue
             source = self.find_context(client, operation.get("context") or operation["source"])
             ids = operation.get("tabIds") or [operation.get("tabId")]
             tabs = [tab for tab in source["tabs"] if tab["id"] in ids or operation.get("all")]

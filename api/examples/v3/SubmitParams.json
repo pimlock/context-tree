@@ -18,9 +18,30 @@
       "idempotencyKey": "00000000000000000000000000000000",
       "wait": "none",
       "onDisconnect": "cancel"
+    },
+    {
+      "operations": [
+        {"type": "create", "name": "AI research", "note": "Papers to read"},
+        {"type": "move", "source": "Inbox", "destination": "AI research", "tabIds": ["t1", "t2"]},
+        {"type": "create", "name": "Someday"}
+      ],
+      "idempotencyKey": "7b0e2c4d9f1a3b5c7d9e0f1a2b3c4d5e"
     }
   ],
   "invalid": [
+    {
+      "why": "a new context needs a name",
+      "value": {"operations": [{"type": "create"}], "idempotencyKey": "7b0e2c4d9f1a3b5c7d9e0f1a2b3c4d5e"},
+      "errors": [{"path": "/operations/0/name", "keyword": "required"}]
+    },
+    {
+      "why": "tabs come into a new context with a move, not with create",
+      "value": {
+        "operations": [{"type": "create", "name": "AI research", "tabIds": ["t1"]}],
+        "idempotencyKey": "7b0e2c4d9f1a3b5c7d9e0f1a2b3c4d5e"
+      },
+      "errors": [{"path": "/operations/0/tabIds", "keyword": "additionalProperties"}]
+    },
     {
       "why": "a batch has at least one operation",
       "value": {"operations": [], "idempotencyKey": "7b0e2c4d9f1a3b5c7d9e0f1a2b3c4d5e"},

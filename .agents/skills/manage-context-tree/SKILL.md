@@ -1,6 +1,6 @@
 ---
 name: manage-context-tree
-description: Read the user's browser contexts (named windows of tabs in Firefox or Chrome) through Context Tree's `context-tree` command, and propose exact batches of tab moves, closures, note edits or parent changes that the user approves in the browser.
+description: Read the user's browser contexts (named windows of tabs in Firefox or Chrome) through Context Tree's `context-tree` command, and propose exact batches of tab moves, closures, note edits, parent changes or new contexts that the user approves in the browser.
 ---
 
 # Manage Context Tree
@@ -35,12 +35,19 @@ Every error says what to do next. Follow it.
 
 ## Changes
 
-Read the operation schema at https://pimlock.github.io/context-tree/integrations/actions/ before preparing a batch. The operations are `move`, `close`, `note`, `reparent` and `archive`. `archive` takes a `context` and an optional `note` (it replaces the context's note), saves the whole context and closes its window. You cannot see or restore archived contexts afterwards; only the user can, in the browser. Context references are exact names or stable IDs. Tab references are the stable tab IDs from `context` or `search`, not the browser's own tab IDs. A batch has at most 100 operations.
+Read the operation schema at https://pimlock.github.io/context-tree/integrations/actions/ before preparing a batch. The operations are `move`, `close`, `note`, `reparent`, `archive` and `create`. `archive` takes a `context` and an optional `note` (it replaces the context's note), saves the whole context and closes its window. You cannot see or restore archived contexts afterwards; only the user can, in the browser. Context references are exact names or stable IDs. Tab references are the stable tab IDs from `context` or `search`, not the browser's own tab IDs. A batch has at most 100 operations.
 
 A complete context move can use names without reading its tabs first:
 
 ```json
 [{"type":"move","source":"Hosting and previews","destination":"Documentation","all":true}]
+```
+
+To move tabs to a new context, put `create` before the move, in the same batch. The new context is saved, not open. Its `name` (at most 80 characters) must not be in use; `note` is optional. A move to a name that doesn't exist is refused, so check names with `contexts` and never create a second context for a typo:
+
+```json
+[{"type":"create","name":"AI research"},
+ {"type":"move","source":"Inbox","destination":"AI research","tabIds":["<tab ID>","<tab ID>"]}]
 ```
 
 Tabs in parked contexts use the same operations. Closing selected tabs there leaves the context parked, and there is no undo:
@@ -65,7 +72,7 @@ Keep `--wait` under your shell tool's time limit; 100 seconds suits most agents.
 
 There is one pending batch at a time. Never resubmit a pending batch: wait for it, or withdraw it with `context-tree cancel ACTION_ID`. `context-tree action` shows the latest batch's state.
 
-A pending batch expires after ten minutes. If the tabs a batch touches change before it runs, it stops with a `stale_snapshot` error: read the tabs again and propose a fresh batch. If a batch fails or is interrupted, some steps may have run; inspect the affected contexts before submitting anything else. Unsupported changes, such as creating contexts or opening tabs, still need the sidebar or command palette.
+A pending batch expires after ten minutes. If the tabs a batch touches change before it runs, it stops with a `stale_snapshot` error: read the tabs again and propose a fresh batch. If a batch fails or is interrupted, some steps may have run; inspect the affected contexts before submitting anything else. Unsupported changes, such as opening new pages, still need the sidebar or command palette.
 
 ## MCP
 

@@ -17,6 +17,7 @@ function eventOperation({type, tabs}) {
   if (type === "note") return tabs === 0 ? t("eventsContextNote", "{0}") : t("eventsNote", "{0}");
   if (type === "reparent") return t("eventsReparent", "{0}");
   if (type === "archive") return t("eventsArchive", "{0}");
+  if (type === "create") return t("eventsCreate", "{0}");
   return t("eventsUnavailable");
 }
 
@@ -108,6 +109,10 @@ async function renderEvents() {
       }
       if (entry.droppedTabs) {
         body.append(eventText("p", tp("eventsDroppedTabs", entry.droppedTabs), "event-error event-warning"));
+      }
+      if (entry.removedContexts) {
+        const names = plainParams([entry.removedContexts.join(", ")]);
+        body.append(eventText("p", codedMessage("createdRemoved", names), "event-error event-warning"));
       }
       body.append(eventText("h3", t("eventsRequestedChanges")));
       const operations = eventText("ol", "", "event-operations");

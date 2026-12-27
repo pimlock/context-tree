@@ -788,14 +788,39 @@ async function closeUnusedSpare(windowId) {
   await browser.windows.remove(windowId);
 }
 
-function namedContext(items, window, input) {
-  const name = typeof input === "string" ? input.trim() : "";
-  invariant(name && name.length <= 80, "nameLength");
-  invariant(
-    !Object.values(items).some(item => item.id !== window.contextId && item.name.toLowerCase() === name.toLowerCase()),
-    "nameInUse",
+async function forgetContexts(items, removed) {
+  const usage = await usageFor(CONTEXT_USAGE_KEY);
+  for (const {id} of removed) {
+    delete items[id];
+    delete usage[id];
+  }
+  await browser.storage.local.set({[DATA_KEY]: items, [CONTEXT_USAGE_KEY]: usage});
+  for (const context of removed) Drafts.forgetContext(context);
+  await forgetEmptiedContexts(item => removed.some(({id}) => id === item.contextId));
+}
+
+function checkNewName(items, name) {
+  const used = usedName(
+    items.map(item => item.name),
+    name,
   );
-  return {...items[window.contextId], id: window.contextId ?? crypto.randomUUID(), name};
+  if (used === undefined) return;
+  invariant(!isEqualName(used, name), "nameInUse");
+  throw contextTreeError("nameLooksUsed", name, used);
+}
+
+function namedContext(items, window, input) {
+  const given = typeof input === "string" ? input.trim() : "";
+  const context = items[window.contextId];
+  // A context keeps the name it has. Another one can look the same: names were compared only by their case before.
+  if (context && context.name.trim() === given) return context;
+  const name = withoutHiddenText(given).trim();
+  invariant(name && name.length <= 80, "nameLength");
+  checkNewName(
+    Object.values(items).filter(item => item !== context),
+    name,
+  );
+  return {...context, id: window.contextId ?? crypto.randomUUID(), name};
 }
 
 // Waits for the window's addresses before it is parked or switched away from. The user can close it meanwhile, so an
@@ -1467,15 +1492,11 @@ async function dispatch({v, method, params = {}} = {}) {
     case "context.import":
       return await importContext(params);
     case "context.delete": {
-      const [items, windows, usage] = await Promise.all([contexts(), openWindows(), usageFor(CONTEXT_USAGE_KEY)]);
+      const [items, windows] = await Promise.all([contexts(), openWindows()]);
       const context = contextById(items, params.contextId);
       invariant(!windows.some(win => win.contextId === context.id), "deleteOpenContext");
       invariant(context.tabs.length === params.expectedTabs, "savedTabCountChanged");
-      delete items[context.id];
-      delete usage[context.id];
-      await browser.storage.local.set({[DATA_KEY]: items, [CONTEXT_USAGE_KEY]: usage});
-      Drafts.forgetContext(context);
-      await forgetEmptiedContexts(item => item.contextId === context.id);
+      await forgetContexts(items, [context]);
       return {id: context.id};
     }
     case "context.archive":
