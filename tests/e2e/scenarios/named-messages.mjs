@@ -120,12 +120,13 @@ export default async function namedMessages(ctx) {
   assert.equal(await ctx.text(palette, "#status"), await message("paletteDeleted", SHOWN));
   await ctx.shot(palette, "palette-deleted");
   await palette.close();
-  await ctx.refocus(sidebar);
-
-  // ---- The sidebar
   // The saved context with this name goes first: one that only looks the same would be refused (#26).
   const namesake = (await ctx.call(sidebar, "context.list")).find(({name}) => name === HEBREW);
   await ctx.call(sidebar, "context.rename", {contextId: namesake.id, name: "Old budget"});
+  await ctx.refocus(sidebar);
+  await sidebar.waitForFunction(`!moveTargets.some(({name}) => name === ${JSON.stringify(HEBREW)})`);
+
+  // ---- The sidebar
   await sidebar.click("#rename");
   await sidebar.$eval("#name", (field, name) => (field.value = name), `${HEBREW}${RLO}`);
   await sidebar.$eval("#name", field => field.dispatchEvent(new Event("input", {bubbles: true})));
