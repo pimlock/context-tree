@@ -39,13 +39,13 @@ All your agents and your terminal share this one access, with the name **Command
 
 - "Close the tabs about flights. They are booked."
 - "Which tabs have I not looked at for a month?"
-- "Move everything about the kitchen to the context *New kitchen*."
+- "Move everything about the kitchen to a new context, *New kitchen*."
 - "Add a note to each flat that says what it costs."
 - "Close the tabs of pull requests that are merged."
 
 When the agent proposes something, the Context Tree button in the toolbar shows a number. Click it, or run **Approve action** in the [command palette](https://pimlock.github.io/context-tree/guides/command-palette.md) (<kbd>Control+Command+K</kbd> (macOS) / <kbd>Alt+K</kbd> (Windows/Linux)). Compare the code, look at the list, and click **Approve and run now**. [More about approving](https://pimlock.github.io/context-tree/integrations/actions.md)
 
-An agent can move and close tabs, write notes, change the tree and archive contexts. Without asking, it can go to a tab or context it may read, and open it if it is parked. But it can't make a new context or open new pages. To move tabs to a new context, make it first.
+An agent can move and close tabs, write notes, change the tree, and create and archive contexts. Without asking, it can go to a tab or context it may read, and open it if it is parked. But it can't open new pages.
 
 It sees parked contexts only if you tick **Parked contexts too**. You can change all this at any time in [**Settings → Tools and agents**](https://pimlock.github.io/context-tree/reference/settings.md#what-each-tool-can-do).
 

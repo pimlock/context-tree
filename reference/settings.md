@@ -83,11 +83,11 @@ Each connected tool has its own settings. You choose them when you approve the t
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Changes to tabs** | **Read only**: the tool changes nothing, but can go to a tab or context it may read, and open it if it is parked. **Ask first**: you approve each change. **Don’t ask**: the tool makes changes on its own. | Ask first if the tool asked to make changes, otherwise Read only |
+| **Changes to tabs** | **Read only**: the tool changes nothing, but can go to a tab or context it may read, and open it if it is parked. **Ask first**: you approve each change. **Don’t ask**: the tool makes changes on its own, but still asks before it creates a context. | Ask first if the tool asked to make changes, otherwise Read only |
 | **All contexts, now and later** | The tool can read every context, also ones you create later. When off, you pick the contexts. | Off |
 | **Parked contexts too** | The tool can also read the chosen contexts while they are parked. | Off |
 | **Tab notes** | The tool can read your notes. | Off |
-| **Skip asking for** | With **Ask first**, kinds of changes the tool can make without asking: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents**. | None |
+| **Skip asking for** | With **Ask first**, kinds of changes the tool can make without asking: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents**, **Create contexts, then read & change them**. With **Don’t ask**, only the last one is left to tick. | None |
 
 **Remove access** disconnects a tool for good. It has to ask again to come back.
 

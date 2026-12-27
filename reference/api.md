@@ -91,7 +91,7 @@ Generate a random 32-byte token, keep it secret, and send only its SHA-256 diges
 
 ### Actions
 
-`action.submit` accepts up to 100 operations matching the [kinds of changes](https://pimlock.github.io/context-tree/integrations/actions.md#kinds-of-changes) and a fresh 32-character hex `idempotencyKey`. Reusing the same key returns the existing batch; reusing it with different operations returns `invalid_params`.
+`action.submit` accepts up to 100 operations matching the [kinds of changes](https://pimlock.github.io/context-tree/integrations/actions.md#kinds-of-changes) and a fresh 32-character hex `idempotencyKey`. `create` needs an extension newer than 0.32.1; older ones answer `invalid_params`, with `oneOf` at that operation. Reusing the same key returns the existing batch; reusing it with different operations returns `invalid_params`.
 
 An action result has one of three shapes:
 
@@ -149,7 +149,7 @@ An error has `code`, `message`, `retryable`, and sometimes `details`. `retryable
 | `unauthorized` | The token is missing, unknown, revoked, or its pairing is still pending |
 | `forbidden` | The client is paired but its scopes do not allow this (for example notes, parked contexts, or writes), or Firefox's permission to share tabs with tools is missing |
 | `not_found` | No such context, tab, or action for this client |
-| `conflict` | Another request is in the way, such as this client's pending batch or too many pairing requests, or only the user can decide, as when archiving would remove saved tabs that the user didn't close |
+| `conflict` | Another request is in the way, such as this client's pending batch or too many pairing requests, or only the user can decide, as when archiving would remove saved tabs that the user didn't close, or the name of a new context is in use |
 | `stale_snapshot` | Tabs a batch touches changed since it was submitted. `details.contexts` lists the changed contexts and their new revisions. |
 | `unavailable` | Firefox, the extension, or the host is not connected, or the request timed out |
 | `internal` | Something failed inside the host or the extension |

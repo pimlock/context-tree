@@ -679,11 +679,11 @@ Each connected tool has its own settings. You choose them when you approve the t
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Changes to tabs** | **Read only**: the tool changes nothing, but can go to a tab or context it may read, and open it if it is parked. **Ask first**: you approve each change. **Don’t ask**: the tool makes changes on its own. | Ask first if the tool asked to make changes, otherwise Read only |
+| **Changes to tabs** | **Read only**: the tool changes nothing, but can go to a tab or context it may read, and open it if it is parked. **Ask first**: you approve each change. **Don’t ask**: the tool makes changes on its own, but still asks before it creates a context. | Ask first if the tool asked to make changes, otherwise Read only |
 | **All contexts, now and later** | The tool can read every context, also ones you create later. When off, you pick the contexts. | Off |
 | **Parked contexts too** | The tool can also read the chosen contexts while they are parked. | Off |
 | **Tab notes** | The tool can read your notes. | Off |
-| **Skip asking for** | With **Ask first**, kinds of changes the tool can make without asking: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents**. | None |
+| **Skip asking for** | With **Ask first**, kinds of changes the tool can make without asking: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents**, **Create contexts, then read & change them**. With **Don’t ask**, only the last one is left to tick. | None |
 
 **Remove access** disconnects a tool for good. It has to ask again to come back.
 
@@ -1033,13 +1033,13 @@ All your agents and your terminal share this one access, with the name **Command
 
 - "Close the tabs about flights. They are booked."
 - "Which tabs have I not looked at for a month?"
-- "Move everything about the kitchen to the context *New kitchen*."
+- "Move everything about the kitchen to a new context, *New kitchen*."
 - "Add a note to each flat that says what it costs."
 - "Close the tabs of pull requests that are merged."
 
 When the agent proposes something, the Context Tree button in the toolbar shows a number. Click it, or run **Approve action** in the [command palette](https://pimlock.github.io/context-tree/guides/command-palette.md) (<kbd>Control+Command+K</kbd> (macOS) / <kbd>Alt+K</kbd> (Windows/Linux)). Compare the code, look at the list, and click **Approve and run now**. [More about approving](https://pimlock.github.io/context-tree/integrations/actions.md)
 
-An agent can move and close tabs, write notes, change the tree and archive contexts. Without asking, it can go to a tab or context it may read, and open it if it is parked. But it can't make a new context or open new pages. To move tabs to a new context, make it first.
+An agent can move and close tabs, write notes, change the tree, and create and archive contexts. Without asking, it can go to a tab or context it may read, and open it if it is parked. But it can't open new pages.
 
 It sees parked contexts only if you tick **Parked contexts too**. You can change all this at any time in [**Settings → Tools and agents**](https://pimlock.github.io/context-tree/reference/settings.md#what-each-tool-can-do).
 
@@ -1285,9 +1285,9 @@ If the tool isn't approved yet, `status --json` ends with `5` and prints one doc
 
 > How a tool proposes changes to your tabs, how you approve them in Firefox, and how to let it work without asking.
 
-A tool can propose changes to your tabs: move or close them, write notes, change the tree, or archive a context. It sends them as one **request**. Firefox shows you the tabs in it, and nothing changes until you approve, unless you [let the tool work without asking](#let-a-tool-change-tabs-without-asking).
+A tool can propose changes to your tabs: move or close them, write notes, change the tree, archive a context, or create a new one. It sends them as one **request**. Firefox shows you the tabs in it, and nothing changes until you approve, unless you [let the tool work without asking](#let-a-tool-change-tabs-without-asking).
 
-The tool needs **Ask first** or **Don’t ask** in [**Settings → Tools and agents**](https://pimlock.github.io/context-tree/reference/settings.md#what-each-tool-can-do). It can change only what it may read.
+The tool needs **Ask first** or **Don’t ask** in [**Settings → Tools and agents**](https://pimlock.github.io/context-tree/reference/settings.md#what-each-tool-can-do). It can change only what it may read, and the contexts it creates.
 
 ## Approve a request
 
@@ -1323,9 +1323,11 @@ In **Settings → Tools and agents**, each tool has three levels:
 | --- | --- |
 | **Read only** | Read the contexts you allowed, and go to them |
 | **Ask first** | Propose changes. Each request waits for you |
-| **Don’t ask** | Make any change in these contexts |
+| **Don’t ask** | Make any change in these contexts. It still asks before it creates one |
 
-With **Ask first**, you can still allow some kinds of changes. Click the line below the tool, and tick them under **Skip asking for**: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes** or **Change parents**. A request runs without asking only if everything in it is ticked. Archiving with a note needs both kinds.
+With **Ask first**, you can still allow some kinds of changes. Click the line below the tool, and tick them under **Skip asking for**: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents** or **Create contexts, then read & change them**. A request runs without asking only if everything in it is ticked. Archiving with a note needs both kinds.
+
+**Don’t ask** covers everything except creating contexts. For that, the tool still asks until you tick it below the tool, because a tool can also read the contexts it creates.
 
 Without asking, every tool can also go to a tab or context it may read, and open it if it is parked.
 
@@ -1394,13 +1396,32 @@ A request has up to **100 operations**. Each has a `type`:
 | `note` | `context`, `note` | `tabId` |
 | `reparent` | `context`, `tabId`, `parentId` | |
 | `archive` | `context` | `note` |
+| `create` | `name` | `note` |
 
 - **A context** is its exact name or its ID. **A tab** is its ID from `context-tree context` or `context-tree search`, not Firefox's own number for it.
 - **`note`** replaces the whole note, up to 10,000 characters. `""` removes it. Without `tabId`, and with `archive`, it is the note of the context.
 - **`reparent`** puts a tab under another one, and Firefox's tab bar follows. `parentId: null` puts it at the top level. A pinned tab can only go under a pinned one, and a tab and its parent must be in the same tab group. Otherwise it fails with `invalid_params`, and the message says why.
 - **`includeDescendants`** takes the child tabs along. It is `false` unless you set it. When a parent closes or leaves without them, they move up to the nearest tab above that stays.
 - **`archive`** saves a context, closes its window (or all of them, if several show it), and puts it in the [archive](https://pimlock.github.io/context-tree/guides/contexts.md#archive). Tools can't see it or bring it back after that, so it must be the last operation on its context. If the window lacks saved tabs that you didn't close, only you can decide to lose them: the request is refused with `conflict`, and nothing in it runs.
+- **`create`** makes an empty context, saved but not open. Later operations in the same request can use its name. The name has up to 80 characters. If a context has it already, also one in the archive or in another waiting request, the request is refused with `conflict`. A name that only looks the same is refused too: in capitals or not, with other spaces, or with characters that don’t show. Such characters are left out of the name. A request can create up to 10 contexts. `move` never creates one: an unknown destination is refused with `not_found`.
 - Changing a parked context needs **Parked contexts too**. Changing notes needs **Tab notes**.
+
+To move tabs into a new context, create it first:
+
+```json
+[
+  {"type": "create", "name": "AI research", "note": "Papers to read"},
+  {"type": "move", "source": "Inbox", "destination": "AI research", "tabIds": ["TAB_ID", "TAB_ID"]}
+]
+```
+
+**What a tool may do with a context it created**
+
+If a tool may read only some contexts, it gets the ones it created too, and the request says so. It can then do there what it may do in the others: without **Parked contexts too**, it sees the new context only while it is open. You can take it away in Settings, like any other.
+
+While you **approve everything automatically**, or for five minutes, a tool gets no lasting access to what it creates.
+
+If a request fails before any tab came into a context that it created for tabs, that context is removed again. To get rid of one you don't want, delete it in the palette.
 
 **Parked contexts, and contexts that become empty**
 
@@ -1421,7 +1442,7 @@ If a request leaves a context without tabs, its saved tabs that aren't open are 
 - **A second request** gets a `conflict` error while the first waits or runs. Requests of different tools show next to each other. Your agents and your terminal are one tool, `cli`, so they take turns.
 - **Sent twice, run once:** `apply` adds a random key, so a repeated call returns the same request.
 - **What is compared at the start:** the address, parent, note, pin and container of every tab in the request, of their branches, and of new parents. With `all: true`, and for `archive`, of every tab. Also the note of the context, for `archive` and for a `note` without `tabId`. Other tabs in the context can change, unless that changes how many of the lost tabs in the request aren't open. If one of the compared tabs changed, the request ends with `stale_snapshot`.
-- **What is compared before each step:** all tabs of the contexts in that step, with their order, parent, note, name, pin and container, and whether they are collapsed. Any difference stops the request there, also when you open or close a tab. Addresses count only for the tabs that the step names and for a new parent, because other pages can redirect at any time. For `archive`, every address counts. A tab that `close` names must still be at the address in the request. For the other kinds, a tab that the request itself opened from a parked context can also be where its page redirected to.
+- **What is compared before each step:** all tabs of the contexts in that step, with their order, parent, note, name, pin and container, and whether they are collapsed. For `create`, that the name is still free. Any difference stops the request there, also when you open or close a tab. Addresses count only for the tabs that the step names and for a new parent, because other pages can redirect at any time. For `archive`, every address counts. A tab that `close` names must still be at the address in the request. For the other kinds, a tab that the request itself opened from a parked context can also be where its page redirected to.
 - **When a step is done:** when its own tabs have moved or closed, or have the note or the parent, whatever else happened in the window. A tab that you open there stays open.
 - **When it stops in the middle:** the result lists the steps that are done, and says that the current one may be done in part. Look at the contexts before you try again. A finished result lists each operation with its tabs, and the new revision and number of tabs of each context.
 
@@ -1575,7 +1596,7 @@ Generate a random 32-byte token, keep it secret, and send only its SHA-256 diges
 
 ### Actions
 
-`action.submit` accepts up to 100 operations matching the [kinds of changes](https://pimlock.github.io/context-tree/integrations/actions.md#kinds-of-changes) and a fresh 32-character hex `idempotencyKey`. Reusing the same key returns the existing batch; reusing it with different operations returns `invalid_params`.
+`action.submit` accepts up to 100 operations matching the [kinds of changes](https://pimlock.github.io/context-tree/integrations/actions.md#kinds-of-changes) and a fresh 32-character hex `idempotencyKey`. `create` needs an extension newer than 0.32.1; older ones answer `invalid_params`, with `oneOf` at that operation. Reusing the same key returns the existing batch; reusing it with different operations returns `invalid_params`.
 
 An action result has one of three shapes:
 
@@ -1633,7 +1654,7 @@ An error has `code`, `message`, `retryable`, and sometimes `details`. `retryable
 | `unauthorized` | The token is missing, unknown, revoked, or its pairing is still pending |
 | `forbidden` | The client is paired but its scopes do not allow this (for example notes, parked contexts, or writes), or Firefox's permission to share tabs with tools is missing |
 | `not_found` | No such context, tab, or action for this client |
-| `conflict` | Another request is in the way, such as this client's pending batch or too many pairing requests, or only the user can decide, as when archiving would remove saved tabs that the user didn't close |
+| `conflict` | Another request is in the way, such as this client's pending batch or too many pairing requests, or only the user can decide, as when archiving would remove saved tabs that the user didn't close, or the name of a new context is in use |
 | `stale_snapshot` | Tabs a batch touches changed since it was submitted. `details.contexts` lists the changed contexts and their new revisions. |
 | `unavailable` | Firefox, the extension, or the host is not connected, or the request timed out |
 | `internal` | Something failed inside the host or the extension |
