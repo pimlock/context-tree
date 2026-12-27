@@ -4278,7 +4278,8 @@ test("after newer pages were kept, the window that was current is asked about to
   await pass(h, 20000);
   assert.equal(nodeOf(h, "a").url, page("a newest"), "the other window doesn't take it back");
   assert.deepEqual(await newerOf(h, newer), ["a"]);
-  assert.equal((await h.request("context.park", {windowId: newer})).code, "savedPagesNewer");
+  const drops = (await listedOf(h, newer)).drops.map(({id}) => id);
+  assert.equal((await h.request("context.park", {windowId: newer, drops})).code, "savedPagesNewer");
 });
 
 test("pages saved by an earlier version may be newer, so a question about lost tabs says it (#486)", async () => {

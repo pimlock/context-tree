@@ -756,6 +756,11 @@ function createFirefox({
         identities.push(identity);
         return clone(identity);
       },
+      remove: async id => {
+        const index = identities.findIndex(({cookieStoreId}) => cookieStoreId === id);
+        if (index < 0) throw new Error(`Invalid contextual identity: ${id}`);
+        return clone(identities.splice(index, 1)[0]);
+      },
     },
     runtime: {
       id: "context-tree@pimlock.github.io",
@@ -862,6 +867,7 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     URL,
     URLSearchParams,
     structuredClone,
+    performance,
     console,
     Date: firefox.clock.Date,
     Intl,

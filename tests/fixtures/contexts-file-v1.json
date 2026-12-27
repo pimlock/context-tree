@@ -1,0 +1,109 @@
+{
+  "format": "context-tree-contexts",
+  "version": 1,
+  "savedAt": "2026-08-01T09:30:00.000Z",
+  "savedBy": "Context Tree 0.34.0",
+  "containers": [
+    {
+      "id": 1,
+      "name": "Travel",
+      "color": "blue",
+      "icon": "vacation"
+    }
+  ],
+  "contexts": [
+    {
+      "name": "Empty for now",
+      "savedAt": "2026-07-01T08:00:00.000Z",
+      "tabs": []
+    },
+    {
+      "name": "Lisbon in May ✈️",
+      "note": "Eight days.\nAsk Anna about the flat: https://example.com/flat",
+      "savedAt": "2026-07-31T20:15:00.000Z",
+      "lastUsedAt": "2026-07-31T20:14:30.000Z",
+      "groups": [
+        {
+          "id": 1,
+          "name": "Flights",
+          "color": "orange",
+          "collapsed": true,
+          "note": "Book before Friday"
+        }
+      ],
+      "tabs": [
+        {
+          "id": 1,
+          "title": "Mail",
+          "url": "https://mail.example.com/",
+          "pinned": true,
+          "openedAt": "2026-07-01T08:00:00.000Z",
+          "lastViewedAt": "2026-07-31T20:10:00.000Z"
+        },
+        {
+          "id": 2,
+          "title": "City guide – Lisbon",
+          "name": "Guide",
+          "url": "https://example.com/lisbon?lang=en#sights",
+          "note": "Start with Alfama",
+          "collapsed": true,
+          "selected": true,
+          "openedAt": "2026-07-02T10:00:00.000Z",
+          "lastViewedAt": "2026-07-31T20:14:30.000Z"
+        },
+        {
+          "id": 3,
+          "parent": 2,
+          "title": "מוזיאון האריחים",
+          "url": "https://example.com/museum",
+          "container": 1
+        },
+        {
+          "id": 4,
+          "parent": 3,
+          "url": "https://example.com/not-loaded-yet"
+        },
+        {
+          "id": 5,
+          "title": "Morning flight",
+          "url": "https://example.com/flight/1",
+          "group": 1
+        },
+        {
+          "id": 6,
+          "parent": 5,
+          "title": "Seats",
+          "url": "https://example.com/flight/1/seats",
+          "group": 1
+        },
+        {
+          "id": 7,
+          "title": "Reading list",
+          "url": "context-tree:/group.html#Reading%20list"
+        },
+        {
+          "id": 8,
+          "parent": 7,
+          "title": "tickets.pdf",
+          "url": "file:///home/anna/tickets.pdf"
+        }
+      ]
+    }
+  ],
+  "archive": [
+    {
+      "name": "Flat hunt",
+      "note": "Done in March",
+      "savedAt": "2026-03-20T12:00:00.000Z",
+      "archivedAt": "2026-03-21T12:00:00.000Z",
+      "tabs": [
+        {
+          "id": 1,
+          "title": "Two rooms, third floor",
+          "url": "https://example.com/flats/3",
+          "note": "viewing on Thursday"
+        }
+      ]
+    }
+  ]
+}

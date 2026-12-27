@@ -1065,6 +1065,24 @@ function commandEntries() {
       "search",
       () => finish(() => browser.tabs.create({url: browser.runtime.getURL("archive.html")})),
     ],
+    [
+      "save-contexts",
+      t("commandSaveContexts"),
+      t("commandSaveContextsDetail"),
+      "archive",
+      () => finish(() => SettingsFocus.open("save-contexts")),
+      false,
+      t("fileSaveKeywords"),
+    ],
+    [
+      "load-contexts",
+      t("commandLoadContexts"),
+      t("commandLoadContextsDetail"),
+      "open",
+      () => finish(() => SettingsFocus.open("load-contexts")),
+      false,
+      t("fileLoadKeywords"),
+    ],
     ...(branchUndoAvailable
       ? [["undo", t("commandUndo"), t("commandUndoDetail"), "undo", () => finish(() => call("branch.undo"))]]
       : []),
