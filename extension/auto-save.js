@@ -488,6 +488,14 @@ async function compareWindow(windowId, context, isFirst) {
     isUndecided: isAsSaved === null,
   });
   if (isCurrent && wasUndecided) for (const {tabId} of await windowTree(windowId)) await forgetFirstLook(tabId);
+  // Its context was saved since, for example when the user changed a tab in it that had left this window. So that one stays.
+  if (!isCurrent && isAsSaved === false) {
+    const moved = await tabsMovedFrom(windowId);
+    if (moved.size) {
+      moved.clear();
+      await storeMovedTabs(windowId);
+    }
+  }
   if (isCurrent && !names.length) await nameWindow(windowId, []);
   // Firefox can bring back a window twice, for example with Restore Previous Session. Only one of them keeps the name. A
   // window without any that is an older one stays that: an empty list says so.

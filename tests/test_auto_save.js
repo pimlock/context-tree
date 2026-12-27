@@ -3846,6 +3846,41 @@ for (const [what, touch, isKept] of [
   });
 }
 
+for (const what of ["a note", "a newer page"]) {
+  for (const closesAgain of [false, true]) {
+    const then = closesAgain ? "comes back and closes again" : "comes back";
+    test(`a saved tab that left keeps ${what} from its context when its old window ${then} (#481)`, async () => {
+      const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+      parkedWindowsReopen(h);
+      const windowId = windowOf(h);
+      const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+      await dragTo(h, "other", unnamed);
+      await pass(h, 700);
+      await closeFully(h, windowId);
+      await pass(h, 2000);
+      if (what === "a note") await ask(h, "tab.note.set", {contextId: "work", tabId: "other", note: "Honey"});
+      else {
+        const {windowId: opened} = await ask(h, "context.open", {contextId: "work"});
+        await pass(h, 700);
+        const item = h.firefox.windowTabs(opened).find(({url}) => url === page("other"));
+        await update(h, item.id, {url: page("newer"), title: "Newer"});
+        await pass(h, 2000);
+        await ask(h, "context.park", {windowId: opened});
+      }
+      await pass(h, 700);
+      const isKept = () => stored(h).tabs.some(({url, note}) => note === "Honey" || url === page("newer"));
+      assert.ok(isKept());
+      const back = await reopenWindow(h, windowId);
+      await pass(h, 20000);
+      if (closesAgain) await closeFully(h, back);
+      await pass(h, 2000);
+      await ask(h, "context.bind", {windowId: unnamed, name: "Third"});
+      await pass(h, 20000);
+      assert.ok(isKept());
+    });
+  }
+}
+
 async function changeSaved(h, change, order = tabs => tabs) {
   const items = structuredClone(h.firefox.storage["contexts.v1"]);
   const {tabs} = items.work;
