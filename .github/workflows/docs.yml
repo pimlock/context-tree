@@ -45,6 +45,7 @@ jobs:
             find pages -mindepth 1 -maxdepth 1 \
               ! -name .git \
               ! -name updates.json \
+              ! -name release-notes \
               ! -name .nojekyll \
               ! -name pr-preview \
               -exec rm -rf {} +

@@ -34,6 +34,8 @@ if git rev-parse --quiet --verify "refs/tags/v$version" >/dev/null; then
   exit 1
 fi
 node scripts/release.js verify-tag "v$version" >/dev/null
+# Before the tag, which can't be moved: a release without its own notes stops here.
+node scripts/release.js notes "v$version" >/dev/null
 echo "Releasing $version"
 
 git tag -a "v$version" -m "Context Tree $version"

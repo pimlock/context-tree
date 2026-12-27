@@ -267,6 +267,14 @@ async function takePictures(ctx, all, sites) {
   };
   const pagePicture = async (name, page, scale, selector) => {
     const tabId = await page.evaluate(async () => (await browser.tabs.getCurrent()).id);
+    // In a tab in the background, a switch can stop halfway between the colors of two themes.
+    await page.evaluate(() => {
+      document.documentElement.append(
+        Object.assign(document.createElement("style"), {
+          textContent: "*, ::before, ::after {transition: none !important}",
+        }),
+      );
+    });
     const rect = await page.evaluate(target => {
       if (!target) return {x: 0, y: 0, width: innerWidth, height: innerHeight};
       const {x, y, width, height} = document.querySelector(target).getBoundingClientRect();

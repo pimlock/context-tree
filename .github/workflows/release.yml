@@ -51,7 +51,9 @@ jobs:
           # Jobs with release secrets never restore tools from a cache another run could have written.
           cache: false
       - name: Check the tag against earlier releases
-        run: node scripts/release.js verify-tag "$TAG"
+        run: |
+          node scripts/release.js verify-tag "$TAG"
+          node scripts/release.js notes "$TAG"
       # Tests run on the commit as tagged; they check that main keeps the placeholder version.
       # sign.sh lints again after the sign job stamps the version.
       - run: scripts/test.sh
@@ -167,9 +169,12 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
-            gh release create "$TAG" "${files[@]}" --verify-tag --generate-notes --title "Context Tree $VERSION"
+            # GitHub puts its own list of changes below the notes.
+            node scripts/release.js notes "$TAG" > notes.md
+            gh release create "$TAG" "${files[@]}" --verify-tag --title "Context Tree $VERSION" \
+              --notes-file notes.md --generate-notes
           fi
-      - name: Add the version to updates.json
+      - name: Add the version and its release notes to updates.json
         run: |
           xpi="context_tree-$VERSION.xpi"
           sha256="$(sha256sum "dist/$xpi" | cut -d' ' -f1)"
@@ -182,11 +187,12 @@ jobs:
             git worktree remove --force pages 2>/dev/null || true
             git worktree add --quiet --detach pages origin/gh-pages
             node scripts/release.js add-update pages/updates.json "$VERSION" "$link" "$sha256"
-            if git -C pages diff --quiet; then
+            git -C pages add updates.json release-notes
+            if git -C pages diff --cached --quiet; then
               echo "updates.json already lists $VERSION."
               exit 0
             fi
-            git -C pages commit --quiet -am "updates: $VERSION"
+            git -C pages commit --quiet -m "updates: $VERSION"
             if git -C pages push --quiet origin HEAD:gh-pages; then
               exit 0
             fi
