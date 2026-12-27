@@ -16,6 +16,7 @@ export const sidebar = [
       { label: 'Groups and containers', slug: 'guides/groups-and-containers' },
       { label: 'Command palette', slug: 'guides/command-palette' },
       { label: 'Your tabs in numbers', slug: 'guides/your-tabs' },
+      { label: 'Save your contexts to a file', slug: 'guides/save-to-file' },
     ],
   },
   {
@@ -36,6 +37,7 @@ export const sidebar = [
       { label: 'Changes and approval', slug: 'integrations/actions' },
       { label: 'Alfred', slug: 'integrations/alfred' },
       { label: 'API for your own tools', slug: 'reference/api' },
+      { label: 'The contexts file', slug: 'reference/contexts-file' },
       { label: 'Internal API', slug: 'reference/internal-api' },
     ],
   },

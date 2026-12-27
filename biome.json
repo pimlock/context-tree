@@ -71,6 +71,8 @@
         "extension/review-access.js",
         "extension/action-access.js",
         "extension/schema-check.js",
+        "extension/contexts-file.js",
+        "extension/contexts-file-store.js",
         "extension/api-schema.js",
         "extension/api-v3.js",
         "extension/shortcuts.js",
@@ -412,7 +414,30 @@
           "keepLeftTabs",
           "captureChange",
           "withNewerFields",
-          "withSettledTrees"
+          "withSettledTrees",
+          "ARCHIVE_KEY",
+          "GROUP_COLORS",
+          "analyticsDayKey",
+          "buildContextsFile",
+          "containerKey",
+          "contextFingerprint",
+          "createContextsFile",
+          "cutText",
+          "fileContext",
+          "freeName",
+          "groupRecord",
+          "loadContextsFile",
+          "ownPageUrl",
+          "pacer",
+          "parseContextsFile",
+          "previewContextsFile",
+          "readContext",
+          "readContextsFile",
+          "undoContextsFile",
+          "canReopen",
+          "freeNames",
+          "lacksAddress",
+          "CONTEXTS_FILE"
         ]
       }
     },
@@ -443,6 +468,8 @@
         "!extension/review-access.js",
         "!extension/action-access.js",
         "!extension/schema-check.js",
+        "!extension/contexts-file.js",
+        "!extension/contexts-file-store.js",
         "!extension/api-schema.js",
         "!extension/api-v3.js",
         "!extension/shortcuts.js",
@@ -566,7 +593,8 @@
           "updateAge",
           "watchOpenTabs",
           "withFailure",
-          "writeTabLinks"
+          "writeTabLinks",
+          "CONTEXTS_FILE"
         ]
       }
     },
@@ -604,6 +632,8 @@
         "extension/approval-screen.js",
         "extension/container-marks.js",
         "extension/errors.js",
+        "extension/contexts-file-store.js",
+        "extension/contexts-file.js",
         "extension/data-consent.js",
         "extension/context-names.js",
         "extension/draft-line.js",

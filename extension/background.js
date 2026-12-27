@@ -493,32 +493,43 @@ async function renameGroupTab(tabId, name) {
   return true;
 }
 
+// The pages of Context Tree that a tab can show: every .html file of the extension. Firefox also has _generated_background_page.html, which would start the
+// background a second time: every request then runs twice.
+const OWN_PAGES = new Set(
+  ["analytics", "archive", "contexts", "events", "group", "options", "placeholder", "sidebar", "tabs"].map(
+    name => `${name}.html`,
+  ),
+);
+
 function canReopen(url) {
   if (typeof url !== "string") return false;
   if (url === "about:blank" || url === "about:newtab") return true;
   try {
-    const {protocol, hostname} = new URL(url);
+    const {protocol, hostname, pathname} = new URL(url);
     if (!hostname) return false;
     if (["http:", "https:"].includes(protocol)) return true;
     // Opened from here, a page of any extension runs, also one that websites cannot open. Firefox gives each extension a
     // random address, which an imported context cannot know. In Chrome the address is public, so only own pages open.
     const own = new URL(placeholderPage());
-    return protocol === own.protocol && (protocol === "moz-extension:" || hostname === own.hostname);
+    if (protocol === own.protocol && hostname === own.hostname) return OWN_PAGES.has(pathname.replace(/^\/+/, ""));
+    return protocol === own.protocol && protocol === "moz-extension:";
   } catch {
     return false;
   }
 }
 
-// What a saved address of Settings can name: its pages. The palette and other pages also link to parts of the Tools page.
-// Such a tab opens again at that page, and not at the control.
+// What a saved address of Settings can name: its pages. The palette and other pages also link to parts of them.
+// Such a tab opens again at the page, and not at the control.
 const SETTINGS_PAGES = new Set(["#home", "#appearance", "#tabs", "#search", "#shortcuts", "#tools", "#welcome"]);
-const TOOLS_LINKS = new Set([
-  "#action-heading",
-  "#approval-screen",
-  "#approve-everything",
-  "#clients-heading",
-  "#data-consent",
-  "#data-consent-allow",
+const SETTINGS_LINKS = new Map([
+  ["#action-heading", "#tools"],
+  ["#approval-screen", "#tools"],
+  ["#approve-everything", "#tools"],
+  ["#clients-heading", "#tools"],
+  ["#data-consent", "#tools"],
+  ["#data-consent-allow", "#tools"],
+  ["#save-contexts", "#tabs"],
+  ["#load-contexts", "#tabs"],
 ]);
 
 // The address at which a saved or imported tab with a page of Context Tree opens again: that page, with a fragment only
@@ -530,7 +541,7 @@ function ownPageUrl(url) {
   if (protocol !== own.protocol || hostname !== own.hostname) return url;
   let kept = "";
   if (pathname === "/group.html" || pathname === "/tabs.html") kept = hash;
-  else if (pathname === "/options.html") kept = SETTINGS_PAGES.has(hash) ? hash : TOOLS_LINKS.has(hash) ? "#tools" : "";
+  else if (pathname === "/options.html") kept = SETTINGS_PAGES.has(hash) ? hash : (SETTINGS_LINKS.get(hash) ?? "");
   return `${browser.runtime.getURL("")}${pathname.replace(/^\/+/, "")}${kept}`;
 }
 
@@ -1501,6 +1512,14 @@ async function dispatch({v, method, params = {}} = {}) {
     }
     case "context.import":
       return await importContext(params);
+    case "contexts-file.create":
+      return await createContextsFile();
+    case "contexts-file.read":
+      return await previewContextsFile(params);
+    case "contexts-file.load":
+      return await loadContextsFile(params);
+    case "contexts-file.undo":
+      return await undoContextsFile(params);
     case "context.delete": {
       const [items, windows] = await Promise.all([contexts(), openWindows()]);
       const context = contextById(items, params.contextId);

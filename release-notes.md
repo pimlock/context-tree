@@ -3,6 +3,7 @@
 You don't have to do anything for this update.
 
 ## New
+- **Save all contexts to a file, and load them again**, as a backup or on another computer: **Settings → Tabs and contexts**.
 - Firefox shows these notes too: open the Add-ons Manager, click **Context Tree**, then **Release Notes**.
 
 ## Fixed
