@@ -117,6 +117,14 @@ function accessSummary(client) {
   return [
     scopeSummary(client.scopes),
     ...(some ? [t("clientSkips", autoApprove.map(changeTypeLabel).join(", "))] : []),
+  ].join(" · ");
+}
+
+// A client's level and access in one line, for a pairing request.
+function wholeAccess(client) {
+  return [
+    levelLabel(accessLevel(client)),
+    accessSummary(client),
     ...(asksToCreate(client) ? [t("clientAsksToCreate")] : []),
   ].join(" · ");
 }
@@ -222,23 +230,11 @@ function pairingCard(client, contexts, current, approvesEverything) {
     appendNamed(clientElement("h2"), t("clientWantsAccess", "{0}"), [client.name]),
     clientElement("p", t("clientPairingCode", client.code), "client-code"),
     clientElement("p", client.write ? t("clientAsksWrite") : t("clientAsksRead"), "description"),
-    ...(current
-      ? [
-          clientElement(
-            "p",
-            t("clientAlreadyHas", `${levelLabel(accessLevel(current))} · ${accessSummary(current)}`),
-            "description",
-          ),
-        ]
-      : []),
+    ...(current ? [clientElement("p", t("clientAlreadyHas", wholeAccess(current)), "description")] : []),
     ...(approvesEverything
       ? [
           clientElement("p", t("clientGetsEverything"), "warning"),
-          clientElement(
-            "p",
-            t("clientKeepsAccess", `${levelLabel(accessLevel(later))} · ${accessSummary(later)}`),
-            "description",
-          ),
+          clientElement("p", t("clientKeepsAccess", wholeAccess(later)), "description"),
         ]
       : [form]),
   );

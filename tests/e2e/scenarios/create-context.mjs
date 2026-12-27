@@ -173,6 +173,7 @@ export default async function createContext(ctx) {
   await ctx.shot(settings, "does-not-ask-420-light");
   await ctx.colorScheme(settings, "dark");
   await settings.evaluate(async () => browser.tabs.setZoom((await browser.tabs.getCurrent()).id, 2));
+  await settings.evaluate(() => (document.querySelector("#action-status").textContent = ""));
   await settings.$eval("#client-list .warning", item => item.scrollIntoView());
   await ctx.shot(settings, "does-not-ask-420-zoom-200");
   await settings.evaluate(async () => browser.tabs.setZoom((await browser.tabs.getCurrent()).id, 1));

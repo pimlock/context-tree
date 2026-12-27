@@ -1312,6 +1312,7 @@ test("a pairing request says that Don’t ask still asks before it creates conte
     await settle();
     const [request] = get("client-pairings").children;
     const all = element => [element, ...[...(element.children ?? [])].flatMap(all)];
+    if (had) assert.equal(/It already has:[^.]*asks before it creates a context/.test(text(request)), !isHidden);
     const level = all(request).find(({tagName}) => /select/i.test(tagName ?? ""));
     const hint = all(request).find(({textContent}) => /^It still asks before/.test(textContent ?? ""));
     if (!had) {
