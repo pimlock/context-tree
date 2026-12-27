@@ -389,6 +389,7 @@
           "sameOtherWindows",
           "forgetContexts",
           "nameKey",
+          "focusedWindowId",
           "checkArchiveLoss",
           "checkParkingLoss",
           "parkingLoss",

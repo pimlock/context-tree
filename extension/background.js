@@ -804,7 +804,7 @@ async function closeUnusedSpare(windowId) {
   if (others.length) return;
   const [node] = await windowTree(windowId);
   if (node.id !== blankId || (await closedTabSessions(windowId)).length) return;
-  if (await closeOwnBlank(tab.id)) await closeEmptiedWindow(windowId, new Set([tab.id]));
+  if (await closeOwnBlank(tab.id)) await closeEmptiedWindow(windowId, new Set([tab.id]), true);
 }
 
 async function forgetContexts(items, removed) {
