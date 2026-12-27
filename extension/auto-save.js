@@ -561,6 +561,10 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
   }
   const before = savedWindows.get(windowId);
   const wasCurrent = before?.contextId === context.id && before.isCurrent;
+  // Another window becomes an older one. The next save looks at its tabs, before the user goes on there (`takeFirstLook`).
+  for (const [id, other] of savedWindows) {
+    if (other.contextId === context.id && other.isCurrent && id !== windowId) noteWindowChange(id);
+  }
   // The context has these tabs' own data from now on. Before the window gets its name, after which it must not close.
   for (const {tabId} of tabs) await forgetFirstLook(tabId);
   let {name, names = []} = before ?? {};
@@ -576,12 +580,7 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
     // the window doesn't, so that the window would count as older when it comes back.
     await browser.sessions.setWindowValue(windowId, NAMES_KEY, names);
   }
-  for (const [id, window] of savedWindows) {
-    if (window.contextId !== context.id) continue;
-    // The next save looks at its tabs, before the user goes on there (`takeFirstLook`).
-    if (window.isCurrent && id !== windowId) noteWindowChange(id);
-    window.isCurrent = false;
-  }
+  for (const window of savedWindows.values()) if (window.contextId === context.id) window.isCurrent = false;
   savedWindows.set(windowId, {contextId: context.id, isCurrent: true, name, names});
   for (const {id, tabId} of tabs) sourcesOf(context.id).set(id, tabId);
   if (!returningWindows.has(windowId)) noteWindowChange(windowId);
