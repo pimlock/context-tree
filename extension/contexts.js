@@ -2365,7 +2365,12 @@ function contextPreview(context, out, buttons) {
   }
   const list = contextTabs(context);
   const lost = context.windowId === null ? list.filter(Containers.isLost).length : 0;
-  if (lost) out.push(element("p", "sub", tp("containersWillBeLost", lost)));
+  if (lost) {
+    const text = tp("containersWillBeLost", lost);
+    out.push(element("p", "sub", text));
+    // A screen reader reads the chosen result, not the preview.
+    rowAt(active)?.setAttribute("aria-description", text);
+  }
   if (list.length) out.push(...outline(list));
 }
 

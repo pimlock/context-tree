@@ -1154,7 +1154,12 @@ test("the preview of a saved context says how many tabs lost their deleted conta
     });
     h.type("@Docs");
     await settle();
-    return h.get("preview").textContent;
+    const text = h.get("preview").textContent;
+    // A screen reader reads the chosen result.
+    const described = h.run("rowAt(active)").getAttribute("aria-description");
+    assert.equal(/container|kontener/.test(described ?? ""), /container|kontener/.test(text));
+    if (described) assert.ok(text.includes(described));
+    return text;
   };
   const [gone, kept] = ["firefox-container-7", "firefox-container-1"];
   assert.match(
