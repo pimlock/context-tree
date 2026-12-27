@@ -4201,6 +4201,17 @@ test("parking asks nothing about pages unless the saved one is surely newer (#48
   assert.deepEqual(await newerOf(again, older), ["a"], "also after a restart");
 });
 
+test("nothing is asked about pages while it is open whether a window is older after a crash (#486)", async () => {
+  const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
+  await pass(h, 700);
+  assert.deepEqual(await newerOf(h, older), ["a"]);
+  const decide = isUndecided => h.run(`savedWindows.get(${older}).isUndecided = ${isUndecided}`);
+  decide(true);
+  assert.deepEqual(await newerOf(h, older), []);
+  decide(false);
+  assert.deepEqual(await newerOf(h, older), ["a"]);
+});
+
 test("a tool can't archive an older window that would replace newer pages (#486)", async () => {
   const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
   await pass(h, 700);

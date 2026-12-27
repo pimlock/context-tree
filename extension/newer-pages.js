@@ -55,7 +55,8 @@ async function namesOf(windowId) {
 // loss. Reads and changes nothing.
 async function newerPages(windowId, context) {
   if (!context?.tabs?.length || returningWindows.has(windowId)) return [];
-  if (!(await isOlderWindow(windowId, context))) return [];
+  // After a crash, a window counts as older until its pages have loaded, although it can be the current one.
+  if (savedWindows.get(windowId)?.isUndecided || !(await isOlderWindow(windowId, context))) return [];
   const tree = new Map(withKnownAddresses(await windowTree(windowId, false, false)).map(node => [node.id, node]));
   const elsewhere = await tabsOf(await otherWindows(windowId, context.id));
   const names = await namesOf(windowId);
