@@ -4440,6 +4440,7 @@ async function randomPages(seed) {
       // Sometimes too soon for the last page to be saved.
       if (random() < 0.5) {
         await goesOn(h, windowId, "b", `v${++count}`);
+        changedHere.add(`${windowId} b`);
         isUnsaved = true;
       } else await pass(h, 700);
       await closeWindow(h, windowId);
