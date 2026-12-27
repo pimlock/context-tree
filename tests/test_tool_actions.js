@@ -961,15 +961,16 @@ function seeded(seed) {
 }
 
 // A random batch in which pages go to other addresses while tabs move, open and close, and with `user`, someone opens
-// tabs and goes to other pages too. Returns what is wrong afterwards.
-async function randomBatch(seed, user) {
+// tabs and goes to other pages too. With `creates`, the batch first creates a context, which tabs come into and leave.
+// Returns what is wrong afterwards.
+async function randomBatch(seed, {user = false, creates = false} = {}) {
   const random = seeded(seed);
   const pick = list => list[Math.floor(random() * list.length)];
   const h = await harness({live: pick([["work"], ["work", "home"]]), trip: ["t1", "t2", "t3"]});
-  const names = {work: "Work", trip: "Trip", home: "Home"};
-  const where = {work: ["w1", "w2", "w3"], trip: ["t1", "t2", "t3"], home: ["h1"]};
+  const names = {work: "Work", trip: "Trip", home: "Home", ...(creates && {made: "Made"})};
+  const where = {work: ["w1", "w2", "w3"], trip: ["t1", "t2", "t3"], home: ["h1"], ...(creates && {made: []})};
   const card = id => `https://example.com/${id}`;
-  const operations = [];
+  const operations = creates ? [{type: "create", name: names.made}] : [];
   for (let count = 1 + Math.floor(random() * 4); count; count--) {
     const from = pick(Object.keys(where).filter(id => where[id].length));
     // Often the tab that was moved last, whose address the batch has just changed.
@@ -1039,9 +1040,18 @@ async function randomBatch(seed, user) {
   Object.assign(storage.local, {set});
   await settle();
 
-  const places = Object.keys(names).flatMap(id =>
-    (h.windowOf(id) ? h.openIds(id) : h.saved(id)).map(tabId => [tabId, id]),
+  const made = Object.values(h.firefox.storage["contexts.v1"]).find(({name}) => name === names.made)?.id;
+  const contextIds = Object.keys(names).flatMap(key => (key !== "made" ? [[key, key]] : made ? [[key, made]] : []));
+  const places = contextIds.flatMap(([key, id]) =>
+    (h.windowOf(id) ? h.openIds(id) : h.saved(id)).map(tabId => [tabId, key]),
   );
+  if (creates) {
+    const isIn = ({destination}) => destination === names.made;
+    const isUnused = result.state === "failed" && operations.some(isIn);
+    const stays = result.completed > 0 && (!isUnused || operations.slice(0, result.completed).some(isIn));
+    if (!!made !== stays) problems.push(`the new context ${made ? "stays" : "is gone"}`);
+    if (made && h.windowOf(made)) problems.push("the new context is open");
+  }
   const place = id => places.filter(([tabId]) => tabId === id).map(([, at]) => at);
   const all = ["w1", "w2", "w3", "t1", "t2", "t3", "h1"];
   const done = operations.slice(0, result.completed);
@@ -1062,7 +1072,9 @@ async function randomBatch(seed, user) {
     const {type, tabIds: [id] = [], source, context, tabId, note} = operations[result.completed];
     const from = Object.keys(names).find(key => names[key] === (source ?? context));
     if (type === "note") {
-      const saved = h.firefox.storage["contexts.v1"][from].tabs.find(item => item.id === tabId);
+      const saved = h.firefox.storage["contexts.v1"][from === "made" ? made : from]?.tabs.find(
+        item => item.id === tabId,
+      );
       if ((h.native(tabId)?.metadata ?? saved)?.note === note)
         problems.push(`failed, but the note on ${tabId} was set`);
     } else if (type !== "reparent" && place(id)[0] !== from) problems.push(`failed, but ${type} ${id} was made`);
@@ -1070,17 +1082,23 @@ async function randomBatch(seed, user) {
   return {problems, completed: result.completed, state: result.state};
 }
 
-for (const user of [false, true]) {
-  test(`random batches ${user ? "with a user who acts meanwhile " : ""}lose, double and wrongly close nothing, and report what was done (#369)`, async () => {
+for (const [user, creates] of [
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+]) {
+  const how = `${creates ? "that create a context " : ""}${user ? "with a user who acts meanwhile " : ""}`;
+  test(`random batches ${how}lose, double and wrongly close nothing, and report what was done (#369)`, async () => {
     const wrong = [];
     const states = {succeeded: 0, failed: 0};
     // With a user, 10036 reported a note that was set as failed, and 10074 closed a tab that had just opened (#407).
     for (let seed = 10030; seed < 10090; seed++) {
-      const {problems, state} = await randomBatch(seed, user);
+      const {problems, state} = await randomBatch(seed, {user, creates});
       states[state]++;
       if (problems.length) wrong.push([seed, ...problems]);
     }
     assert.deepEqual(wrong, []);
-    assert.ok(states.succeeded > 10 && states.failed > 3, JSON.stringify(states));
+    assert.ok(states.succeeded > 10 && states.failed > (creates ? 1 : 3), JSON.stringify(states));
   });
 }

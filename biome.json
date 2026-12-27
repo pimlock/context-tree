@@ -378,6 +378,7 @@
           "parkingDropTitles",
           "withLaterChanges",
           "sameOtherWindows",
+          "forgetContexts",
           "openSpareWindow",
           "archivePlan",
           "isEmptyTab",

@@ -37,6 +37,7 @@ function actionStepGroups(record) {
     ];
     const [context, destination, tab, parent] = ["{0}", "{1}", "{2}", "{3}"];
     const summaries = {
+      create: () => t("actionStepCreate", context),
       archive: () =>
         step.windows > 1 ? tp("actionStepArchiveWindows", step.windows, context) : t("actionStepArchive", context),
       move: () => tp("actionStepMove", step.tabs.length, [context, destination]),
@@ -61,7 +62,10 @@ function actionStepGroups(record) {
       }
       group.append(tabs);
     }
-    if (op.note !== undefined) {
+    if (op.type === "create") {
+      if (record.givesAccess) group.append(actionText("p", t("actionCreateAccess")));
+      if (op.note) group.append(actionText("p", t("actionNewNote")), actionText("pre", plainLines(op.note)));
+    } else if (op.note !== undefined) {
       const original = op.tabId
         ? (step.before[0].tabs.find(t => t.id === op.tabId)?.note ?? "")
         : (step.before[0].note ?? "");

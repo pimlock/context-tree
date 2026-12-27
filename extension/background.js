@@ -788,6 +788,17 @@ async function closeUnusedSpare(windowId) {
   await browser.windows.remove(windowId);
 }
 
+async function forgetContexts(items, removed) {
+  const usage = await usageFor(CONTEXT_USAGE_KEY);
+  for (const {id} of removed) {
+    delete items[id];
+    delete usage[id];
+  }
+  await browser.storage.local.set({[DATA_KEY]: items, [CONTEXT_USAGE_KEY]: usage});
+  for (const context of removed) Drafts.forgetContext(context);
+  await forgetEmptiedContexts(item => removed.some(({id}) => id === item.contextId));
+}
+
 function namedContext(items, window, input) {
   const name = typeof input === "string" ? input.trim() : "";
   invariant(name && name.length <= 80, "nameLength");
@@ -1467,15 +1478,11 @@ async function dispatch({v, method, params = {}} = {}) {
     case "context.import":
       return await importContext(params);
     case "context.delete": {
-      const [items, windows, usage] = await Promise.all([contexts(), openWindows(), usageFor(CONTEXT_USAGE_KEY)]);
+      const [items, windows] = await Promise.all([contexts(), openWindows()]);
       const context = contextById(items, params.contextId);
       invariant(!windows.some(win => win.contextId === context.id), "deleteOpenContext");
       invariant(context.tabs.length === params.expectedTabs, "savedTabCountChanged");
-      delete items[context.id];
-      delete usage[context.id];
-      await browser.storage.local.set({[DATA_KEY]: items, [CONTEXT_USAGE_KEY]: usage});
-      Drafts.forgetContext(context);
-      await forgetEmptiedContexts(item => item.contextId === context.id);
+      await forgetContexts(items, [context]);
       return {id: context.id};
     }
     case "context.archive":

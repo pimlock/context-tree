@@ -8,7 +8,7 @@ const clientList = document.getElementById("client-list");
 const clientStatus = document.getElementById("clients-status");
 const actionQueue = document.getElementById("action-queue");
 const actionStatus = document.getElementById("action-status");
-const CHANGE_TYPES = ["move", "close", "note", "reparent"];
+const CHANGE_TYPES = ["move", "close", "note", "reparent", "create"];
 // A batch that takes another's place in the queue waits this long before its buttons work, so a click aimed at the
 // card that just left cannot approve the new one.
 const ACTION_ARM_MS = 1000;
@@ -49,6 +49,7 @@ function changeTypeLabel(type) {
     close: t("actionCapabilityClose"),
     note: t("actionCapabilityNotes"),
     reparent: t("actionCapabilityParents"),
+    create: t("actionCapabilityCreate"),
   }[type];
 }
 
@@ -385,9 +386,11 @@ function levelsSummary(clients) {
 }
 
 // Why an approved batch stopped, translated when the background knows the reason.
-function stoppedBecause({error, errorCode, errorParams}) {
+function stoppedBecause({error, errorCode, errorParams, removedContexts}) {
   const message = codedMessage(errorCode, plainParams(errorParams));
-  return message ? `${message} ${codedMessage("stepMayBePartial")}` : plainText(error?.message);
+  if (!message) return plainText(error?.message);
+  const removed = removedContexts ? [codedMessage("createdRemoved", plainParams([removedContexts.join(", ")]))] : [];
+  return [message, codedMessage("stepMayBePartial"), ...removed].join(" ");
 }
 
 function actionCard(record) {

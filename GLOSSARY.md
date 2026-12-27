@@ -124,7 +124,7 @@ The short code derived from a credential digest that the user compares in Contex
 _Avoid_: PIN, OTP
 
 **Action request**:
-A batch of up to 100 operations (move, close, note, reparent, archive) proposed by a **Client** with write scope. Each client has at most one pending or running batch. The interface and the docs say **request**. It runs as soon as it is approved, at most once.
+A batch of up to 100 operations (move, close, note, reparent, archive, create) proposed by a **Client** with write scope. Each client has at most one pending or running batch. The interface and the docs say **request**. It runs as soon as it is approved, at most once.
 _Avoid_: Job, command, plan
 
 **Action snapshot**:

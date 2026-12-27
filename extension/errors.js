@@ -176,6 +176,12 @@ const ERROR_MESSAGES = Object.freeze({
   apiNoParked: "This client may not use parked contexts.",
   apiAccessChanged: "This tool no longer has the access these changes need, so they were rejected.",
   apiAccessLost: "This tool lost the access these changes need, so the rest of the batch was stopped.",
+  apiDestinationNotFound:
+    "Context not found. Use the exact name or ID of a context this client may read. To move tabs to a new context, add a create operation before the move.",
+  apiNameInUse: "The name “$1” is already in use. Use that context, or choose another name.",
+  apiNameRepeated: "This batch creates “$1” twice. Create it once.",
+  apiCreateCount: "A batch can create at most 10 contexts.",
+  createdRemoved: "New contexts that got no tabs were removed again: $1.",
   apiContextNotFound: "Context not found. Use the exact name or ID of a context this client may read.",
   apiTabNotFound: "Tab not found in this context.",
   apiActionNotFound: "This client has no such batch.",

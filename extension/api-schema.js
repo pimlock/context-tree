@@ -376,11 +376,14 @@ const API_SCHEMA = JSON.parse(String.raw`{
         },
         {
           "$ref": "#/$defs/ArchiveOperation"
+        },
+        {
+          "$ref": "#/$defs/CreateOperation"
         }
       ]
     },
     "MoveOperation": {
-      "description": "Move tabs, all of them or the listed ones, from one context to another.",
+      "description": "Move tabs, all of them or the listed ones, from one context to another. The destination must exist, or an earlier create operation in the batch makes it.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -534,6 +537,30 @@ const API_SCHEMA = JSON.parse(String.raw`{
         }
       }
     },
+    "CreateOperation": {
+      "description": "Create a context without tabs. It is saved, not open. Later operations in the same batch can use its name, for example as the destination of a move. The name must not be in use, whatever its case. Direction marks and control characters are removed, and something visible must be left. At most 10 in a batch. When a batch fails before it moved a tab into a context that it created for one, that context is removed again. Extensions up to 0.32.1 refuse it with invalid_params.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name"
+      ],
+      "properties": {
+        "type": {
+          "const": "create"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "note": {
+          "description": "The context's note.",
+          "type": "string",
+          "maxLength": 10000
+        }
+      }
+    },
     "SubmitParams": {
       "type": "object",
       "additionalProperties": false,
@@ -613,14 +640,15 @@ const API_SCHEMA = JSON.parse(String.raw`{
           "type": "string"
         },
         "operations": {
-          "description": "With mode policy: the operation types approved without asking. close covers archive, and an archive with a note also needs note.",
+          "description": "With mode policy: the operation types approved without asking. close covers archive, and an archive with a note also needs note. create covers its note.",
           "type": "array",
           "items": {
             "enum": [
               "move",
               "close",
               "note",
-              "reparent"
+              "reparent",
+              "create"
             ]
           }
         }
@@ -640,7 +668,8 @@ const API_SCHEMA = JSON.parse(String.raw`{
             "close",
             "note",
             "reparent",
-            "archive"
+            "archive",
+            "create"
           ]
         },
         "context": {
@@ -668,6 +697,10 @@ const API_SCHEMA = JSON.parse(String.raw`{
               }
             }
           }
+        },
+        "removed": {
+          "const": true,
+          "description": "On create: the batch failed before a tab came into the context, so it was removed again."
         }
       }
     },

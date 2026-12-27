@@ -805,6 +805,29 @@ class ActionCommandTests(BridgeTestCase):
         self.assertEqual(result.returncode, 5)
         self.assertIn("may only read", result.stderr)
 
+    def test_a_batch_creates_a_context_and_says_so(self):
+        firefox = self.firefox()
+        firefox.auto_approve = True
+        self.paired(firefox)
+        plan = [
+            {"type": "create", "name": "AI research"},
+            {"type": "move", "source": "PR reviews", "destination": "AI research", "tabIds": ["t2"]},
+        ]
+        result = self.cli("apply", self.write_plan(plan))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Created “AI research”; Moved 1 tab from “PR reviews” to “AI research”", result.stdout)
+
+    def test_an_extension_that_cannot_create_contexts_is_named_as_too_old(self):
+        firefox = self.firefox()
+        firefox.lacks_create = True
+        self.paired(firefox)
+        plan = [{"type": "close", "context": "c9", "all": True}, {"type": "create", "name": "AI research"}]
+        result = self.cli("apply", self.write_plan(plan))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("extension in Firefox is too old to create contexts", result.stderr)
+        self.assertIn("nothing changed", result.stderr)
+        self.assertEqual(firefox.actions, {})
+
     def test_operations_from_stdin_and_bad_files(self):
         firefox = self.firefox()
         firefox.auto_approve = True

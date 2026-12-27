@@ -18,6 +18,7 @@ const API_REPLY_MS = 25000;
 const API_REPLY_BYTES = 900000;
 const API_DETAIL_ERRORS = 20;
 const API_SEARCH_LIMIT = 50;
+const API_CREATE_LIMIT = 10;
 const NO_SCOPES = {allContexts: false, contextIds: [], notes: false, parked: false, write: false};
 const API_TICKET = /^[0-9a-f]{32}$/;
 const API_OPEN_STATES = new Set(["pending", "approved", "running"]);
@@ -35,6 +36,9 @@ const API_ERROR_CODES = new Map([
   ["ownBranch", "invalid_params"],
   ["pinnedParent", "invalid_params"],
   ["actionAcrossGroups", "invalid_params"],
+  ["nameLength", "invalid_params"],
+  ["apiNameRepeated", "invalid_params"],
+  ["apiCreateCount", "invalid_params"],
   ["apiUnauthorized", "unauthorized"],
   ["apiPairingPending", "unauthorized"],
   ["apiNoWrite", "forbidden"],
@@ -44,6 +48,7 @@ const API_ERROR_CODES = new Map([
   ["apiAccessLost", "forbidden"],
   ["dataNotAllowed", "forbidden"],
   ["apiContextNotFound", "not_found"],
+  ["apiDestinationNotFound", "not_found"],
   ["apiTabNotFound", "not_found"],
   ["apiActionNotFound", "not_found"],
   ["actionTabRepeated", "not_found"],
@@ -51,6 +56,8 @@ const API_ERROR_CODES = new Map([
   ["parentNotFound", "not_found"],
   ["contextNotFound", "not_found"],
   ["apiAlreadyPaired", "conflict"],
+  ["nameInUse", "conflict"],
+  ["apiNameInUse", "conflict"],
   ["apiTooManyPairings", "conflict"],
   ["apiActionPending", "conflict"],
   ["apiCannotCancel", "conflict"],
@@ -223,7 +230,8 @@ async function migrateActionPolicy() {
     const clients = await apiClients();
     for (const client of Object.values(clients)) {
       if (client.state === "paired" && client.scopes.write) {
-        client.autoApprove = ACTION_TYPES.filter(type => policy.operations?.includes(type) ?? true);
+        // It is from before tools could create contexts.
+        client.autoApprove = ACTION_TYPES.filter(type => policy.operations?.includes(type) ?? type !== "create");
       }
     }
     await storeApiClients(clients);
@@ -297,10 +305,11 @@ async function readableContexts(client, includeForbidden = false) {
     .filter(entry => includeForbidden || entry.windowId !== null || scopes.parked);
 }
 
-async function resolveContext(client, reference) {
+async function resolveContext(client, reference, isDestination = false) {
   const matches = (await readableContexts(client, true)).filter(
     ({context}) => context.id === reference || context.name === reference,
   );
+  invariant(matches.length === 1 || !isDestination, "apiDestinationNotFound");
   invariant(matches.length === 1, "apiContextNotFound");
   invariant(matches[0].windowId !== null || client.scopes.parked, "apiNoParked");
   return matches[0];
@@ -458,14 +467,51 @@ async function storeApiAction(record) {
   for (const wake of apiWaiters.get(record.id) ?? []) wake();
 }
 
-// Contexts are named by id or exact name, and only within the client's scope. Notes need the notes scope.
-async function normalizeOperation(client, input) {
-  if (input.note !== undefined) invariant(client.scopes.notes, "apiNoNotes");
-  const resolve = async reference => (await resolveContext(client, reference)).context.id;
-  const {source, destination, context, ...params} = input;
-  const operation = {...params, contextId: await resolve(input.type === "move" ? source : context)};
-  if (input.type === "move") operation.destinationId = await resolve(destination);
-  return operation;
+// A create operation with the id that its context gets. The name is saved as the card shows it. `created` has the names
+// that the batch creates before it, name -> id.
+function newContext({type, name: given, note}, items, created) {
+  const name = toolName(given);
+  invariant(name && name.length <= 80, "nameLength");
+  const isSame = other => other.toLowerCase() === name.toLowerCase();
+  invariant(![...created.keys()].some(isSame), "apiNameRepeated", name);
+  checkNameFree(items, name);
+  invariant(created.size < API_CREATE_LIMIT, "apiCreateCount");
+  const contextId = crypto.randomUUID();
+  created.set(name, contextId);
+  return {type, name, contextId, ...(note && {note})};
+}
+
+// An id counts too, as operations name a context by either.
+function checkNameFree(items, name) {
+  const isTaken = Object.values(items).some(item => item.id === name || item.name.toLowerCase() === name.toLowerCase());
+  invariant(!isTaken, "apiNameInUse", name);
+}
+
+// Contexts are named by id or exact name, and only within the client's scope, or are created earlier in the batch. Notes
+// need the notes scope.
+async function normalizeOperations(client, inputs) {
+  const items = await contexts();
+  const created = new Map();
+  const resolve = async (reference, isDestination) =>
+    created.get(toolName(reference)) ?? (await resolveContext(client, reference, isDestination)).context.id;
+  const normalized = [];
+  for (const input of inputs) {
+    if (input.note !== undefined) invariant(client.scopes.notes, "apiNoNotes");
+    if (input.type === "create") {
+      normalized.push(newContext(input, items, created));
+      continue;
+    }
+    const {source, destination, context, ...params} = input;
+    const operation = {...params, contextId: await resolve(input.type === "move" ? source : context)};
+    if (input.type === "move") operation.destinationId = await resolve(destination, true);
+    normalized.push(operation);
+  }
+  return normalized;
+}
+
+// The contexts that these steps create.
+function createdContexts(steps) {
+  return new Set(steps.flatMap(({operation}) => (operation.type === "create" ? [operation.contextId] : [])));
 }
 
 // What a batch depends on in one context: the tabs it names, their branches, and the parents it attaches to, or
@@ -489,7 +535,9 @@ function touchedTabs(tree, ids, all) {
 
 function touchedSnapshot(normalized, steps, state) {
   const touched = new Map();
+  const created = createdContexts(steps);
   const add = (id, ids, all = false, note = false) => {
+    if (created.has(id)) return;
     const entry = touched.get(id) ?? {id, name: state[id].name, ids: [], all: false, note: false};
     entry.ids.push(...ids);
     entry.all ||= all;
@@ -586,6 +634,34 @@ async function finishedContexts(record) {
   return result;
 }
 
+// After a batch failed: removes the contexts that it created for tabs and that got none. One that has an open window stays.
+async function removeUnusedContexts(record) {
+  const done = record.steps.slice(0, record.completed);
+  const isFilled = (steps, id) => steps.some(({operation}) => operation.destinationId === id);
+  const unused = [...createdContexts(done)].filter(id => isFilled(record.steps, id) && !isFilled(done, id));
+  if (!unused.length) return;
+  const [items, windows] = await Promise.all([contexts(), openWindows()]);
+  const removed = unused
+    .map(id => items[id])
+    .filter(item => item && !item.tabs.length && !windows.some(win => win.contextId === item.id));
+  if (!removed.length) return;
+  await forgetContexts(items, removed);
+  record.removedContexts = removed.map(({id, name}) => ({id, name}));
+  const {message} = contextTreeError("createdRemoved", removed.map(({name}) => name).join(", "));
+  record.error = `${record.error} ${message}`;
+}
+
+// A client that may read only some contexts may also use the ones it created, as its card said.
+async function giveCreatedContexts(record) {
+  if (!record.givesAccess) return;
+  const [clients, items] = await Promise.all([apiClients(), contexts()]);
+  const client = clients[record.clientId];
+  const created = [...createdContexts(record.steps.slice(0, record.completed))].filter(id => items[id]);
+  if (client?.state !== "paired" || client.scopes.allContexts || !created.length) return;
+  client.scopes.contextIds = [...new Set([...client.scopes.contextIds, ...created])];
+  await storeApiClients(clients);
+}
+
 // Runs an approved batch. The final record gets the contexts' new revisions, and keeps only the receipt's parts of
 // each step.
 async function executeApiAction(record) {
@@ -603,6 +679,8 @@ async function executeApiAction(record) {
     record.steps,
     async current => {
       if (!API_OPEN_STATES.has(current.state)) {
+        if (current.state === "failed") await removeUnusedContexts(current).catch(() => {});
+        await giveCreatedContexts(current).catch(() => {});
         current.contexts = await finishedContexts(current).catch(() => []);
         current.steps = current.steps.map(({operation, tabs}) => ({operation, tabs}));
       }
@@ -622,12 +700,12 @@ async function submitAction(client, params, handle = {}) {
     return existing;
   }
   invariant(!actions.some(record => API_OPEN_STATES.has(actionState(record))), "apiActionPending");
-  const normalized = [];
-  for (const operation of params.operations) normalized.push(await normalizeOperation(client, operation));
+  const normalized = await normalizeOperations(client, params.operations);
   const {snapshots, steps, state} = await actionSteps(normalized, {}, clientCanSee);
   // Only the user can agree to lose saved tabs that an older window doesn't have.
+  const created = createdContexts(steps);
   for (const {type, contextId} of normalized) {
-    if (type === "archive") await checkArchiveDrops(contextId);
+    if (type === "archive" && !created.has(contextId)) await checkArchiveDrops(contextId);
   }
   const id = apiId();
   const record = {
@@ -650,6 +728,10 @@ async function submitAction(client, params, handle = {}) {
     approval: {mode: "manual", auto: false},
   };
   const automatic = await automaticApproval(client, normalized);
+  // While everything is approved for all tools, no tool gets more than it has afterwards.
+  if (created.size && !client.scopes.allContexts && (!automatic || automatic.approvalMode === "policy")) {
+    record.givesAccess = true;
+  }
   invariant(JSON.stringify(record).length <= 500000, "actionTooLarge");
   if (!automatic) {
     await storeApiAction(record);
@@ -688,11 +770,13 @@ async function clientMayRun(record) {
 }
 
 // The client is paired with write access, and each context and note the batch still has to touch is within its scopes.
-// A context that a completed step archived is out of every scope.
+// A context that a completed step archived is out of every scope. One that the batch creates is in: only what the batch
+// itself puts there is in it.
 async function accessCovers(access, record) {
   const client = await currentAccess(access);
   if (client?.state !== "paired" || !client.scopes.write) return false;
-  const readable = new Set((await readableContexts(client)).map(({context}) => context.id));
+  const readable = createdContexts(record.steps);
+  for (const {context} of await readableContexts(client)) readable.add(context.id);
   return record.steps
     .slice(record.completed)
     .every(
@@ -727,6 +811,8 @@ async function approveApiAction(id) {
       {},
       clientCanSee,
     ));
+    const items = await contexts();
+    for (const {operation} of steps) if (operation.type === "create") checkNameFree(items, operation.name);
     // A tab put in a split view since then would take along the other one, which the card does not list.
     const joined = steps.find((step, index) => step.tabs.length > record.steps[index].tabs.length);
     const changed =
@@ -770,11 +856,13 @@ async function endApiAction(id, state, clientId) {
 function receipts(record) {
   const names = new Map(record.snapshots.map(context => [context.id, context.name]));
   const label = id => ({id, name: names.get(id) ?? id});
+  const removed = new Set(record.removedContexts?.map(({id}) => id));
   return record.steps.slice(0, record.completed).map(({operation, tabs}) => ({
     type: operation.type,
     context: label(operation.contextId),
     ...(operation.destinationId && {destination: label(operation.destinationId)}),
     tabs: tabs.map(receiptTab),
+    ...(operation.type === "create" && removed.has(operation.contextId) && {removed: true}),
   }));
 }
 
@@ -1076,6 +1164,7 @@ async function apiHistory() {
         ...(record.approvalMode === "window" && {approvalScope: "all-clients"}),
         ...(record.lostContainers && {lostContainers: record.lostContainers}),
         ...(record.droppedTabs && {droppedTabs: record.droppedTabs}),
+        ...(record.removedContexts && {removedContexts: record.removedContexts.map(({name}) => name)}),
         ...(record.error && {error: record.error, errorCode: record.errorCode, errorParams: record.errorParams ?? []}),
       };
     });

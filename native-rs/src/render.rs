@@ -161,6 +161,10 @@ fn receipt_line(receipt: &Value) -> String {
         "note" if tab_count == 0 => format!("Set the note on {context}"),
         "note" => format!("Set the note on {tabs} in {context}"),
         "archive" => format!("Archived {context} with {tabs}"),
+        "create" if receipt["removed"] == true => {
+            format!("Created {context}, and removed it again because no tab came into it")
+        }
+        "create" => format!("Created {context}"),
         "reparent" => format!("Re-parented {tabs} in {context}"),
         other => format!("{other} on {tabs} in {context}"),
     }
@@ -199,15 +203,21 @@ pub fn action_summary(result: &Value, browser: &str) -> (String, Outcome) {
             Outcome::Running,
         ),
         "failed" | "interrupted" => {
-            let why = clean(s(&result["error"], "message"), 300);
+            let why = clean(s(&result["error"], "message"), 600);
             let why = if why.is_empty() {
                 String::new()
             } else {
                 format!(": {why}")
             };
+            let why = why.trim_end_matches('.');
+            let done = if receipts.is_empty() {
+                String::new()
+            } else {
+                format!(" Done before that: {}.", receipts.join("; "))
+            };
             (
                 format!(
-                    "The batch {state} after {progress}{why}. Some steps may have run; check the contexts before retrying. \
+                    "The batch {state} after {progress}{why}.{done} Some steps may have run; check the contexts before retrying. \
                      Action {id}."
                 ),
                 Outcome::Failed,
@@ -226,6 +236,13 @@ pub fn action_summary(result: &Value, browser: &str) -> (String, Outcome) {
                 Outcome::Pending { code },
             )
         }
+        "rejected" if !s(&result["error"], "message").is_empty() => (
+            format!(
+                "Action {id} did not run: {} Nothing changed.",
+                clean(s(&result["error"], "message"), 600)
+            ),
+            Outcome::Ended,
+        ),
         "rejected" => (
             format!("The user rejected action {id} in {browser}. Nothing changed."),
             Outcome::Ended,
@@ -346,6 +363,29 @@ mod tests {
                 "Done. Set the note on “PR reviews” (auto-approved).".into(),
                 Outcome::Done
             )
+        );
+        let created = json!({"actionId": "a3", "state": "succeeded", "executed": true,
+            "approval": {"mode": "manual", "auto": false}, "completed": 2, "total": 2,
+            "operations": [{"type": "create", "context": {"id": "c1", "name": "AI research"}, "tabs": []},
+                {"type": "move", "context": {"id": "c2", "name": "Inbox"},
+                    "destination": {"id": "c1", "name": "AI research"}, "tabs": [{"id": "t1"}]}]});
+        assert_eq!(
+            action_summary(&created, "Firefox").0,
+            "Done. Created “AI research”; Moved 1 tab from “Inbox” to “AI research”."
+        );
+        let failed = json!({"actionId": "a4", "state": "failed", "executed": true, "completed": 1, "total": 2,
+            "approval": {"mode": "manual", "auto": false}, "error": {"message": "A tab closed."},
+            "operations": [{"type": "create", "context": {"id": "c1", "name": "AI research"}, "tabs": [], "removed": true}]});
+        assert_eq!(
+            action_summary(&failed, "Firefox").0,
+            "The batch failed after 1 of 2 steps: A tab closed. Done before that: Created “AI research”, and removed it \
+             again because no tab came into it. Some steps may have run; check the contexts before retrying. Action a4."
+        );
+        let taken =
+            json!({"actionId": "a5", "state": "rejected", "error": {"message": "The name “A” is already in use."}});
+        assert_eq!(
+            action_summary(&taken, "Firefox").0,
+            "Action a5 did not run: The name “A” is already in use. Nothing changed."
         );
         let pending = json!({"actionId": "a1", "state": "pending", "executed": false, "code": "4f2a-91c0",
             "approval": {"mode": "manual", "auto": false}});

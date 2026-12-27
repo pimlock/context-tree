@@ -245,7 +245,7 @@ test("a tool's level and exceptions are saved at once, starting from the access 
   assert.match(text(card()), /doesn’t ask for: Close tabs & archive contexts, Edit notes/);
 
   await button(card(), "Don’t ask").onclick();
-  assert.deepEqual(state.clients[0].autoApprove, ["move", "close", "note", "reparent"]);
+  assert.deepEqual(state.clients[0].autoApprove, ["move", "close", "note", "reparent", "create"]);
   assert.match(text(card()), /Undo is not guaranteed/);
   assert.equal(checkbox(card(), "Close tabs & archive contexts"), undefined);
   await button(card(), "Read only").onclick();
@@ -1183,4 +1183,52 @@ test("the page that opened by itself names the tool, says it can be closed, and 
 
   const normal = await consentPage([PAIRED], {stored});
   assert.equal(normal.get("data-consent-asked").hidden, true);
+});
+
+test("the approval card names a new context, says what the tool may do with it, and shows its note (#26)", async () => {
+  const step = (operation, tabs = []) => ({operation, tabs, before: [{id: operation.contextId, tabs}]});
+  const record = {
+    id: "a1",
+    clientName: "Claude Code",
+    code: "4f2a-91c0",
+    expiresAt: Date.now() + 60000,
+    givesAccess: true,
+    snapshots: [
+      {id: "n", name: "AI\u202e research"},
+      {id: "c", name: "Inbox"},
+    ],
+    steps: [
+      step({type: "create", contextId: "n", name: "AI research", note: "Papers"}),
+      step({type: "move", contextId: "c", destinationId: "n", tabIds: ["t1"]}, [
+        {id: "t1", title: "Agents", url: "https://example.com/agents"},
+      ]),
+    ],
+  };
+  const state = {clients: [], actions: [record, {...record, id: "a2", givesAccess: undefined}], contexts: []};
+  const {browser} = settingsBrowser(state);
+  const {get} = page(["action-settings.js", "client-settings.js"], browser);
+  await settle();
+  const [card, all] = get("action-queue").children;
+  assert.match(
+    fullText(card),
+    /1\. Create the context "AI research"\..*may use it afterwards.*Note:.*Papers.*2\. Move 1 tab from "Inbox" to "AI research".*Agents/s,
+  );
+  assert.doesNotMatch(fullText(card), /Current note|Replacement note/);
+  assert.doesNotMatch(fullText(all), /may use it afterwards/);
+});
+
+test("a tool that asked for nothing before asks for new contexts: its level says so (#26)", async () => {
+  const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
+  const autoApprove = ["move", "close", "note", "reparent"];
+  const {browser} = settingsBrowser({
+    clients: [{id: "c1", name: "Agent", state: "paired", code: "x", scopes, autoApprove}],
+    actions: [],
+    contexts: [],
+  });
+  const {get} = page(["action-settings.js", "client-settings.js"], browser);
+  await settle();
+  const [card] = get("client-list").children;
+  assert.equal(button(card, "Ask first").attributes["aria-pressed"], "true");
+  assert.equal(checkbox(card, "Create contexts & use them").checked, false);
+  assert.equal(checkbox(card, "Move tabs & branches").checked, true);
 });

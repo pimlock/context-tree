@@ -6092,5 +6092,60 @@
   },
   "error_actionArchived": {
     "message": "Pakiet nie może zmieniać kontekstu po jego zarchiwizowaniu."
+  },
+  "actionCapabilityCreate": {
+    "message": "Tworzenie kontekstów i korzystanie z nich"
+  },
+  "actionStepCreate": {
+    "message": "Utwórz kontekst „$CONTEXT$”.",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionCreateAccess": {
+    "message": "To narzędzie będzie mogło z niego korzystać tak jak z wybranych przez Ciebie kontekstów."
+  },
+  "actionNewNote": {
+    "message": "Notatka:"
+  },
+  "eventsCreate": {
+    "message": "Utworzenie kontekstu „$CONTEXT$”",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_apiDestinationNotFound": {
+    "message": "Nie znaleziono kontekstu. Użyj dokładnej nazwy lub identyfikatora kontekstu, który ten klient może czytać. Aby przenieść karty do nowego kontekstu, dodaj przed przeniesieniem operację create."
+  },
+  "error_apiNameInUse": {
+    "message": "Nazwa „$NAME$” jest już zajęta. Użyj tego kontekstu albo wybierz inną nazwę.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_apiNameRepeated": {
+    "message": "Ta partia tworzy „$NAME$” dwa razy. Utwórz ten kontekst raz.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_apiCreateCount": {
+    "message": "Jedna partia może utworzyć najwyżej 10 kontekstów."
+  },
+  "error_createdRemoved": {
+    "message": "Nowe konteksty, do których nie trafiły żadne karty, zostały usunięte: $NAME$.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
   }
 }

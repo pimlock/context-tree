@@ -4996,5 +4996,60 @@
   },
   "error_actionArchived": {
     "message": "A batch cannot change a context after archiving it."
+  },
+  "actionCapabilityCreate": {
+    "message": "Create contexts & use them"
+  },
+  "actionStepCreate": {
+    "message": "Create the context \"$CONTEXT$\".",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "actionCreateAccess": {
+    "message": "This tool may use it afterwards, like the contexts you chose for it."
+  },
+  "actionNewNote": {
+    "message": "Note:"
+  },
+  "eventsCreate": {
+    "message": "Create the context \"$CONTEXT$\"",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_apiDestinationNotFound": {
+    "message": "Context not found. Use the exact name or ID of a context this client may read. To move tabs to a new context, add a create operation before the move."
+  },
+  "error_apiNameInUse": {
+    "message": "The name “$NAME$” is already in use. Use that context, or choose another name.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_apiNameRepeated": {
+    "message": "This batch creates “$NAME$” twice. Create it once.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_apiCreateCount": {
+    "message": "A batch can create at most 10 contexts."
+  },
+  "error_createdRemoved": {
+    "message": "New contexts that got no tabs were removed again: $NAME$.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
   }
 }

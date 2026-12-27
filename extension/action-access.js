@@ -7,7 +7,7 @@ const ACTION_POLICY_KEY = "actionPolicy.v2";
 const ACTION_WINDOW_MS = 5 * 60 * 1000;
 const ACTION_TTL_MS = 10 * 60 * 1000;
 const ACTION_ID = /^[0-9a-f]{32}$/;
-const ACTION_TYPES = ["move", "close", "note", "reparent"];
+const ACTION_TYPES = ["move", "close", "note", "reparent", "create"];
 const revokedActionWindows = new Set();
 const revokedActionPolicies = new Set();
 let actionPolicyOffsWaiting = 0;
@@ -190,6 +190,10 @@ function actionSelection(operation, tree, selectable) {
 function simulateAction(operation, state, selectable) {
   const source = state[operation.contextId];
   const tree = source.tabs;
+  if (operation.type === "create") {
+    source.note = operation.note ?? "";
+    return [];
+  }
   invariant(![operation.contextId, operation.destinationId].some(id => state[id]?.archived), "actionArchived");
   if (operation.type === "archive") {
     source.archived = true;
@@ -246,9 +250,15 @@ function simulateAction(operation, state, selectable) {
 
 // Plans normalized operations ({type, contextId, destinationId, ...}) against the contexts as they are now: the
 // snapshots of every context they name, and for each step its exact tabs and the trees before and after it.
-// `selectable` limits the tabs a step may name or take, such as to those a local client can read.
+// `selectable` limits the tabs a step may name or take, such as to those a local client can read. A context that the batch
+// creates is there from its `create` on, which comes with the id that the context gets.
 async function actionSteps(normalized, state = {}, selectable = () => true) {
   for (const operation of normalized) {
+    if (operation.type === "create") {
+      const {contextId: id, name} = operation;
+      state[id] = {id, name, note: "", windowId: null, tabs: []};
+      continue;
+    }
     for (const id of [operation.contextId, operation.destinationId]) {
       if (id && !state[id]) state[id] = await actionContext(id);
     }
@@ -319,6 +329,10 @@ async function lostSavedTabs(steps) {
   );
   if (!emptied.length) return [];
   const items = await contexts();
+  for (const {operation} of steps) {
+    const {type, contextId: id, name} = operation;
+    if (type === "create") items[id] ??= {id, name, tabs: []};
+  }
   const final = new Map(steps.flatMap(step => step.after.map(({id, tabs}) => [id, tabs])));
   const closing = steps.filter(({operation}) => operation.type === "close");
   const closed = new Set(closing.flatMap(({operation}) => operation.tabIds));
@@ -690,11 +704,19 @@ async function unlistedSavedTabs(contextId, listed) {
   return items[contextId].tabs.filter(tab => !kept.has(tab.id)).length;
 }
 
+// A context as a tool creates it: saved, without tabs and not open.
+async function createSavedContext({contextId, name, note}) {
+  const items = await contexts();
+  const context = {...namedContext(items, {contextId}, name), ...(note && {note}), tabs: []};
+  await save(items, {...context, savedAt: new Date().toISOString()});
+}
+
 // Calls `lost` with the number of tabs that opened without their container, because it was deleted, and `dropped` with
 // that of saved tabs that weren't open and are gone, because the step left their context empty. Adds to
 // `landed` the addresses at which the tabs arrived that the step opened.
 async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed = new Map()) {
   const operation = step.operation;
+  if (operation.type === "create") return createSavedContext(operation);
   const current = {};
   for (const expected of step.before) {
     current[expected.id] = await actionContext(expected.id);
@@ -975,6 +997,7 @@ function actionLogDetails(record) {
     ...(record.errorCode && {errorCode: record.errorCode, errorParams: record.errorParams ?? []}),
     ...(record.lostContainers && {lostContainers: record.lostContainers}),
     ...(record.droppedTabs && {droppedTabs: record.droppedTabs}),
+    ...(record.removedContexts && {removedContexts: record.removedContexts.map(({name}) => name)}),
   };
 }
 
