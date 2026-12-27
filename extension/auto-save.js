@@ -63,8 +63,9 @@ const movedTabIds = new Map();
 const MOVED_KEY = "movedTabs";
 // Window ID -> a promise that ends when the stored list is in `movedTabIds`.
 const movedTabsRead = new Map();
-// Context ID -> those of its window that has closed since, and that the context still has saved. No window of the context
-// has to be open to save that they are gone. If the background stops before that, they stay saved.
+// Context ID -> those of its window that has closed since, and that the context still has saved -> a promise of how it had
+// them saved then (see `savedStates`). What the user has changed in one there since would be lost with it, so that one stays.
+// No window of the context has to be open to save that they are gone. If the background stops before that, they stay saved.
 const tabsLeftBehind = new Map();
 // Native tab ID -> {page, salt, pinned, usedAt}: how a tab of an older window was when a save first looked at it, for a tab
 // that the context has from elsewhere. Auto-saves leave its page alone, so this tells what the user changed there since. It
@@ -204,7 +205,14 @@ function keepMovedTabs(windowId) {
   const contextId = savedWindows.get(windowId)?.contextId;
   const moved = movedTabIds.get(windowId);
   if (contextId && moved?.size) {
-    tabsLeftBehind.set(contextId, new Set([...(tabsLeftBehind.get(contextId) ?? []), ...moved]));
+    if (!tabsLeftBehind.has(contextId)) tabsLeftBehind.set(contextId, new Map());
+    const left = tabsLeftBehind.get(contextId);
+    const ids = new Set(moved);
+    const states = contexts().then(
+      items => savedStates(items[contextId], ids),
+      () => savedStates(null, ids),
+    );
+    for (const id of moved) left.set(id, states);
     // The other contexts can have them already, and nothing else would ask for a save then.
     for (const id of savedWindows.keys()) if (id !== windowId) noteWindowChange(id);
   }
@@ -212,9 +220,39 @@ function keepMovedTabs(windowId) {
   movedTabsRead.delete(windowId);
 }
 
+// How a context has these tabs saved, with all that the user can change in them there: `tabs` has the data, the group and
+// the child tabs of each by its ID, and `order` the IDs of all its tabs.
+function savedStates(context, ids) {
+  const tabs = context?.tabs ?? [];
+  const stateOf = ({active: _, ...node}) => ({
+    data: JSON.stringify([node, context.groups?.find(group => group.id === node.groupId) ?? null]),
+    children: new Set(tabs.flatMap(({id, parentId}) => (parentId === node.id ? [id] : []))),
+  });
+  return {
+    tabs: new Map(tabs.flatMap(node => (ids.has(node.id) ? [[node.id, stateOf(node)]] : []))),
+    order: tabs.map(({id}) => id),
+  };
+}
+
+// Whether the user left a saved tab as it was. Tabs that are gone since don't count, nor do new ones except under it.
+function isUntouched(id, before, now) {
+  const [old, own] = [before.tabs.get(id), now.tabs.get(id)];
+  if (!own || old?.data !== own.data || [...own.children].some(child => !old.children.has(child))) return false;
+  const [known, left] = [new Set(before.order), new Set(now.order)];
+  const placeIn = (order, others) => order.slice(0, order.indexOf(id)).filter(other => others.has(other));
+  return placeIn(before.order, left).sort().join() === placeIn(now.order, known).sort().join();
+}
+
+// The user opened the context with these tabs, or saved them in it, since they left its window. They belong to it again.
+function keepLeftTabs(contextId, tabs) {
+  const left = tabsLeftBehind.get(contextId);
+  if (left) for (const {id} of tabs) left.delete(id);
+}
+
 // Takes the tabs that left a window before it closed out of its context, once another context has them. As that is not a
-// save of the context, its time stays, and with it which window is its current one. Returns whether anything changed.
-async function dropTabsLeftBehind(items, open, live) {
+// save of the context, its time stays, and with it which window is its current one. `savedIds` are those of the tabs that are
+// being saved: only then can another context have got one. Returns whether anything changed.
+async function dropTabsLeftBehind(items, open, live, savedIds) {
   let changed = false;
   for (const [contextId, left] of tabsLeftBehind) {
     const context = items[contextId];
@@ -222,10 +260,16 @@ async function dropTabsLeftBehind(items, open, live) {
       tabsLeftBehind.delete(contextId);
       continue;
     }
+    // Reading all windows takes long, and the tabs can stay like this for days.
+    if (![...left.keys()].some(id => savedIds.has(id))) continue;
+    const now = savedStates(context, left);
+    for (const [id, states] of left) if (!isUntouched(id, await states, now)) left.delete(id);
     // Another window of the context can show the tab too.
     const here = await tabsOf(await otherWindows(null, contextId));
     const gone = new Set();
-    for (const id of left) if (!here.has(id) && (await open.savedElsewhere(id, contextId, items, live))) gone.add(id);
+    for (const id of left.keys()) {
+      if (!here.has(id) && (await open.savedElsewhere(id, contextId, items, live))) gone.add(id);
+    }
     if (!gone.size) continue;
     const tabs = pruneTree(context.tabs, id => !gone.has(id));
     const activeId = (tabs.find(node => node.active) ?? tabs[0])?.id;
@@ -236,6 +280,8 @@ async function dropTabsLeftBehind(items, open, live) {
       ...(groups.length && {groups}),
       tabs: tabs.map(node => ({...node, active: node.id === activeId})),
     };
+    const states = Promise.resolve(savedStates(items[contextId], left));
+    for (const id of left.keys()) left.set(id, states);
     changed = true;
   }
   return changed;
@@ -381,7 +427,9 @@ async function saveOpenContexts(windowIds) {
     items[contextId] = marked;
     changed = true;
   }
-  if (await dropTabsLeftBehind(items, open, live)) changed = true;
+  // Looking for tabs that left another context takes reading everything again, so only when one of them was just saved here.
+  const savedIds = new Set(live.flatMap(({contextId}) => items[contextId].tabs.map(node => node.id)));
+  if (await dropTabsLeftBehind(items, open, live, savedIds)) changed = true;
   if (changed) {
     for (const {windowId} of live) {
       // Its tabs disappeared while they were read. The context keeps what it had. The other windows are read again.
@@ -410,7 +458,8 @@ async function saveOpenContexts(windowIds) {
     await updateClosedByUser(windowId, items[contextId].tabs, here);
   }
   if (empty) await saveReturnedContexts();
-  await saveMovedTabs(windowIds);
+  const hasArrived = ([windowId, moved]) => !windowIds.includes(windowId) && [...moved].some(id => savedIds.has(id));
+  if ([...movedTabIds].some(hasArrived)) await saveMovedTabs(windowIds);
   return changed;
 }
 
@@ -692,6 +741,7 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
   for (const window of savedWindows.values()) if (window.contextId === context.id) window.isCurrent = false;
   savedWindows.set(windowId, {contextId: context.id, isCurrent: true, name, names, earlier});
   for (const {id, tabId} of tabs) sourcesOf(context.id).set(id, tabId);
+  keepLeftTabs(context.id, tabs);
   if (!returningWindows.has(windowId)) noteWindowChange(windowId);
 }
 

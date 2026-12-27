@@ -409,6 +409,7 @@
           "isCurrentWindow",
           "earlierUses",
           "followGroups",
+          "keepLeftTabs",
           "captureChange",
           "withNewerFields",
           "withSettledTrees"
