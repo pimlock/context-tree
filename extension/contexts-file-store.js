@@ -22,12 +22,16 @@ async function waitingTabs(open) {
   await Promise.all(open.map(({id}) => waitForAddresses(id).catch(() => {})));
   const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
   const tabs = (await browser.tabs.query({})).filter(
-    tab => contextIds.has(tab.windowId) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
+    tab =>
+      contextIds.has(tab.windowId) &&
+      !removedTabIds.has(tab.id) &&
+      // Chrome gives such a tab no address, but tells where it is going.
+      (tab.url === "" || (awaitsSite(tab) && !knownAddress(tab))),
   );
   const nodes = await readTabNodes(tabs);
   return tabs.map((tab, index) => ({
     id: nodes[index]?.id ?? assignedTabId(tab.id, new Map()),
-    title: tab.title ?? "",
+    title: tab.pendingUrl || tab.title || "",
     contextId: contextIds.get(tab.windowId),
   }));
 }
@@ -90,13 +94,13 @@ async function createContextsFile() {
 
 // The tabs that are not in the file because nobody knows their address yet, also those that no save has stored.
 function addressProblems(saved, waiting) {
-  const waitingIds = new Set(waiting.map(({id}) => id));
+  const titles = new Map(waiting.map(({id, title}) => [id, title]));
   const names = new Map(saved.map(({id, name}) => [id, name]));
   const stored = new Set(saved.flatMap(({tabs}) => tabs.map(({id}) => id)));
   const lost = saved.flatMap(({name, tabs}) =>
     tabs
-      .filter(node => lacksAddress(node, waitingIds))
-      .map(node => ({title: node.label || savedPageTitle(node) || "", context: name})),
+      .filter(node => lacksAddress(node, titles))
+      .map(node => ({title: node.label || titles.get(node.id) || savedPageTitle(node) || "", context: name})),
   );
   const unstored = waiting
     .filter(({id, contextId}) => !stored.has(id) && names.has(contextId))

@@ -133,9 +133,10 @@ function fileUrl(url) {
   return address.startsWith(root) ? `context-tree:/${address.slice(root.length)}` : url;
 }
 
-// Whether a saved tab is blank only because its site had not answered. `waiting` has the IDs of tabs that wait now. Such a
+// Whether a saved tab is blank, or has no address as in Chrome, only because its site had not answered. `waiting` has the IDs of tabs that wait now. Such a
 // tab is not written, as an empty tab in its place would look right.
 function lacksAddress(node, waiting) {
+  if (!node.url) return true;
   return BLANK_URL.test(node.url) && (waiting.has(node.id) || ADDRESS_TITLE.test(savedPageTitle(node) ?? ""));
 }
 

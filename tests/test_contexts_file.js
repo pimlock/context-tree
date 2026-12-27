@@ -668,6 +668,19 @@ test("a tab that still loads is waited for, and named if its address stays unkno
   assert.equal(archived[0].tabs.length, 1);
 });
 
+test("a tab that Chrome gives no address yet is named by where it is going", async () => {
+  const s = await setup({
+    contexts: {work: {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]}},
+    live: ["work"],
+  });
+  const [windowId] = s.firefox.windows.keys();
+  const loading = {url: "", title: "", status: "loading", pendingUrl: "https://example.com/never"};
+  await s.firefox.browser.tabs.create({windowId, ...loading});
+  const {text, problems} = await s.save();
+  assert.deepEqual(problems.list, [{kind: "loading", title: "https://example.com/never", context: "Work"}]);
+  assert.equal(JSON.parse(text).contexts[0].tabs.length, 1);
+});
+
 test("saving counts the windows without a name that have something in them", async () => {
   const s = await setup({contexts: {trip: TRIP}});
   s.firefox.openWindow([{url: "about:newtab", active: true}]);
