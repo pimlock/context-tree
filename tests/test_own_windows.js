@@ -25,7 +25,7 @@ async function browserWith({live = ["work"], tool = false} = {}) {
   const background = loadBackground(firefox);
   await background.idle();
   await settle();
-  const h = {firefox, background, failures: 0};
+  const h = {firefox, background, openTab: firefox.browser.tabs.create};
   h.windowOf = id => [...firefox.windows.values()].find(win => win.contextId === id)?.id;
   h.nativeIn = id => firefox.windowTabs(h.windowOf(id));
   h.request = (method, params) => background.request(method, params);
@@ -174,7 +174,7 @@ const SCENARIOS = {
   },
   "opening a context fails before its tabs are there": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.tabs, "create", ({url}) => url !== MINE);
+    failsAt(h.firefox.browser.tabs, "create", ({url}) => url && url !== MINE);
     h.run = () => h.request("context.open", {contextId: "trip"});
     return h;
   },
@@ -314,6 +314,126 @@ for (const [name, make] of Object.entries(SCENARIOS)) {
   }
 }
 
+// Firefox with browser.tabs.closeWindowWithLastTab off: when a window's last tab closes, a new tab comes in its place, which
+// shows the new tab page a moment later.
+const OTHER = "moz-extension://other";
+function keepsEmptiedWindows(h, newTab) {
+  const {tabs} = h.firefox.browser;
+  const {create, remove} = tabs;
+  const openNewTab = async options => {
+    const made = await h.openTab({...options, url: "about:blank"});
+    Object.assign(h.firefox.tabs.get(made.id), {url: "about:blank", status: "loading"});
+    setTimeout(() => {
+      const item = h.firefox.tabs.get(made.id);
+      if (item?.url === "about:blank") Object.assign(item, {url: newTab, status: "complete"});
+    }, 5);
+    return made;
+  };
+  tabs.create = options => (options.url ? create(options) : openNewTab(options));
+  tabs.remove = async ids => {
+    const closing = new Set([ids].flat());
+    for (const windowId of new Set([...closing].map(id => h.firefox.tabs.get(id)?.windowId))) {
+      if (windowId && h.firefox.windowTabs(windowId).every(({id}) => closing.has(id))) {
+        await openNewTab({windowId, active: true});
+      }
+    }
+    return remove(ids);
+  };
+}
+
+for (const newTab of ["about:newtab", `${OTHER}/newtab.html`]) {
+  test(`no window of ours stays when Firefox keeps emptied windows, with ${newTab} (#477)`, async () => {
+    for (const [name, make] of Object.entries(SCENARIOS)) {
+      const windowsAfter = async keeps => {
+        const h = await make();
+        if (keeps) keepsEmptiedWindows(h, newTab);
+        await h.run();
+        await h.background.idle();
+        await new Promise(resolve => setTimeout(resolve, 60));
+        assert.deepEqual(
+          h.firefox.recentlyClosed.filter(({window}) => window?.tabs.some(({url}) => url.startsWith(OTHER))),
+          [],
+          `${name}: Firefox's list of closed windows has no new tab page`,
+        );
+        const {windows, windowTabs} = h.firefox;
+        const nameOf = id => (id ? h.firefox.storage["contexts.v1"][id]?.name : null);
+        const shown = [...windows.values()].map(win => [nameOf(win.contextId), windowTabs(win.id).map(({url}) => url)]);
+        const saved = Object.values(h.firefox.storage["contexts.v1"]).map(context => [
+          context.name,
+          context.tabs.map(({url}) => url),
+        ]);
+        return {shown, saved};
+      };
+      assert.deepEqual(await windowsAfter(true), await windowsAfter(false), name);
+    }
+  });
+}
+
+test("a page of the extension that has the new tab page stays, and so does a new tab page that was used (#477)", async () => {
+  const scenario = SCENARIOS["opening a context closes the blank window that parking left"];
+  const uses = {
+    "a page of the extension": item => Object.assign(item, {url: `${OTHER}/options.html`, status: "complete"}),
+    "a page": item => Object.assign(item, {url: MINE, status: "complete"}),
+    "a pin": item => Object.assign(item, {url: `${OTHER}/newtab.html`, status: "complete", pinned: true}),
+    "a note": item => {
+      const metadata = {id: "noted", parentId: null, note: "Later"};
+      Object.assign(item, {url: `${OTHER}/newtab.html`, status: "complete", metadata});
+    },
+  };
+  for (const [what, use] of Object.entries(uses)) {
+    const h = await scenario();
+    const [spare] = h.firefox.windows.keys();
+    const [blank] = h.firefox.windowTabs(spare);
+    keepsEmptiedWindows(h, `${OTHER}/newtab.html`);
+    const {tabs} = h.firefox.browser;
+    const {remove} = tabs;
+    let used;
+    tabs.remove = async ids => {
+      await remove(ids);
+      const [item] = h.firefox.windowTabs(spare);
+      if (used || !item || item.id === blank.id) return;
+      used = item;
+      use(h.firefox.tabs.get(item.id));
+    };
+    await h.run();
+    await h.background.idle();
+    assert.deepEqual(
+      h.firefox.windowTabs(spare).map(({id}) => id),
+      [used.id],
+      `${what}: it stays, alone`,
+    );
+  }
+});
+
+for (const user of [opensPage, goesToPage, closesWindow]) {
+  test(`with an extension's new tab page, and the user ${user.what}: nothing is lost, whatever the moment (#477)`, async () => {
+    let next;
+    for (let moment = 0; ; moment = next) {
+      const h = await SCENARIOS["opening a context closes the blank window that parking left"]();
+      keepsEmptiedWindows(h, `${OTHER}/newtab.html`);
+      const act = async () => {
+        const [spare] = h.firefox.windowTabs([...h.firefox.windows.keys()][0]);
+        // The user goes on from the page that came in place of the blank tab.
+        if (user !== goesToPage || !spare?.url.startsWith(OTHER)) return user.act(h);
+        Object.assign(h.firefox.tabs.get(spare.id), {url: MINE, title: "Mine"});
+      };
+      const state = watch(h, moment, {...user, act});
+      await h.run();
+      await h.background.idle();
+      await settle();
+      if (!state.done) break;
+      const {ids, urls} = places(h);
+      assert.deepEqual(
+        TABS.filter(id => !ids.has(id)),
+        [],
+        `${moment}`,
+      );
+      if (user !== closesWindow) assert.ok(urls.has(MINE), `${moment}: the page is there`);
+      next = Math.max(moment + 1, state.doneAt);
+    }
+  });
+}
+
 test("a palette in a tab that closes when its window is about to does not stop parking (#477)", async () => {
   const h = await browserWith();
   const {browser} = h.firefox;
@@ -323,7 +443,7 @@ test("a palette in a tab that closes when its window is about to does not stop p
     if (message.windowClosing !== windowId) return;
     await browser.tabs.remove(palette.id);
     // Firefox shows the next tab, which was unloaded.
-    Object.assign(h.nativeIn("work")[0], {url: "about:blank", status: "loading"});
+    Object.assign(h.firefox.tabs.get(h.nativeIn("work")[0].id), {url: "about:blank", status: "loading"});
   };
   assert.equal((await h.request("context.park", {windowId})).ok, true);
   assert.equal(h.windowOf("work"), undefined);

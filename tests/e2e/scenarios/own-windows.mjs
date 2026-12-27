@@ -1,3 +1,7 @@
+import {mkdtempSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
 // What the user does in a window that Context Tree has just opened for itself stays, also in its blank tab, and a moved
 // tab is not lost when the user closes that window (#477, #478). A second page acts as the user, as soon as Firefox
 // reports the window.
@@ -121,5 +125,64 @@ export default async function ownWindows(ctx) {
   await palette.keyboard.type("Pl\u200bain");
   await palette.waitForFunction(text => document.querySelector("#results .empty")?.textContent === text, {}, reason);
   await ctx.shot(palette, "palette-looks-the-same");
+
+  // Firefox can keep a window whose last tab closes, and puts a new tab there, which can be another extension's page. The
+  // blank window that parking the last one left closes all the same, and is not in the list of closed windows.
+  const folder = mkdtempSync(join(tmpdir(), "new-tab-"));
+  const manifest = {
+    manifest_version: 2,
+    name: "New tab page",
+    version: "1",
+    chrome_url_overrides: {newtab: "new.html"},
+    browser_specific_settings: {gecko: {id: "new-tab@test"}},
+  };
+  writeFileSync(join(folder, "manifest.json"), JSON.stringify(manifest));
+  writeFileSync(join(folder, "new.html"), "<!doctype html><title>Another new tab page</title>");
+  const installs = `(async () => {
+    const {AddonManager} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const {AboutNewTab} = ChromeUtils.importESModule("resource:///modules/AboutNewTab.sys.mjs");
+    const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    file.initWithPath(${JSON.stringify(folder)});
+    await AddonManager.installTemporaryAddon(file);
+    for (let i = 0; i < 100 && !AboutNewTab.newTabURL.endsWith("/new.html"); i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return AboutNewTab.newTabURL;
+  })()`;
+  const address = await page.evaluate(async () => {
+    const url = browser.runtime.getURL("options.html#tabs");
+    await browser.windows.create({type: "popup", url, width: 700, height: 600});
+    return url;
+  });
+  const control = await ctx.openedPage(address);
+  const kept = await openContext("Kept");
+  const {id: keptId} = (await ctx.call(control, "context.list")).find(({windowId}) => windowId === kept);
+  await control.evaluate(async id => {
+    for (const win of await browser.windows.getAll({windowTypes: ["normal"]})) {
+      if (win.id !== id) await browser.windows.remove(win.id);
+    }
+  }, kept);
+  const normal = () => control.evaluate(() => browser.windows.getAll({populate: true, windowTypes: ["normal"]}));
+  const inContext = async () => (await ctx.call(control, "context.list")).find(({id}) => id === keptId).windowId;
+  await ctx.inFirefox('Services.prefs.setBoolPref("browser.tabs.closeWindowWithLastTab", false); 1');
+  for (const newTabPage of ["Firefox's", "another extension's"]) {
+    if (newTabPage !== "Firefox's") assert.match(await ctx.inFirefox(installs), /^moz-extension:.*new\.html$/);
+    await ctx.call(control, "context.park", {windowId: await inContext()});
+    await settled("the spare window", async () => (await normal()).length === 1 && (await inContext()) === null);
+    await ctx.call(control, "context.open", {contextId: keptId});
+    await ctx.settle(1500);
+    const left = (await normal()).map(({id, tabs}) => [id, tabs.length]);
+    assert.deepEqual(
+      left,
+      [[await inContext(), TABS]],
+      `only the context's window is open, with ${newTabPage} new tab page`,
+    );
+    const closed = await control.evaluate(() => browser.sessions.getRecentlyClosed());
+    const listed = closed.flatMap(({tab, window}) => (window ? window.tabs : [tab])).map(({url}) => url);
+    assert.deepEqual(
+      listed.filter(url => url.endsWith("/new.html")),
+      [],
+    );
+  }
   assert.deepEqual(ctx.consoleErrors, []);
 }

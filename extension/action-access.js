@@ -814,7 +814,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
         if (!isElsewhere) await save(await contexts(), {...saved, tabs: [], savedAt: new Date().toISOString()});
         // Closing the blank tab closes the window, unless the user has just opened another tab there.
         const isGone = await closeOwnBlank(leftover[0].tabId);
-        const isClosed = isGone && (await closeEmptiedWindow(source.windowId));
+        const isClosed = isGone && (await closeEmptiedWindow(source.windowId, new Set([leftover[0].tabId])));
         if (!isClosed || isElsewhere) {
           if (!isElsewhere) await save(await contexts(), saved);
           // `moveTabs` has taken out the moved tabs, except those that another window of the context has too.
@@ -831,7 +831,9 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
       if (destinationPlaceholder !== undefined) {
         const live = (await openWindows()).find(w => w.contextId === destination.id);
         if (live) {
-          await closeOwnBlank(destinationPlaceholder);
+          const before = new Set((await browser.tabs.query({windowId: live.id})).map(tab => tab.id));
+          const isGone = await closeOwnBlank(destinationPlaceholder);
+          if (isGone && !moved) await closeEmptiedWindow(live.id, before);
           const remaining = (await openWindows()).find(w => w.contextId === destination.id);
           // The user can close the window at any time. What the move has saved stays then.
           if (remaining) {
