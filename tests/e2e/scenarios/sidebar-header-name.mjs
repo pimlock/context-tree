@@ -3,6 +3,19 @@
 // search box. An unnamed window keeps the "Name this window" row, and earlier versions keep today's header.
 // Needs Firefox 161 or later. Works with --locale pl.
 
+// The space above the search row: to the row above it, or to the header's padding when there is none.
+const spaceAbove = page =>
+  page.evaluate(() => {
+    const header = document.querySelector("header");
+    const toolbar = document.querySelector(".toolbar");
+    const above = [...header.children]
+      .slice(0, [...header.children].indexOf(toolbar))
+      .map(row => row.getBoundingClientRect())
+      .filter(box => box.width > 1 && box.height > 1);
+    const start = header.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(header).paddingTop);
+    return Math.round(toolbar.getBoundingClientRect().top - (above.at(-1)?.bottom ?? start));
+  });
+
 export default async function sidebarHeaderName(ctx) {
   const {assert, log} = ctx;
   const sidebar = await ctx.openExtensionPage("sidebar.html", {width: 360, height: 640});
@@ -75,6 +88,7 @@ export default async function sidebarHeaderName(ctx) {
     ["#rename", "#context-note", "#park"],
     "rename, note and park are bordered like the toolbar's buttons",
   );
+  assert.equal(await spaceAbove(sidebar), 0, "no extra space above the search box");
   assert.ok(named.headerHeight < unnamed.headerHeight, `the header gives back a row: ${named.headerHeight}`);
   assert.match(await ctx.focused(sidebar), /^button#rename/, "focus stays on the pencil");
   assert.equal(
@@ -95,6 +109,7 @@ export default async function sidebarHeaderName(ctx) {
     "rename, note and park are hidden while the field is open",
   );
   assert.ok(editing.toolbarTop > named.toolbarTop, "the field sits above the search box");
+  assert.equal(await spaceAbove(sidebar), 8, "a gap between the field and the search box");
   assert.equal(await sidebar.$eval("#name", input => input.value), "Header check");
   await ctx.shot(sidebar, "renaming");
   await sidebar.keyboard.press("Escape");
@@ -137,5 +152,6 @@ export default async function sidebarHeaderName(ctx) {
     "the buttons share the row below the search box",
   );
   assert.equal(layout.overflow, false, "nothing scrolls sideways");
+  assert.equal(await spaceAbove(narrow), 0, "no extra space above the search box at 200 px");
   assert.deepEqual(ctx.consoleErrors, []);
 }
