@@ -329,11 +329,11 @@ async function storeCachedTabNode(tabId) {
 
 // Stores the values of tabs again that a call to Firefox has just sent to another window. Called right behind that call,
 // without waiting for its answer: Firefox handles both in order, so the values are missing for no more than a moment, also
-// if the window closes, the background stops or Firefox crashes before the whole move is done. Only for changes in the
-// queue, where no other write is under way.
+// if the window closes, the background stops or Firefox crashes before the whole move is done. While a tab is being written,
+// the cache has no value for it, and finishTabNodeMove stores it.
 function storeMovedValues(tabIds) {
   for (const tabId of tabIds) {
-    const value = undecidedTabs.has(tabId) ? undefined : cachedTabNode(tabId);
+    const value = isUndecided(tabId) ? undefined : cachedTabNode(tabId);
     if (value) browser.sessions.setTabValue(tabId, TAB_KEY, value).catch(() => {});
   }
 }

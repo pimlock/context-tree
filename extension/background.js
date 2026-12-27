@@ -2229,7 +2229,11 @@ async function noteBlankTabUsed({id, windowId}) {
   }
 }
 
-browser.tabs.onAttached.addListener((tabId, {newWindowId}) => void finishTabNodeMove(tabId, newWindowId));
+browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
+  // At once, in case the background stops. In a new window that comes too early, and finishTabNodeMove does it again.
+  if (!arrival?.moving.has(tabId)) storeMovedValues([tabId]);
+  void finishTabNodeMove(tabId, newWindowId);
+});
 browser.tabs.onAttached.addListener(tabId => {
   tabGroupIds.delete(tabId);
   browser.tabs.get(tabId).then(noteTabGroup, () => {});
