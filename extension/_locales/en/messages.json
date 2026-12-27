@@ -2341,6 +2341,14 @@
   "error_moveTabClosed": {
     "message": "A tab was closed during the move, so no tabs were moved."
   },
+  "error_moveWindowClosed": {
+    "message": "The target window was closed during the move. Moved tabs that closed with it: $COUNT$. Reopen Closed Window brings them back.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "error_moveRollbackFailed": {
     "message": "Firefox could not finish or undo the move. Check both windows before closing them."
   },
@@ -4374,6 +4382,22 @@
       }
     }
   },
+  "sidebarMovedTabsHere_one": {
+    "message": "Moved $COUNT$ tab to this window.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "sidebarMovedTabsHere_other": {
+    "message": "Moved $COUNT$ tabs to this window.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "sidebarMovedTabsUnnamed_one": {
     "message": "Moved $COUNT$ tab to the context.",
     "placeholders": {
@@ -4689,6 +4713,22 @@
       },
       "name": {
         "content": "$2"
+      }
+    }
+  },
+  "containersWillBeLost_one": {
+    "message": "$COUNT$ tab will open without a container, because its container was deleted in Firefox.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "containersWillBeLost_other": {
+    "message": "$COUNT$ tabs will open without a container, because their containers were deleted in Firefox.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
     }
   },

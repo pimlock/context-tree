@@ -27,6 +27,7 @@ const NOT_IN_CHROME = {
   dataConsentText: PERMISSION,
   error_dataNotAllowed: PERMISSION,
   containersLost: CONTAINERS,
+  containersWillBeLost: CONTAINERS,
   error_containerPages: CONTAINERS,
   optionsMenuKeys: MENU_KEYS,
   welcomeTabsTitle: "the step about Firefox's own tab bar, which welcome.js leaves out in Chrome",

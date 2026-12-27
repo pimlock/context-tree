@@ -72,6 +72,8 @@ const ERROR_MESSAGES = Object.freeze({
   moveTabMissing: "One of the selected tabs is no longer here.",
   moveDuplicateTab: "The destination already has one of these tabs. Save both windows before trying again.",
   moveTabClosed: "A tab was closed during the move, so no tabs were moved.",
+  moveWindowClosed:
+    "The target window was closed during the move. Moved tabs that closed with it: $1. Reopen Closed Window brings them back.",
   moveRollbackFailed: "Firefox could not finish or undo the move. Check both windows before closing them.",
   moveFocusFailed: "Tabs moved to $1, but Firefox could not focus its window: $2",
   // Saving (warnings returned with a successful result)

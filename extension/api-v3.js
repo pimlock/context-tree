@@ -63,6 +63,7 @@ const API_ERROR_CODES = new Map([
   ["tabsChangedDuringExecution", "stale_snapshot"],
   ["tabsChangedWhileOpening", "stale_snapshot"],
   ["moveTabClosed", "stale_snapshot"],
+  ["moveWindowClosed", "stale_snapshot"],
   ["moveTabMissing", "stale_snapshot"],
   ["apiTooLarge", "invalid_params"],
 ]);

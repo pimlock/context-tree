@@ -1356,10 +1356,13 @@ function groupDropTarget(event) {
   while (entry && entry.parentElement !== treeElement) entry = rowEntry(entry.parentElement);
   const last = treeElement.lastElementChild;
   if (!entry && last && event.clientY >= last.getBoundingClientRect().bottom) entry = last;
+  const beside = entry ? {} : nextCard(event);
+  entry ??= beside.card;
   const tab = tabsById.get(entry?.dataset.tabId);
   const group = groupsById.get(entry?.dataset.groupId);
-  if ((!tab && !group) || tab?.pinned || group?.id === draggedGroupId) return {};
+  if ((!tab && !group) || tab?.pinned || (group && group.id === draggedGroupId)) return {};
   const {top, height} = entry.getBoundingClientRect();
+  if (beside.card) return {row: entry, group, position: beside.position};
   return {row: entry, tab, group, position: event.clientY - top < height / 2 ? "before" : "after"};
 }
 
@@ -1446,7 +1449,11 @@ function dropTarget(dragEvent) {
   if (draggedGroupId !== undefined) return groupDropTarget(dragEvent);
   const event = levelWithRow(dragEvent);
   if (hasDragType(event.dataTransfer, GROUP_DRAG_TYPE)) {
-    return Number.isInteger(windowId) ? {row: treeElement, position: "append"} : {};
+    if (!Number.isInteger(windowId)) return {};
+    const target = groupDropTarget(dragEvent);
+    const last = treeElement.lastElementChild;
+    const isBelow = !last || dragEvent.clientY >= last.getBoundingClientRect().bottom;
+    return target.position || !isBelow ? target : {row: treeElement, position: "append"};
   }
   const crossWindow =
     draggedTabId === undefined && Number.isInteger(windowId) && hasDragType(event.dataTransfer, TAB_DRAG_TYPE);
@@ -1757,11 +1764,12 @@ function onDrop(event) {
   clearDropTarget();
   if (payload && Number.isInteger(windowId) && payload.windowId !== windowId) {
     const wholeGroup = payload.groupId !== undefined;
-    const last = group && groupTabs(group).findLast(item => !item.parentId);
+    const last = !wholeGroup && group && groupTabs(group).findLast(item => !item.parentId);
     const params = {
       windowId: payload.windowId,
       targetWindowId: windowId,
       ...(wholeGroup ? {groupId: payload.groupId} : {tabIds: [payload.tabId], includeDescendants: true}),
+      ...(wholeGroup && group && {targetGroupId: group.id, position}),
       ...(last
         ? {targetId: last.id, position: "after"}
         : tab && position !== "append"
@@ -1771,7 +1779,7 @@ function onDrop(event) {
     void action(async () => {
       const {moved} = await call(wholeGroup ? "group.move" : "tab.move", params);
       if (savedContextName) showNamedStatus(savedContextName, mark => tp("sidebarMovedTabs", moved, mark));
-      else showStatus(tp("sidebarMovedTabsUnnamed", moved));
+      else showStatus(tp("sidebarMovedTabsHere", moved));
     });
     return;
   }
