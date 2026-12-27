@@ -3,6 +3,11 @@
     "context-tree@pimlock.github.io": {
       "updates": [
         {
+          "version": "0.33.0",
+          "update_link": "https://github.com/pimlock/context-tree/releases/download/v0.33.0/context_tree-0.33.0.xpi",
+          "update_hash": "sha256:b58db11f2048ad50735f60fc62750926b20946b684c2a18fc71d200597cf193e"
+        },
+        {
           "version": "0.32.1",
           "update_link": "https://github.com/pimlock/context-tree/releases/download/v0.32.1/context_tree-0.32.1.xpi",
           "update_hash": "sha256:eabb554611d4592a76700b641bf32128b6cdcac94d70561fefb9e8032c7adff4"
