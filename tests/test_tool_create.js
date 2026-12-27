@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
 const {connectHost, schemaErrors} = require("./helpers/native");
+const {cleanName, nameKey} = require("../extension/context-names.js");
 
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
 const ONE = {...ALL, allContexts: false, contextIds: ["work"]};
@@ -42,6 +43,7 @@ async function harness({scopes = ALL, autoApprove = []} = {}) {
   return {
     firefox,
     background,
+    host,
     client,
     clientId,
     settings,
@@ -177,6 +179,89 @@ test("a new context's name is saved as the card shows it, without marks that reo
   assert.equal((await h.card()).steps[0].operation.name, "Plan B now");
   await h.approve(batch);
   assert.deepEqual(ids(h.named("Plan B now")), ["w1"]);
+});
+
+for (const [how, name] of [
+  ["a character that shows nothing", "Secret\u200b"],
+  ["another case and form", "ＳECRET"],
+  ["a mark inside", "Se\u00adcret"],
+]) {
+  test(`a tool can't create a context that looks like one it may not read: ${how} (#26)`, async () => {
+    const h = await harness({scopes: ONE});
+    const {error} = await h.submit(create(name));
+    assert.equal(error?.code, "conflict");
+    assert.equal(h.names().length, 3);
+  });
+}
+
+test("a new context can't have the name of an archived one, or of one that another request waits to create (#26)", async () => {
+  const h = await harness();
+  await h.background.request("context.archive", {contextId: "trip"});
+  assert.equal((await h.submit(create("trip\u200b"))).error?.code, "conflict");
+  const waiting = await h.submit(create("Someday"));
+  const other = h.host.client("Other", {write: true});
+  await other.pair();
+  const {id: clientId} = (await h.settings("status")).result.clients.find(({state}) => state === "pending");
+  await h.settings("approve-pairing", {clientId, scopes: ALL, autoApprove: ["create"]});
+  let keys = 0;
+  const submit = name =>
+    other.call("action.submit", {operations: [create(name)], idempotencyKey: String(++keys).padStart(32, "f")});
+  assert.equal((await submit("some\u200bday")).error?.code, "conflict");
+  await h.settings("reject-action", {actionId: waiting.result.actionId});
+  assert.equal((await submit("Someday")).result?.state, "succeeded", "a rejected request keeps no name");
+});
+
+test("a name that is archived while the batch waits refuses it (#26)", async () => {
+  const h = await harness();
+  const batch = await h.submit(create("Holiday"));
+  const {id} = h.named("Trip");
+  await h.background.request("context.rename", {contextId: id, name: "Holiday"});
+  await h.background.request("context.archive", {contextId: id});
+  assert.match((await h.approve(batch)).error, /already in use/);
+});
+
+test("the user's own names, imports and restored contexts are compared the same way (#26)", async () => {
+  const h = await harness();
+  const {request} = h.background;
+  const alike = "Trip\u200b";
+  for (const [method, params] of [
+    ["context.rename", {contextId: "secret", name: alike}],
+    ["context.create", {name: alike}],
+    ["context.import", {name: alike, tabs: []}],
+  ]) {
+    assert.match((await request(method, params)).error ?? "", /already in use/, method);
+  }
+  await request("context.archive", {contextId: "secret"});
+  await request("context.rename", {contextId: "trip", name: "Sec\u00adret"});
+  const {result} = await request("archive.restore", {contextId: "secret"});
+  assert.equal(result.name, "Secret (2)");
+});
+
+test("an empty context is removed also when a window closes during the cleanup (#26)", async () => {
+  const h = await harness();
+  const batch = await h.submit(create("Unused"), move("Work", "Unused", "w1"));
+  const {windows, sessions} = h.firefox.browser;
+  const {create: open} = windows;
+  const {getWindowValue} = sessions;
+  windows.create = async () => {
+    // From here on the batch only cleans up. The first read of a window then finds it closed.
+    sessions.getWindowValue = async () => {
+      sessions.getWindowValue = getWindowValue;
+      throw new Error("Invalid window ID: 1");
+    };
+    throw new Error("No window");
+  };
+  assert.equal((await h.approve(batch)).result.state, "failed");
+  windows.create = open;
+  assert.deepEqual(h.names(), ["Work", "Trip", "Secret"]);
+});
+
+test("the card knows whether the tool's later changes ask (#26)", async () => {
+  for (const autoApprove of [[], ["note"]]) {
+    const h = await harness({scopes: ONE, autoApprove});
+    await h.submit(create("New"));
+    assert.equal((await h.card()).changesUnasked, autoApprove.length ? true : undefined);
+  }
 });
 
 test("a name that is taken while the batch waits refuses it, and nothing is created or moved (#26)", async () => {
@@ -326,12 +411,15 @@ test("random batches that create contexts leave no tab lost or double, and no em
     const where = {Work: ["w1", "w2", "w3"], Trip: ["t1", "t2"]};
     const made = [];
     const operations = [];
+    // The same name for the eye, written another way.
+    const alike = name =>
+      pick([name, name.toUpperCase(), `${name}\u200b`, name.replace(" ", " \u2060 "), name.replace("e", "\u00ade")]);
     for (let count = 2 + Math.floor(random() * 6); count; count--) {
       if (random() < 0.35) {
         const name = `New ${made.length}`;
         made.push(name);
         where[name] = [];
-        operations.push(create(name, pick([undefined, "Note"])));
+        operations.push(create(alike(name), pick([undefined, "Note"])));
         continue;
       }
       const from = pick(Object.keys(where).filter(name => where[name].length));
@@ -341,7 +429,25 @@ test("random batches that create contexts leave no tab lost or double, and no em
       where[to].push(id);
       operations.push(move(from, to, id));
     }
+    // The operations name a context as its create does.
+    const written = new Map(operations.flatMap(({type, name}) => (type === "create" ? [[nameKey(name), name]] : [])));
+    for (const operation of operations) {
+      for (const field of ["source", "destination"]) {
+        const name = operation[field] && written.get(nameKey(operation[field]));
+        if (name) operation[field] = name;
+      }
+    }
+    // One more context that looks like another one is refused, wherever it is in the batch.
+    const twin = create(alike(pick([...Object.keys(where), "Secret"])));
+    const refused = await h.submit(...operations, twin);
+    assert.ok(["conflict", "invalid_params"].includes(refused.error?.code), `seed ${seed}: ${JSON.stringify(twin)}`);
     const batch = await h.submit(...operations);
+    assert.ok(batch.result, `seed ${seed}: ${JSON.stringify(batch)}`);
+    for (const operation of operations) {
+      for (const field of ["name", "source", "destination"])
+        if (operation[field]) operation[field] = cleanName(operation[field]);
+    }
+    for (const [at, name] of made.entries()) made[at] = cleanName(written.get(nameKey(name)));
     const failsAt = random() < 0.5 ? Math.floor(random() * operations.length) : -1;
     const {set} = h.firefox.browser.storage.local;
     let added = false;

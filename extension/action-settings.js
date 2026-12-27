@@ -63,7 +63,10 @@ function actionStepGroups(record) {
       group.append(tabs);
     }
     if (op.type === "create") {
-      if (record.givesAccess) group.append(actionText("p", t("actionCreateAccess")));
+      if (record.givesAccess) {
+        const access = record.changesUnasked ? t("actionCreateAccessUnasked") : t("actionCreateAccess");
+        group.append(actionText("p", access));
+      }
       if (op.note) group.append(actionText("p", t("actionNewNote")), actionText("pre", plainLines(op.note)));
     } else if (op.note !== undefined) {
       const original = op.tabId

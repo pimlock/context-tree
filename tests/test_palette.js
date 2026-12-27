@@ -374,6 +374,7 @@ async function palette({
     "search-preferences.js",
     "data-consent.js",
     "search-match.js",
+    "context-names.js",
     "shortcuts.js",
     "keep-keyboard.js",
     "key-caps.js",
@@ -2276,7 +2277,9 @@ test("rename checks names, renames any context, and names an unnamed window", as
   h.type("here");
   assert.match(h.get("preview").textContent, /already in use/);
   h.key("Enter");
-  assert.deepEqual(h.sent("context.rename"), []);
+  h.type("He\u200bre");
+  h.key("Enter");
+  assert.deepEqual(h.sent("context.rename"), [], "nor a name that only looks the same (#26)");
   h.type("  Reference ");
   h.key("Enter");
   await settle();
@@ -2544,6 +2547,8 @@ test("Move to… offers a new context named by the typed text and moves the tabs
   assert.deepEqual(h.labels(), ["Trip"], "an existing name is not offered as a new context");
   h.type("docs");
   assert.deepEqual(h.labels(), [], "the source context's own name is taken too");
+  h.type("do\u00adcs");
+  assert.deepEqual(h.labels(), [], "and so is what looks like it (#26)");
   h.type("n".repeat(81));
   assert.deepEqual(h.labels(), []);
   h.type("  Reading list ");

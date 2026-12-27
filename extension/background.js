@@ -803,7 +803,7 @@ function namedContext(items, window, input) {
   const name = typeof input === "string" ? input.trim() : "";
   invariant(name && name.length <= 80, "nameLength");
   invariant(
-    !Object.values(items).some(item => item.id !== window.contextId && item.name.toLowerCase() === name.toLowerCase()),
+    !Object.values(items).some(item => item.id !== window.contextId && isSameName(item.name, name)),
     "nameInUse",
   );
   return {...items[window.contextId], id: window.contextId ?? crypto.randomUUID(), name};

@@ -245,7 +245,7 @@ test("a tool's level and exceptions are saved at once, starting from the access 
   assert.match(text(card()), /doesn’t ask for: Close tabs & archive contexts, Edit notes/);
 
   await button(card(), "Don’t ask").onclick();
-  assert.deepEqual(state.clients[0].autoApprove, ["move", "close", "note", "reparent", "create"]);
+  assert.deepEqual(state.clients[0].autoApprove, ["move", "close", "note", "reparent"]);
   assert.match(text(card()), /Undo is not guaranteed/);
   assert.equal(checkbox(card(), "Close tabs & archive contexts"), undefined);
   await button(card(), "Read only").onclick();
@@ -1204,31 +1204,124 @@ test("the approval card names a new context, says what the tool may do with it, 
       ]),
     ],
   };
-  const state = {clients: [], actions: [record, {...record, id: "a2", givesAccess: undefined}], contexts: []};
+  const state = {
+    clients: [],
+    actions: [record, {...record, id: "a2", givesAccess: undefined}, {...record, id: "a3", changesUnasked: true}],
+    contexts: [],
+  };
   const {browser} = settingsBrowser(state);
   const {get} = page(["action-settings.js", "client-settings.js"], browser);
   await settle();
-  const [card, all] = get("action-queue").children;
+  const [card, all, unasked] = get("action-queue").children;
   assert.match(
     fullText(card),
-    /1\. Create the context "AI research"\..*may use it afterwards.*Note:.*Papers.*2\. Move 1 tab from "Inbox" to "AI research".*Agents/s,
+    /1\. Create the context "AI research"\..*can also read this context and ask to change it, with the tabs you add later.*Note:.*Papers.*2\. Move 1 tab from "Inbox" to "AI research".*Agents/s,
   );
   assert.doesNotMatch(fullText(card), /Current note|Replacement note/);
-  assert.doesNotMatch(fullText(all), /may use it afterwards/);
+  assert.doesNotMatch(fullText(all), /Afterwards this tool/);
+  assert.match(fullText(unasked), /can also read this context and change it/);
 });
 
-test("a tool that asked for nothing before asks for new contexts: its level says so (#26)", async () => {
+test("a tool that asks only before it creates contexts keeps Don’t ask, and says so (#26)", async () => {
   const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
-  const autoApprove = ["move", "close", "note", "reparent"];
-  const {browser} = settingsBrowser({
-    clients: [{id: "c1", name: "Agent", state: "paired", code: "x", scopes, autoApprove}],
+  const state = {
+    clients: [
+      {
+        id: "c1",
+        name: "Agent",
+        state: "paired",
+        code: "x",
+        scopes,
+        autoApprove: ["move", "close", "note", "reparent"],
+      },
+    ],
     actions: [],
     contexts: [],
-  });
+  };
+  const {browser} = settingsBrowser(state);
   const {get} = page(["action-settings.js", "client-settings.js"], browser);
   await settle();
-  const [card] = get("client-list").children;
-  assert.equal(button(card, "Ask first").attributes["aria-pressed"], "true");
-  assert.equal(checkbox(card, "Create contexts & use them").checked, false);
-  assert.equal(checkbox(card, "Move tabs & branches").checked, true);
+  const card = () => get("client-list").children[0];
+  const label = "Create contexts, then read & change them";
+  const toggle = (name, checked) => {
+    const input = checkbox(card(), name);
+    input.checked = checked;
+    return input.onchange();
+  };
+  const level = () =>
+    ["Read only", "Ask first", "Don’t ask"].find(name => button(card(), name).attributes["aria-pressed"] === "true");
+  const hint = /It still asks before it creates a context/;
+  assert.equal(level(), "Don’t ask");
+  assert.equal(get("tools-summary").textContent, "1 never asks");
+  assert.match(text(card()), hint);
+  assert.match(text(card()), /Can close tabs and replace notes on its own/);
+  assert.equal(checkbox(card(), label).checked, false);
+  assert.equal(checkbox(card(), "Move tabs & branches"), undefined);
+
+  await toggle(label, true);
+  assert.deepEqual(state.clients[0].autoApprove, ["move", "close", "note", "reparent", "create"]);
+  assert.equal(level(), "Don’t ask");
+  assert.doesNotMatch(text(card()), hint);
+
+  // The levels never tick it.
+  await button(card(), "Ask first").onclick();
+  assert.deepEqual(state.clients[0].autoApprove, []);
+  assert.doesNotMatch(text(card()), /on its own/);
+  await button(card(), "Don’t ask").onclick();
+  assert.deepEqual(state.clients[0].autoApprove, ["move", "close", "note", "reparent"]);
+
+  // The warning goes by what is ticked, not by the level.
+  await button(card(), "Ask first").onclick();
+  await toggle("Edit notes", true);
+  assert.equal(level(), "Ask first");
+  assert.match(text(card()), /Can replace notes on its own/);
+  await toggle("Close tabs & archive contexts", true);
+  assert.match(text(card()), /Can close tabs and replace notes on its own/);
+  await toggle("Edit notes", false);
+  assert.match(text(card()), /Can close tabs on its own/);
+  await toggle(label, true);
+  await button(card(), "Don’t ask").onclick();
+  assert.ok(state.clients[0].autoApprove.includes("create"), "a choice that the user made stays");
+});
+
+test("a pairing request says that Don’t ask still asks before it creates contexts (#26)", async () => {
+  const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
+  const autoApprove = ["move", "close", "note", "reparent"];
+  for (const [had, wanted, isHidden] of [
+    [null, autoApprove, false],
+    [autoApprove, autoApprove, false],
+    [[...autoApprove, "create"], [...autoApprove, "create"], true],
+  ]) {
+    const {browser, messages} = settingsBrowser({
+      clients: [
+        ...(had ? [{id: "c1", name: "Agent", state: "paired", code: "x", scopes, autoApprove: had}] : []),
+        {
+          id: "c2",
+          name: "Agent",
+          state: "pending",
+          code: "y",
+          write: true,
+          expiresAt: 1e15,
+          ...(had && {replaces: "c1"}),
+        },
+      ],
+      actions: [],
+      contexts: [],
+    });
+    const {get} = page(["action-settings.js", "client-settings.js"], browser);
+    await settle();
+    const [request] = get("client-pairings").children;
+    const all = element => [element, ...[...(element.children ?? [])].flatMap(all)];
+    const level = all(request).find(({tagName}) => /select/i.test(tagName ?? ""));
+    const hint = all(request).find(({textContent}) => /^It still asks before/.test(textContent ?? ""));
+    if (!had) {
+      assert.equal(hint.hidden, true, "not for Ask first");
+      checkbox(request, "All contexts, now and later").checked = true;
+      level.value = "auto";
+      level.onchange();
+    }
+    assert.equal(hint.hidden, isHidden);
+    await button(request, "Approve").onclick();
+    assert.deepEqual(messages.find(message => message.apiSettings === "approve-pairing").autoApprove, wanted);
+  }
 });

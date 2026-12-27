@@ -178,7 +178,8 @@ const ERROR_MESSAGES = Object.freeze({
   apiAccessLost: "This tool lost the access these changes need, so the rest of the batch was stopped.",
   apiDestinationNotFound:
     "Context not found. Use the exact name or ID of a context this client may read. To move tabs to a new context, add a create operation before the move.",
-  apiNameInUse: "The name “$1” is already in use. Use that context, or choose another name.",
+  apiNameInUse:
+    "The name “$1” is already in use, or looks the same as one. If this client cannot see that context, for example because it is archived, choose another name.",
   apiNameRepeated: "This batch creates “$1” twice. Create it once.",
   apiCreateCount: "A batch can create at most 10 contexts.",
   createdRemoved: "New contexts that got no tabs were removed again: $1.",

@@ -4998,7 +4998,7 @@
     "message": "A batch cannot change a context after archiving it."
   },
   "actionCapabilityCreate": {
-    "message": "Create contexts & use them"
+    "message": "Create contexts, then read & change them"
   },
   "actionStepCreate": {
     "message": "Create the context \"$CONTEXT$\".",
@@ -5009,7 +5009,7 @@
     }
   },
   "actionCreateAccess": {
-    "message": "This tool may use it afterwards, like the contexts you chose for it."
+    "message": "Afterwards this tool can also read this context and ask to change it, with the tabs you add later."
   },
   "actionNewNote": {
     "message": "Note:"
@@ -5026,7 +5026,7 @@
     "message": "Context not found. Use the exact name or ID of a context this client may read. To move tabs to a new context, add a create operation before the move."
   },
   "error_apiNameInUse": {
-    "message": "The name “$NAME$” is already in use. Use that context, or choose another name.",
+    "message": "The name “$NAME$” is already in use, or looks the same as one. If this client cannot see that context, for example because it is archived, choose another name.",
     "placeholders": {
       "name": {
         "content": "$1"
@@ -5051,5 +5051,20 @@
         "content": "$1"
       }
     }
+  },
+  "actionCreateAccessUnasked": {
+    "message": "Afterwards this tool can also read this context and change it, with the tabs you add later. It asks only for the changes it also asks for elsewhere."
+  },
+  "clientStillAsksToCreate": {
+    "message": "It still asks before it creates a context."
+  },
+  "clientAsksToCreate": {
+    "message": "asks before it creates a context"
+  },
+  "clientAutoCloses": {
+    "message": "Can close tabs on its own. Undo is not guaranteed."
+  },
+  "clientAutoNotes": {
+    "message": "Can replace notes on its own. Undo is not guaranteed."
   }
 }

@@ -6094,7 +6094,7 @@
     "message": "Pakiet nie może zmieniać kontekstu po jego zarchiwizowaniu."
   },
   "actionCapabilityCreate": {
-    "message": "Tworzenie kontekstów i korzystanie z nich"
+    "message": "Tworzenie kontekstów, a potem ich odczyt i zmiany"
   },
   "actionStepCreate": {
     "message": "Utwórz kontekst „$CONTEXT$”.",
@@ -6105,7 +6105,7 @@
     }
   },
   "actionCreateAccess": {
-    "message": "To narzędzie będzie mogło z niego korzystać tak jak z wybranych przez Ciebie kontekstów."
+    "message": "Potem to narzędzie będzie też mogło czytać ten kontekst i prosić o jego zmiany, także z kartami, które dodasz później."
   },
   "actionNewNote": {
     "message": "Notatka:"
@@ -6122,7 +6122,7 @@
     "message": "Nie znaleziono kontekstu. Użyj dokładnej nazwy lub identyfikatora kontekstu, który ten klient może czytać. Aby przenieść karty do nowego kontekstu, dodaj przed przeniesieniem operację create."
   },
   "error_apiNameInUse": {
-    "message": "Nazwa „$NAME$” jest już zajęta. Użyj tego kontekstu albo wybierz inną nazwę.",
+    "message": "Nazwa „$NAME$” jest już zajęta albo wygląda tak samo jak zajęta. Jeśli ten klient nie widzi tego kontekstu, na przykład dlatego, że jest w archiwum, wybierz inną nazwę.",
     "placeholders": {
       "name": {
         "content": "$1"
@@ -6147,5 +6147,20 @@
         "content": "$1"
       }
     }
+  },
+  "actionCreateAccessUnasked": {
+    "message": "Potem to narzędzie będzie też mogło czytać i zmieniać ten kontekst, także z kartami, które dodasz później. Zapyta tylko o te zmiany, o które pyta też gdzie indziej."
+  },
+  "clientStillAsksToCreate": {
+    "message": "Nadal pyta przed utworzeniem kontekstu."
+  },
+  "clientAsksToCreate": {
+    "message": "pyta przed utworzeniem kontekstu"
+  },
+  "clientAutoCloses": {
+    "message": "Może samo zamykać karty. Cofnięcie nie jest gwarantowane."
+  },
+  "clientAutoNotes": {
+    "message": "Może samo zastępować notatki. Cofnięcie nie jest gwarantowane."
   }
 }

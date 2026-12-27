@@ -538,7 +538,7 @@ const API_SCHEMA = JSON.parse(String.raw`{
       }
     },
     "CreateOperation": {
-      "description": "Create a context without tabs. It is saved, not open. Later operations in the same batch can use its name, for example as the destination of a move. The name must not be in use, whatever its case. Direction marks and control characters are removed, and something visible must be left. At most 10 in a batch. When a batch fails before it moved a tab into a context that it created for one, that context is removed again. Extensions up to 0.32.1 refuse it with invalid_params.",
+      "description": "Create a context without tabs. It is saved, not open. Later operations in the same batch can use its name, for example as the destination of a move. The name must not be in use, also not in the archive or in another waiting batch. Names that look the same count as the same: whatever their case, their spaces and characters that show nothing. Such characters are removed, and something visible must be left. The receipt has the name as it was saved. At most 10 in a batch. When a batch fails before it moved a tab into a context that it created for one, that context is removed again. Extensions up to 0.32.1 refuse it with invalid_params.",
       "type": "object",
       "additionalProperties": false,
       "required": [

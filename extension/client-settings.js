@@ -9,6 +9,7 @@ const clientStatus = document.getElementById("clients-status");
 const actionQueue = document.getElementById("action-queue");
 const actionStatus = document.getElementById("action-status");
 const CHANGE_TYPES = ["move", "close", "note", "reparent", "create"];
+const LEVEL_TYPES = CHANGE_TYPES.filter(type => type !== "create");
 // A batch that takes another's place in the queue waits this long before its buttons work, so a click aimed at the
 // card that just left cannot approve the new one.
 const ACTION_ARM_MS = 1000;
@@ -53,14 +54,32 @@ function changeTypeLabel(type) {
   }[type];
 }
 
-// How a client's changes are handled: it makes none, each batch asks first, or they all run without asking.
+// How a client's changes are handled: it makes none, each batch asks first, or they run without asking. Creating contexts
+// is no part of a level: it asks until the user ticks it by itself.
 function accessLevel({scopes, autoApprove = []}) {
   if (!scopes.write) return "read";
-  return autoApprove.length === CHANGE_TYPES.length ? "auto" : "ask";
+  return LEVEL_TYPES.every(type => autoApprove.includes(type)) ? "auto" : "ask";
 }
 
-function levelAccess(level) {
-  return {write: level !== "read", autoApprove: level === "auto" ? [...CHANGE_TYPES] : []};
+function levelAccess(level, {autoApprove = []} = {}) {
+  const isAuto = level === "auto";
+  return {write: level !== "read", autoApprove: isAuto ? withTypes(autoApprove, LEVEL_TYPES, true) : []};
+}
+
+function withTypes(autoApprove, types, checked) {
+  return CHANGE_TYPES.filter(type => (types.includes(type) ? checked : autoApprove.includes(type)));
+}
+
+function asksToCreate(client) {
+  return accessLevel(client) === "auto" && !client.autoApprove.includes("create");
+}
+
+// What the client can do to tabs and notes without asking, or null.
+function unaskedWarning({scopes, autoApprove = []}) {
+  const [close, note] = ["close", "note"].map(type => scopes.write && autoApprove.includes(type));
+  if (close && note) return t("clientAutoWarning");
+  if (close) return t("clientAutoCloses");
+  return note ? t("clientAutoNotes") : null;
 }
 
 function levelLabel(level) {
@@ -98,6 +117,7 @@ function accessSummary(client) {
   return [
     scopeSummary(client.scopes),
     ...(some ? [t("clientSkips", autoApprove.map(changeTypeLabel).join(", "))] : []),
+    ...(asksToCreate(client) ? [t("clientAsksToCreate")] : []),
   ].join(" · ");
 }
 
@@ -171,8 +191,15 @@ function pairingCard(client, contexts, current, approvesEverything) {
   level.value = accessLevel({scopes: {write}, autoApprove: current?.autoApprove});
   const levelRow = clientElement("label", undefined, "level-choice");
   levelRow.append(t("clientMay"), level);
+  const keeps = () => current && level.value === accessLevel(current);
+  const chosen = () => (keeps() ? (current.autoApprove ?? []) : levelAccess(level.value, current).autoApprove);
+  const createHint = clientElement("p", t("clientStillAsksToCreate"), "description");
+  level.onchange = () => {
+    createHint.hidden = !asksToCreate({scopes: {write: level.value !== "read"}, autoApprove: chosen()});
+  };
+  level.onchange();
   const form = clientElement("div", undefined, "client-scopes");
-  form.append(...choices.rows, levelRow);
+  form.append(...choices.rows, levelRow, createHint);
   // While everything is approved automatically, there is nothing to choose. This is what the client has afterwards.
   const later = {
     scopes: {...(current ? start : {...none, allContexts: true}), write},
@@ -180,17 +207,15 @@ function pairingCard(client, contexts, current, approvesEverything) {
   };
   const access = () => {
     if (approvesEverything) return later;
-    const {write: mayWrite, autoApprove} = levelAccess(level.value);
     return {
       scopes: {
         allContexts: choices.all.input.checked,
         contextIds: choices.boxes.filter(box => box.input.checked).map(box => box.input.value),
         parked: choices.parked.input.checked,
         notes: choices.notes.input.checked,
-        write: mayWrite,
+        write: level.value !== "read",
       },
-      autoApprove:
-        level.value === "ask" && current && accessLevel(current) === "ask" ? (current.autoApprove ?? []) : autoApprove,
+      autoApprove: chosen(),
     };
   };
   card.append(
@@ -287,7 +312,7 @@ function clientCard(client, contexts) {
   levels.setAttribute("aria-label", t("clientChangesBy", client.name));
   for (const level of ["read", "ask", "auto"]) {
     const button = clientButton(levelLabel(level), "", () => {
-      if (level !== current) return updateClient(client.id, access => ({...access, ...levelAccess(level)}));
+      if (level !== current) return updateClient(client.id, access => ({...access, ...levelAccess(level, access)}));
     });
     button.setAttribute("aria-pressed", String(level === current));
     button.focusKey = level === current ? "level" : `level-${level}`;
@@ -325,14 +350,14 @@ function clientCard(client, contexts) {
   const sees = clientElement("div");
   sees.append(clientElement("h4", t("clientSees")), ...choices.rows);
   columns.append(sees);
-  if (current === "ask") {
+  if (current !== "read") {
     const skips = clientElement("div");
     skips.append(clientElement("h4", t("clientSkipAsking")));
-    for (const type of CHANGE_TYPES) {
+    for (const type of current === "ask" ? CHANGE_TYPES : ["create"]) {
       const {row, input} = clientCheck(changeTypeLabel(type), client.autoApprove?.includes(type) === true, type);
       save(input, (access, checked) => ({
         ...access,
-        autoApprove: CHANGE_TYPES.filter(item => (item === type ? checked : access.autoApprove.includes(item))),
+        autoApprove: withTypes(access.autoApprove, [type], checked),
       }));
       skips.append(row);
     }
@@ -340,7 +365,13 @@ function clientCard(client, contexts) {
   }
   details.append(summary, columns, removeButton(client));
   card.edit = details;
-  card.append(heading, ...(current === "auto" ? [clientElement("p", t("clientAutoWarning"), "warning")] : []), details);
+  const warning = unaskedWarning(client);
+  card.append(
+    heading,
+    ...(warning ? [clientElement("p", warning, "warning")] : []),
+    ...(asksToCreate(client) ? [clientElement("p", t("clientStillAsksToCreate"), "description level-note")] : []),
+    details,
+  );
   return card;
 }
 

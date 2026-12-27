@@ -1493,7 +1493,7 @@ function renameProblem(name) {
   const context = step.context;
   if (!name) return t("paletteEnterName");
   if (name.length > 80) return t("paletteNameTooLong");
-  if (contexts.some(other => other !== context && other.name.toLowerCase() === name.toLowerCase())) {
+  if (contexts.some(other => other !== context && isSameName(other.name, name))) {
     return t("paletteNameInUse", name);
   }
   return "";
@@ -1602,8 +1602,7 @@ function commitMoveTo(destination) {
 // The typed text as a new destination, when it is a valid name no context uses yet.
 function newContextDestination() {
   const name = search.value.trim();
-  if (!name || name.length > 80 || contexts.some(context => context.name.toLowerCase() === name.toLowerCase()))
-    return [];
+  if (!name || name.length > 80 || contexts.some(context => isSameName(context.name, name))) return [];
   return [
     {
       kind: "new-destination",

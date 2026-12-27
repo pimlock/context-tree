@@ -59,6 +59,8 @@ export default async function createContext(ctx) {
   // Refused at once.
   for (const [operations, reason] of [
     [[{type: "create", name: "inbox"}], /“inbox” is already in use/],
+    // The tool may not read this one. The two would look the same in every list.
+    [[{type: "create", name: "Taxes\u200b"}], /“Taxes” is already in use/],
     [[move("Agents")], /add a create operation before the move/],
   ]) {
     const refused = await apply(operations);
@@ -158,6 +160,30 @@ export default async function createContext(ctx) {
   await ctx.shot(settings, "tool-access-420");
   await settings.$eval("#action-status", item => item.scrollIntoView({block: "center"}));
   await ctx.shot(settings, "failed-420");
+
+  // Don't ask leaves only creating contexts to tick.
+  await settings.click("#client-list .segmented button:last-child");
+  await until(() => document.querySelector("#client-list .segmented button:last-child").ariaPressed === "true");
+  const still = await message("clientStillAsksToCreate");
+  await until(text => document.querySelector("#client-list .level-note")?.textContent === text, still);
+  assert.equal(await ctx.text(settings, "#client-list .warning"), await message("clientAutoWarning"));
+  await settings.$eval("#client-list", item => item.scrollIntoView());
+  await ctx.shot(settings, "does-not-ask-420");
+  await ctx.colorScheme(settings, "light");
+  await ctx.shot(settings, "does-not-ask-420-light");
+  await ctx.colorScheme(settings, "dark");
+  await settings.evaluate(async () => browser.tabs.setZoom((await browser.tabs.getCurrent()).id, 2));
+  await settings.$eval("#client-list .warning", item => item.scrollIntoView());
+  await ctx.shot(settings, "does-not-ask-420-zoom-200");
+  await settings.evaluate(async () => browser.tabs.setZoom((await browser.tabs.getCurrent()).id, 1));
+  const asked = await apply([{type: "create", name: "Later"}], "--json");
+  assert.equal(asked.status, 4, "creating still asks");
+  await settings.waitForSelector(card);
+  assert.ok((await ctx.text(settings, card)).includes(await message("actionCreateAccessUnasked")));
+  await show("card-unasked-420");
+  await until(selector => !document.querySelector(selector).disabled, `${card} .actions button:not(.primary)`);
+  await settings.click(`${card} .actions button:not(.primary)`);
+  await until(selector => !document.querySelector(selector), card);
 
   const events = await ctx.openExtensionPage("events.html", {width: 720, height: 600});
   await events.waitForSelector(".event");

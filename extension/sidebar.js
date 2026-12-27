@@ -428,8 +428,8 @@ function showMoveTitle() {
 function newMoveContext() {
   const name = $("move-search").value.trim();
   if (!name || name.length > 80) return [];
-  const taken = [savedContextName ?? "", ...moveTargets.map(context => context.name)].some(
-    other => other.toLowerCase() === name.toLowerCase(),
+  const taken = [savedContextName ?? "", ...moveTargets.map(context => context.name)].some(other =>
+    isSameName(other, name),
   );
   return taken ? [] : [{newName: name, name}];
 }
@@ -2902,8 +2902,7 @@ function setRenaming(on, park = false) {
 // Like the palette, a name in use is rejected before the park question. The field's maxlength keeps names to 80.
 let nameProblemShown = false;
 function nameInUse(name) {
-  const lower = name.toLowerCase();
-  return moveTargets.some(context => context.name.toLowerCase() === lower);
+  return moveTargets.some(context => isSameName(context.name, name));
 }
 
 function clearNameProblem() {

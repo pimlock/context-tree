@@ -138,7 +138,7 @@ main:not([data-bridge]) .needs-connection, main:is([data-bridge="off"], [data-br
 .segmented button { min-height: 30px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 6px; }
 .segmented button:hover { color: var(--text); }
 .segmented button[aria-pressed="true"] { color: var(--text); font-weight: 600; background: var(--card); border-color: var(--line); }
-.client-card > .warning { padding: 0 18px 10px 72px; }
+.client-card > :is(.warning, .level-note) { padding: 0 18px 10px 72px; }
 #client-list details > * { padding-inline: 72px 18px; }
 #client-list summary { width: fit-content; max-width: 100%; padding-bottom: 14px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
 .client-access { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 18px 28px; }
@@ -242,7 +242,7 @@ body:has(#approval-screen:target) .settings-layout { display: block; padding: 24
   .tab-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
-  #client-list details > *, .client-card:not(.pairing) > .warning:not(.lost-tabs) { padding-inline-start: 18px; }
+  #client-list details > *, .client-card:not(.pairing) > :is(.warning, .level-note):not(.lost-tabs) { padding-inline-start: 18px; }
   #client-list details > button { margin-inline-start: 7px; padding-inline: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {

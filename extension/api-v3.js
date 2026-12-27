@@ -469,36 +469,46 @@ async function storeApiAction(record) {
 
 // A create operation with the id that its context gets. The name is saved as the card shows it. `created` has the names
 // that the batch creates before it, name -> id.
-function newContext({type, name: given, note}, items, created) {
-  const name = toolName(given);
+function newContext({type, name: given, note}, taken, created) {
+  const name = cleanName(given);
   invariant(name && name.length <= 80, "nameLength");
-  const isSame = other => other.toLowerCase() === name.toLowerCase();
-  invariant(![...created.keys()].some(isSame), "apiNameRepeated", name);
-  checkNameFree(items, name);
+  invariant(![...created.keys()].some(other => isSameName(other, name)), "apiNameRepeated", name);
+  checkNameFree(taken, name);
   invariant(created.size < API_CREATE_LIMIT, "apiCreateCount");
   const contextId = crypto.randomUUID();
   created.set(name, contextId);
   return {type, name, contextId, ...(note && {note})};
 }
 
-// An id counts too, as operations name a context by either.
-function checkNameFree(items, name) {
-  const isTaken = Object.values(items).some(item => item.id === name || item.name.toLowerCase() === name.toLowerCase());
-  invariant(!isTaken, "apiNameInUse", name);
+// What a tool's new context can't be called: the user must be able to tell it from every other context, also from one that
+// comes back from the archive. An id counts too, as operations name a context by either.
+async function takenNames() {
+  const [items, archived] = await Promise.all([contexts(), archivedContexts()]);
+  return [...Object.values(items), ...Object.values(archived)].flatMap(({id, name}) => [id, name]);
+}
+
+// The names that batches waiting for the user or running would create.
+async function requestedNames() {
+  const waiting = Object.values(await apiActions()).filter(record => API_OPEN_STATES.has(actionState(record)));
+  return waiting.flatMap(({steps}) => steps.flatMap(({operation: {type, name}}) => (type === "create" ? [name] : [])));
+}
+
+function checkNameFree(taken, name) {
+  invariant(!taken.some(other => isSameName(other, name)), "apiNameInUse", name);
 }
 
 // Contexts are named by id or exact name, and only within the client's scope, or are created earlier in the batch. Notes
 // need the notes scope.
 async function normalizeOperations(client, inputs) {
-  const items = await contexts();
+  const taken = [...(await takenNames()), ...(await requestedNames())];
   const created = new Map();
   const resolve = async (reference, isDestination) =>
-    created.get(toolName(reference)) ?? (await resolveContext(client, reference, isDestination)).context.id;
+    created.get(cleanName(reference)) ?? (await resolveContext(client, reference, isDestination)).context.id;
   const normalized = [];
   for (const input of inputs) {
     if (input.note !== undefined) invariant(client.scopes.notes, "apiNoNotes");
     if (input.type === "create") {
-      normalized.push(newContext(input, items, created));
+      normalized.push(newContext(input, taken, created));
       continue;
     }
     const {source, destination, context, ...params} = input;
@@ -679,7 +689,12 @@ async function executeApiAction(record) {
     record.steps,
     async current => {
       if (!API_OPEN_STATES.has(current.state)) {
-        if (current.state === "failed") await removeUnusedContexts(current).catch(() => {});
+        if (current.state === "failed") {
+          // A window that closes meanwhile makes the first try fail.
+          await removeUnusedContexts(current)
+            .catch(() => removeUnusedContexts(current))
+            .catch(() => {});
+        }
         await giveCreatedContexts(current).catch(() => {});
         current.contexts = await finishedContexts(current).catch(() => []);
         current.steps = current.steps.map(({operation, tabs}) => ({operation, tabs}));
@@ -731,6 +746,7 @@ async function submitAction(client, params, handle = {}) {
   // While everything is approved for all tools, no tool gets more than it has afterwards.
   if (created.size && !client.scopes.allContexts && (!automatic || automatic.approvalMode === "policy")) {
     record.givesAccess = true;
+    if (autoApproved(client).length) record.changesUnasked = true;
   }
   invariant(JSON.stringify(record).length <= 500000, "actionTooLarge");
   if (!automatic) {
@@ -811,8 +827,8 @@ async function approveApiAction(id) {
       {},
       clientCanSee,
     ));
-    const items = await contexts();
-    for (const {operation} of steps) if (operation.type === "create") checkNameFree(items, operation.name);
+    const taken = await takenNames();
+    for (const {operation} of steps) if (operation.type === "create") checkNameFree(taken, operation.name);
     // A tab put in a split view since then would take along the other one, which the card does not list.
     const joined = steps.find((step, index) => step.tabs.length > record.steps[index].tabs.length);
     const changed =

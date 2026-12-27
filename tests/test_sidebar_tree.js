@@ -2369,6 +2369,11 @@ test("the park name step checks the name before asking, and Esc returns to the P
   for (let i = 0; i < 5; i++) await settle();
   assert.notEqual(dialog.open, true, "a name in use is not confirmed");
   assert.equal(get("status").textContent, "“taken” is already in use.");
+  get("name").value = "tak\u200ben";
+  get("name").oninput();
+  get("name-form").onsubmit({preventDefault() {}});
+  for (let i = 0; i < 5; i++) await settle();
+  assert.match(get("status").textContent, /is already in use/, "nor one that only looks the same (#26)");
   assert.equal(page.document.activeElement, get("name"));
   assert.deepEqual(parked(page), []);
   get("name").value = "Errands";
