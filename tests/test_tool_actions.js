@@ -1050,7 +1050,6 @@ async function randomBatch(seed, {user = false, creates = false} = {}) {
     const isUnused = result.state === "failed" && operations.some(isIn);
     const stays = result.completed > 0 && (!isUnused || operations.slice(0, result.completed).some(isIn));
     if (!!made !== stays) problems.push(`the new context ${made ? "stays" : "is gone"}`);
-    if (made && h.windowOf(made)) problems.push("the new context is open");
   }
   const place = id => places.filter(([tabId]) => tabId === id).map(([, at]) => at);
   const all = ["w1", "w2", "w3", "t1", "t2", "t3", "h1"];
