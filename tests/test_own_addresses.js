@@ -60,7 +60,7 @@ test("a saved tab that one of the pages opened at a part of Settings opens again
   assert.ok(links.has("clients-heading") && links.has("approve-everything") && links.has("action-heading"));
   const opened = await reopen([...links.keys()].map(id => `moz-extension://test/options.html#${id}`));
   const expected = [...links.values()].map(pane => `moz-extension://test/options.html#${pane}`);
-  assert.deepEqual(opened, expected, "a new link has to be added to TOOLS_LINKS");
+  assert.deepEqual(opened, expected, "a new link has to be added to SETTINGS_LINKS");
 });
 
 test("everything else in the address of a saved page is left out", async () => {
@@ -127,8 +127,10 @@ async function settingsAt(id, note, hash = id) {
     createComment: () => new HtmlElement("#comment", {}),
     addEventListener() {},
   };
+  const pressed = [];
   for (const element of all) {
     element.isConnected = true;
+    element.click = () => pressed.push(element.id);
     element.scrollIntoView = () => {};
     element.focus = () => {
       document.activeElement = element;
@@ -165,7 +167,7 @@ async function settingsAt(id, note, hash = id) {
   const focused = document.activeElement.id;
   if (!note) document.getElementById(id).focus();
   listeners.load();
-  return {focused, afterLoad: document.activeElement.id, stored};
+  return {focused, afterLoad: document.activeElement.id, stored, pressed};
 }
 
 const controls = html()
@@ -176,21 +178,23 @@ const controls = html()
 test("the address of Settings gives no control the focus, whichever it names", async () => {
   assert.ok(controls.length > 30, `${controls.length} controls`);
   for (const id of controls) {
-    const {focused, afterLoad} = await settingsAt(id);
-    assert.deepEqual([focused, afterLoad], ["", ""], `#${id}`);
+    const {focused, afterLoad, pressed} = await settingsAt(id);
+    assert.deepEqual([focused, afterLoad, pressed], ["", "", []], `#${id}`);
     const encoded = `%${id.charCodeAt(0).toString(16)}${id.slice(1).replaceAll("-", "%2D")}`;
     const second = await settingsAt(id, undefined, encoded);
     assert.deepEqual([second.focused, second.afterLoad], ["", ""], `#${encoded}`);
   }
 });
 
-test("only the palette's note gives a control the focus, once, and only these two", async () => {
-  // Both give tools more. A control added here has to be one that a command of the palette leads to.
-  const led = ["approve-everything", "data-consent-allow"];
+test("only the palette's note gives a control the focus or presses it, once, and only these", async () => {
+  // Two of them give tools more. A control added here has to be one that a command of the palette leads to.
+  const led = ["approve-everything", "data-consent-allow", "save-contexts", "load-contexts"];
   for (const id of controls) {
-    const {focused, afterLoad, stored} = await settingsAt(id, {id, at: Date.now()});
+    const {focused, afterLoad, stored, pressed} = await settingsAt(id, {id, at: Date.now()});
     const expected = led.includes(id) ? id : "";
     assert.deepEqual([focused, afterLoad], [expected, expected], `#${id}`);
+    // Its command says that it saves the file, which changes nothing.
+    assert.deepEqual(pressed, id === "save-contexts" ? [id] : [], `#${id}`);
     if (expected) assert.deepEqual(stored, {}, "the note is used up");
   }
   const other = await settingsAt("approve-everything", {id: "data-consent-allow", at: Date.now()});

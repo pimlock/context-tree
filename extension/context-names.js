@@ -57,6 +57,11 @@ function lookAlike(names, name) {
   return used && !isEqualName(used, name) ? used : undefined;
 }
 
+// The start of a text, at most `length` long, and never with half an emoji at its end.
+function cutText(text, length) {
+  return text.length > length ? text.slice(0, length).replace(/[\ud800-\udbff]$/, "") : text;
+}
+
 // A name that the user chose, without letters that show nothing.
 function withoutHiddenText(name) {
   return between(name, FLAG, part => part.replace(HIDDEN_LETTER, ""));
@@ -71,4 +76,4 @@ function cleanName(name) {
 }
 
 if (typeof module === "object" && module.exports)
-  module.exports = {nameKey, isEqualName, usedName, lookAlike, withoutHiddenText, cleanName};
+  module.exports = {nameKey, isEqualName, usedName, lookAlike, cutText, withoutHiddenText, cleanName};

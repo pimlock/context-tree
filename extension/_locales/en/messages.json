@@ -5088,5 +5088,334 @@
         "content": "$2"
       }
     }
+  },
+  "commandSaveContexts": {
+    "message": "Save all contexts to a file…"
+  },
+  "commandSaveContextsDetail": {
+    "message": "Open, parked and archived ones, to keep a copy or take them along."
+  },
+  "commandLoadContexts": {
+    "message": "Load contexts from a file…"
+  },
+  "commandLoadContextsDetail": {
+    "message": "Shows what is in the file, then adds the contexts you choose."
+  },
+  "fileKeywords": {
+    "message": "save load all contexts file export import backup copy restore move computer download json"
+  },
+  "fileSaveDescription": {
+    "message": "Open, parked and archived contexts, with their notes. Windows without a name, settings and connected tools are left out. The file is readable text with all addresses and notes, so keep it somewhere safe."
+  },
+  "fileSave": {
+    "message": "Save file"
+  },
+  "fileLoadDescription": {
+    "message": "You see what is in the file and choose what to add. Your contexts stay as they are, and nothing opens."
+  },
+  "fileChoose": {
+    "message": "Choose file…"
+  },
+  "fileSaving": {
+    "message": "Saving…"
+  },
+  "fileSaved": {
+    "message": "Created $FILE$ with $CONTENT$. It is saved like any other download.",
+    "placeholders": {
+      "file": {
+        "content": "$1"
+      },
+      "content": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileNothingToSave": {
+    "message": "There are no contexts to save yet. Name a window to make one."
+  },
+  "fileSavedTooLarge": {
+    "message": "This file is too large to be loaded again in one go. Delete contexts you no longer need, then save again."
+  },
+  "fileContextCount_one": {
+    "message": "$COUNT$ context",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileContextCount_other": {
+    "message": "$COUNT$ contexts",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileArchivedCount_one": {
+    "message": "$COUNT$ archived context",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileArchivedCount_other": {
+    "message": "$COUNT$ archived contexts",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "filePreview": {
+    "message": "What is in $FILE$",
+    "placeholders": {
+      "file": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileSavedOn": {
+    "message": "Saved $DATE$.",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "filePreviewHelp": {
+    "message": "Tick what to load. Contexts are added as parked ones."
+  },
+  "fileContexts": {
+    "message": "Contexts"
+  },
+  "fileHere": {
+    "message": "already here"
+  },
+  "fileHereArchived": {
+    "message": "already in the archive"
+  },
+  "fileNewName": {
+    "message": "will be named “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileCreateContainers_one": {
+    "message": "Create the missing container $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileCreateContainers_other": {
+    "message": "Create $COUNT$ missing containers: $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileMissingContainers_one": {
+    "message": "$COUNT$ tab was in a container that isn’t in this Firefox. Without a tick, it is added without a container.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMissingContainers_other": {
+    "message": "$COUNT$ tabs were in containers that aren’t in this Firefox. Without a tick, they are added without a container.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileNoContainers_one": {
+    "message": "$COUNT$ tab was in a container. This browser has none, so it is added without.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileNoContainers_other": {
+    "message": "$COUNT$ tabs were in containers. This browser has none, so they are added without.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileProblems_one": {
+    "message": "$COUNT$ entry can’t be loaded",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileProblems_other": {
+    "message": "$COUNT$ entries can’t be loaded",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMoreProblems_one": {
+    "message": "and $COUNT$ more",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileMoreProblems_other": {
+    "message": "and $COUNT$ more",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileProblemAddress": {
+    "message": "“$TITLE$” in “$CONTEXT$”: its address can’t be opened.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "context": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileProblemDamaged": {
+    "message": "“$TITLE$” in “$CONTEXT$”: its data is damaged.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "context": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileProblemLong": {
+    "message": "“$TITLE$” in “$CONTEXT$”: its title, note or address is too long.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "context": {
+        "content": "$2"
+      }
+    }
+  },
+  "fileProblemContext": {
+    "message": "The context “$CONTEXT$”: its data is damaged.",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileProblemGroup": {
+    "message": "A tab group in “$CONTEXT$”: its data is damaged. Its tabs load without the group.",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileProblemContainer": {
+    "message": "A container: its data is damaged. Its tabs load without it."
+  },
+  "fileUntitled": {
+    "message": "Untitled tab"
+  },
+  "fileUnnamed": {
+    "message": "Without a name"
+  },
+  "fileEmpty": {
+    "message": "There are no contexts to load in this file."
+  },
+  "fileLoad": {
+    "message": "Load"
+  },
+  "fileLoaded": {
+    "message": "Loaded $CONTENT$.",
+    "placeholders": {
+      "content": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileUndo": {
+    "message": "Undo"
+  },
+  "fileUndone": {
+    "message": "Undone. What was loaded is gone again."
+  },
+  "fileContainersKept_one": {
+    "message": "$COUNT$ new container stays, because it is in use.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "fileContainersKept_other": {
+    "message": "$COUNT$ new containers stay, because they are in use.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_fileNotContexts": {
+    "message": "This is not a file with contexts from Context Tree. Nothing was changed."
+  },
+  "error_fileDamaged": {
+    "message": "This file is damaged or incomplete, so it can't be read. Nothing was changed."
+  },
+  "error_fileTooNew": {
+    "message": "This file is from a newer version of Context Tree. Update Context Tree, then try again."
+  },
+  "error_fileTooLarge": {
+    "message": "This file is too large: Context Tree can load up to 50 MB, 5,000 contexts and 50,000 tabs at once. Nothing was changed."
+  },
+  "error_fileNothingChosen": {
+    "message": "Choose at least one context to load."
+  },
+  "error_fileContainer": {
+    "message": "Firefox could not create the container “$NAME$”, so nothing was loaded. Try again without creating containers.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_fileUndoChanged": {
+    "message": "“$NAME$” was opened or changed since, so nothing was undone.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "error_fileUndoGone": {
+    "message": "Some of the loaded contexts are no longer where they were, so nothing was undone."
   }
 }

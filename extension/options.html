@@ -14,6 +14,8 @@
   <script src="host-messages.js" defer></script>
   <script src="tab-preferences.js" defer></script>
   <script src="options.js" defer></script>
+  <script src="contexts-file.js" defer></script>
+  <script src="contexts-file-settings.js" defer></script>
   <script src="search-match.js" defer></script>
   <script src="settings-focus.js" defer></script>
   <script src="settings-pages.js" defer></script>
@@ -154,6 +156,18 @@
             <span class="row-text"><strong data-i18n="optionsFollowMoves"></strong><span id="follow-moved-tabs-description" class="description" data-i18n="optionsFollowMovesDescription"></span></span>
             <input id="follow-moved-tabs" type="checkbox" role="switch" aria-describedby="follow-moved-tabs-description" disabled>
           </label>
+        </div>
+        <div id="contexts-file" class="card">
+          <div class="row file-row" data-search data-i18n-keywords="fileKeywords">
+            <span class="row-text"><strong data-i18n="commandSaveContexts"></strong><span id="save-contexts-description" class="description" data-i18n="fileSaveDescription"></span></span>
+            <button id="save-contexts" type="button" aria-describedby="save-contexts-description" data-i18n="fileSave"></button>
+          </div>
+          <div class="row file-row" data-search data-i18n-keywords="fileKeywords">
+            <span class="row-text"><strong data-i18n="commandLoadContexts"></strong><span id="load-contexts-description" class="description" data-i18n="fileLoadDescription"></span></span>
+            <button id="load-contexts" type="button" aria-describedby="load-contexts-description" data-i18n="fileChoose"></button>
+          </div>
+          <p id="contexts-file-status" class="file-status" role="status" tabindex="-1"></p>
+          <div id="contexts-file-panel" class="file-panel" hidden></div>
         </div>
       </section>
       <section id="search" class="pane" aria-labelledby="search-title" hidden>

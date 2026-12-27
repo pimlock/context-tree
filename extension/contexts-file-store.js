@@ -1,0 +1,270 @@
+"use strict";
+
+// Saves all contexts to a file, and loads contexts from one, for Settings (contexts-file-settings.js). Only the
+// extension's own pages can ask for it: no request of the local API leads here.
+//
+// Loading adds contexts, parked or in the archive, in one write. It changes nothing that is there and opens nothing.
+// Everything loaded gets new IDs, so it can't be taken for something that is open, saved, closed, or allowed to a tool.
+
+// What the file holds of the add-on's storage.
+async function savedContexts() {
+  const [items, archived, usage, containers] = await Promise.all([
+    contexts(),
+    archivedContexts(),
+    usageFor(CONTEXT_USAGE_KEY),
+    browser.contextualIdentities.query({}),
+  ]);
+  return {items, archived, usage, containers};
+}
+
+async function createContextsFile() {
+  // So that open contexts are in the file as they are now.
+  await saveOpenContexts((await openWindows()).flatMap(win => (win.contextId ? [win.id] : [])));
+  const {items, archived, usage, containers} = await savedContexts();
+  const file = await buildContextsFile({
+    contexts: Object.values(items),
+    archived: Object.values(archived),
+    usage,
+    containers,
+    version: browser.runtime.getManifest().version,
+  });
+  const text = `${JSON.stringify(file, null, 2)}\n`;
+  // Read again as if it was to be loaded, so that the user learns now if something of it would be missing then.
+  let problems = {count: 0, list: []};
+  let isTooLarge = false;
+  try {
+    ({problems} = await readContextsFile(parseContextsFile(text)));
+  } catch (error) {
+    if (error.code !== "fileTooLarge") throw error;
+    isTooLarge = true;
+  }
+  return {
+    text,
+    name: `context-tree-${analyticsDayKey(new Date())}.json`,
+    contexts: file.contexts.length,
+    archived: file.archive.length,
+    tabs: tabCount([...file.contexts, ...file.archive]),
+    problems,
+    isTooLarge,
+  };
+}
+
+function tabCount(list) {
+  return list.reduce((sum, {tabs}) => sum + tabs.length, 0);
+}
+
+// The container here of each one in the file: file ID -> cookie store ID. Two that look the same are taken in their order.
+function matchContainers(listed, existing) {
+  const free = [...existing];
+  const matches = new Map();
+  for (const container of listed) {
+    const index = free.findIndex(item => containerKey(item) === containerKey(container));
+    if (index >= 0) matches.set(container.id, free.splice(index, 1)[0].cookieStoreId);
+  }
+  return matches;
+}
+
+// Where each context of the file is already, unchanged: fingerprint -> [{name, place}].
+async function contextsHere({items, archived, containers}) {
+  const pause = pacer();
+  const here = new Map();
+  const listed = containers.map(({name, color, icon}, index) => ({id: index + 1, name, color, icon}));
+  const containerIds = new Map(containers.map(({cookieStoreId}, index) => [cookieStoreId, index + 1]));
+  for (const [place, list] of Object.entries({contexts: items, archive: archived})) {
+    for (const context of Object.values(list)) {
+      // Written and read once, so that both sides went the same way.
+      const read = await readContext(
+        fileContext(context, containerIds),
+        new Set(containerIds.values()),
+        () => {},
+        pause,
+      );
+      if (read) {
+        const key = contextFingerprint(read, listed);
+        here.set(key, [...(here.get(key) ?? []), {name: read.name, place}]);
+      }
+      await pause();
+    }
+  }
+  return here;
+}
+
+// A context loaded before can have got a number.
+function isNameOrNumbered(name, original) {
+  const number = / \(\d+\)$/.exec(name)?.[0];
+  return name === original || (number && name === cutText(original, 80 - number.length) + number);
+}
+
+// What Settings shows before anything is loaded.
+async function previewContextsFile({text}) {
+  const file = await readContextsFile(parseContextsFile(text));
+  const saved = await savedContexts();
+  const [here, matches] = [await contextsHere(saved), matchContainers(file.containers, saved.containers)];
+  const places = new Map(file.containers.map(({id}, index) => [id, index]));
+  const row = (context, isArchive) => {
+    const {name, tabs} = context;
+    const same = here
+      .get(contextFingerprint(context, file.containers))
+      ?.filter(other => isNameOrNumbered(other.name, name));
+    const place = isArchive ? "archive" : "contexts";
+    const newName = isArchive ? name : freeName(saved.items, name);
+    const missing = {};
+    for (const {container} of tabs) {
+      if (container === null || matches.has(container)) continue;
+      const index = places.get(container);
+      missing[index] = (missing[index] ?? 0) + 1;
+    }
+    return {
+      name,
+      tabs: tabs.length,
+      ...(same?.length && {here: (same.find(other => other.place === place) ?? same[0]).place}),
+      ...(newName !== name && {newName}),
+      ...(Object.keys(missing).length && {missing}),
+    };
+  };
+  return {
+    savedAt: file.savedAt && new Date(file.savedAt).toISOString(),
+    contexts: file.contexts.map(context => row(context, false)),
+    archive: file.archive.map(context => row(context, true)),
+    // The containers of the file, for `missing`, which has the number of tabs by the place in this list.
+    containers: file.containers.map(({name}) => name),
+    canCreateContainers: Boolean(browser.runtime.getBrowserInfo),
+    problems: file.problems,
+  };
+}
+
+// Firefox's own group IDs come from the clock and are far below these.
+function newGroupId() {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return 2 ** 52 + (high % 2 ** 20) * 2 ** 32 + low;
+}
+
+// The context as it is stored, with new IDs. `stores` has the cookie store of each container.
+function storedContext(context, stores) {
+  const ids = new Map(context.tabs.map(({id}) => [id, crypto.randomUUID()]));
+  const groupIds = new Map(context.groups.map(({id}) => [id, newGroupId()]));
+  return {
+    id: crypto.randomUUID(),
+    name: context.name,
+    ...(context.note && {note: context.note}),
+    ...(context.groups.length && {groups: context.groups.map(group => ({...group, id: groupIds.get(group.id)}))}),
+    ...(context.savedAt && {savedAt: new Date(Math.min(context.savedAt, Date.now())).toISOString()}),
+    tabs: context.tabs.map(({container, groupId, ...node}) => ({
+      ...node,
+      id: ids.get(node.id),
+      parentId: ids.get(node.parentId) ?? null,
+      cookieStoreId: stores.get(container) ?? NO_CONTAINER,
+      ...(groupId && {groupId: groupIds.get(groupId)}),
+    })),
+  };
+}
+
+// Creates the containers of the file that these contexts need and that are missing here. Returns them as Firefox has them.
+async function createMissingContainers(file, chosen, matches) {
+  const used = new Set(chosen.flatMap(({tabs}) => tabs.map(node => node.container)));
+  const keys = new Set(file.containers.filter(({id}) => used.has(id)).map(containerKey));
+  const created = [];
+  for (const container of file.containers) {
+    if (matches.has(container.id) || !keys.has(containerKey(container))) continue;
+    const {name, color, icon} = container;
+    try {
+      const {cookieStoreId} = await browser.contextualIdentities.create({name, color, icon});
+      created.push({cookieStoreId, name, color, icon});
+      matches.set(container.id, cookieStoreId);
+    } catch {
+      await removeContainers(created);
+      throw contextTreeError("fileContainer", name);
+    }
+  }
+  return created;
+}
+
+async function removeContainers(containers) {
+  for (const {cookieStoreId} of containers) await browser.contextualIdentities.remove(cookieStoreId).catch(() => {});
+}
+
+// Adds the chosen contexts of the file. `contexts` and `archive` are their places in the preview.
+async function loadContextsFile({text, contexts: places, archive: archivePlaces, createContainers}) {
+  const file = await readContextsFile(parseContextsFile(text));
+  const choose = (list, indexes) => list.filter((_, index) => Array.isArray(indexes) && indexes.includes(index));
+  const [chosen, chosenArchive] = [choose(file.contexts, places), choose(file.archive, archivePlaces)];
+  const all = [...chosen, ...chosenArchive];
+  invariant(all.length, "fileNothingChosen");
+  const {items, archived, usage, containers} = await savedContexts();
+  const matches = matchContainers(file.containers, containers);
+  const created = createContainers === true ? await createMissingContainers(file, all, matches) : [];
+  const [next, nextArchive, nextUsage] = [{...items}, {...archived}, {...usage}];
+  const loaded = {contexts: {}, archive: {}};
+  for (const context of chosen) {
+    const stored = storedContext({...context, name: freeName(next, context.name)}, matches);
+    next[stored.id] = stored;
+    if (context.lastUsedAt) nextUsage[stored.id] = context.lastUsedAt;
+    loaded.contexts[stored.id] = await contextDigest(stored);
+  }
+  for (const context of chosenArchive) {
+    const stored = {...storedContext(context, matches), archivedAt: context.archivedAt ?? Date.now()};
+    nextArchive[stored.id] = stored;
+    loaded.archive[stored.id] = await contextDigest(stored);
+  }
+  try {
+    // One write, so that all of it is there or nothing.
+    await browser.storage.local.set({[DATA_KEY]: next, [ARCHIVE_KEY]: nextArchive, [CONTEXT_USAGE_KEY]: nextUsage});
+  } catch (error) {
+    await removeContainers(created);
+    throw error;
+  }
+  return {
+    contexts: chosen.length,
+    archived: chosenArchive.length,
+    tabs: tabCount(all),
+    problems: file.problems,
+    undo: {...loaded, containers: created},
+  };
+}
+
+// Chrome gives stored objects back with their fields in another order.
+function contextDigest(context) {
+  return tokenDigest(SchemaCheck.canonical(context));
+}
+
+// Takes away what loadContextsFile added, unless something of it is gone, open or changed since.
+async function undoContextsFile({contexts: loaded = {}, archive: loadedArchive = {}, containers = []}) {
+  const {items, archived, usage} = await savedContexts();
+  const open = new Set((await openWindows()).map(win => win.contextId));
+  const removed = [];
+  for (const [list, digests] of [
+    [items, loaded],
+    [archived, loadedArchive],
+  ]) {
+    for (const [id, digest] of Object.entries(digests)) {
+      invariant(Object.hasOwn(list, id), "fileUndoGone");
+      const isSame = !open.has(id) && (await contextDigest(list[id])) === digest;
+      invariant(isSame, "fileUndoChanged", list[id].name);
+      removed.push(list[id]);
+    }
+  }
+  for (const {id} of removed) for (const list of [items, archived, usage]) delete list[id];
+  await browser.storage.local.set({[DATA_KEY]: items, [ARCHIVE_KEY]: archived, [CONTEXT_USAGE_KEY]: usage});
+  for (const context of removed) Drafts.forgetContext(context);
+  const unused = await unusedContainers(containers, [...Object.values(items), ...Object.values(archived)]);
+  await removeContainers(unused);
+  return {containersKept: containers.length - unused.length};
+}
+
+// Those that are as they were created and that no tab is in: open, saved, or in the browser's list of closed ones. The
+// cookies of a container go with it.
+async function unusedContainers(containers, saved) {
+  if (!containers.length) return [];
+  const [existing, open, closed] = await Promise.all([
+    browser.contextualIdentities.query({}),
+    browser.tabs.query({}),
+    browser.sessions.getRecentlyClosed(),
+  ]);
+  const closedTabs = closed.flatMap(({tab, window}) => (tab ? [tab] : (window?.tabs ?? [])));
+  const tabs = [...open, ...closedTabs, ...saved.flatMap(context => context.tabs)];
+  const used = new Set(tabs.map(tab => tab.cookieStoreId));
+  const same = new Set(existing.map(container => container.cookieStoreId + containerKey(container)));
+  return containers.filter(
+    container => !used.has(container.cookieStoreId) && same.has(container.cookieStoreId + containerKey(container)),
+  );
+}

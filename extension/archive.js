@@ -114,7 +114,7 @@ function freeName(items, name) {
   let free = name;
   for (let number = 2; taken.has(nameKey(free)); number++) {
     const suffix = ` (${number})`;
-    free = name.slice(0, 80 - suffix.length) + suffix;
+    free = cutText(name, 80 - suffix.length) + suffix;
   }
   return free;
 }

@@ -197,6 +197,17 @@ const ERROR_MESSAGES = Object.freeze({
   dataNotAllowed:
     "Firefox does not allow Context Tree to share tabs with paired tools. Open Context Tree Settings → Tools and agents in Firefox and choose Allow in Firefox.",
   clientChanged: "The tool changed. Refresh the settings.",
+  // The file with all contexts
+  fileNotContexts: "This is not a file with contexts from Context Tree. Nothing was changed.",
+  fileDamaged: "This file is damaged or incomplete, so it can't be read. Nothing was changed.",
+  fileTooNew: "This file is from a newer version of Context Tree. Update Context Tree, then try again.",
+  fileTooLarge:
+    "This file is too large: Context Tree can load up to 50 MB, 5,000 contexts and 50,000 tabs at once. Nothing was changed.",
+  fileNothingChosen: "Choose at least one context to load.",
+  fileContainer:
+    "Firefox could not create the container “$1”, so nothing was loaded. Try again without creating containers.",
+  fileUndoChanged: "“$1” was opened or changed since, so nothing was undone.",
+  fileUndoGone: "Some of the loaded contexts are no longer where they were, so nothing was undone.",
   // Imports
   importEmpty: "An imported context needs at least one tab.",
   importContainers: "Container definitions must be an array.",
