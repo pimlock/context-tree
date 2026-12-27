@@ -3597,6 +3597,122 @@ for (const target of ["another context", "an empty context", "a new context", "a
   });
 }
 
+const twoContexts = () => ({
+  work: {id: "work", name: "Work", tabs: tree()},
+  trip: {id: "trip", name: "Trip", tabs: [tab("x", null, {active: true})]},
+});
+
+// As the user does it with the mouse. The last tab that leaves a window closes it.
+async function dragTo(h, id, windowId) {
+  const {id: tabId, windowId: oldWindowId} = native(h, id);
+  h.firefox.events.tabs.onDetached.fire(tabId, {oldWindowId, oldPosition: 0});
+  await h.firefox.browser.tabs.move(tabId, {windowId, index: -1});
+  if (!h.firefox.windows.has(oldWindowId)) h.firefox.events.windows.onRemoved.fire(oldWindowId);
+}
+
+async function closeFully(h, windowId) {
+  await closeWindow(h, windowId);
+  h.firefox.events.windows.onRemoved.fire(windowId);
+}
+
+test("a tab that the user dragged to another context is saved there only, also when its old window closes at once (#481)", async () => {
+  for (const wait of [0, 100, 700]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const windowId = windowOf(h);
+    await dragTo(h, "a", windowOf(h, "trip"));
+    await pass(h, wait);
+    await closeFully(h, windowId);
+    await pass(h, 20000);
+    assert.deepEqual(ids(h), ["root", "a1", "b", "other"]);
+    assert.deepEqual(ids(h, "trip"), ["x", "a"]);
+    // The window still counts as the current one when it comes back.
+    await h.firefox.browser.sessions.restore(`closed-window-${windowId}`);
+    await pass(h, 20000);
+    await isFollowed(h, windowOf(h));
+    assert.ok(!ids(h).includes("a"));
+  }
+});
+
+test("dragging every tab of a context to another one leaves it empty, and nothing is lost (#481)", async () => {
+  const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+  for (const id of ["root", "a", "a1", "b", "other"]) await dragTo(h, id, windowOf(h, "trip"));
+  await pass(h, 20000);
+  assert.deepEqual(ids(h), []);
+  assert.deepEqual(ids(h, "trip"), ["x", "root", "a", "a1", "b", "other"]);
+});
+
+test("tabs that had arrived when the source window of a move closes are saved in the new context only (#481)", async () => {
+  for (const calls of [1, 2, 3, 4]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const windowId = windowOf(h);
+    const {tabs} = h.firefox.browser;
+    const {move} = tabs;
+    let done = 0;
+    tabs.move = async (moving, where) => {
+      if (!h.firefox.windows.has(where.windowId)) throw new Error(`Invalid window ID: ${where.windowId}`);
+      const result = await move(moving, where);
+      if (++done === calls) await closeFully(h, windowId);
+      return result;
+    };
+    await h.request("tab.move", {windowId, tabIds: ["root"], includeDescendants: true, contextId: "trip"});
+    tabs.move = move;
+    await pass(h, 20000);
+    const arrived = h.firefox.windowTabs(windowOf(h, "trip")).map(item => item.metadata.id);
+    assert.ok(arrived.length > 1);
+    for (const id of ["root", "a", "a1", "b", "other"]) {
+      const isThere = arrived.includes(id);
+      assert.deepEqual(
+        [ids(h).includes(id), ids(h, "trip").includes(id)],
+        [!isThere, isThere],
+        `${id}, ${calls} calls`,
+      );
+    }
+  }
+});
+
+test("a tab that goes to a window without a name and from there to a context leaves the first one (#481)", async () => {
+  for (const isNamed of [false, true]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+    await dragTo(h, "other", unnamed);
+    await pass(h, 20000);
+    assert.ok(ids(h).includes("other"), "nothing else has it");
+    if (isNamed) await ask(h, "context.bind", {windowId: unnamed, name: "Third"});
+    else await dragTo(h, "other", windowOf(h, "trip"));
+    await pass(h, 20000);
+    assert.ok(!ids(h).includes("other"));
+    const places = Object.values(h.firefox.storage["contexts.v1"]).flatMap(({tabs}) => tabs.map(({id}) => id));
+    assert.equal(places.filter(id => id === "other").length, 1);
+  }
+});
+
+test("a tab that another context has saved already leaves the first one when that one's window closes (#481)", async () => {
+  const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+  const windowId = windowOf(h);
+  await dragTo(h, "other", [...h.firefox.windows.values()].find(win => !win.contextId).id);
+  await pass(h, 700);
+  await dragTo(h, "other", windowOf(h, "trip"));
+  await pass(h, 500);
+  assert.deepEqual([ids(h).includes("other"), ids(h, "trip").includes("other")], [true, true]);
+  await closeFully(h, windowId);
+  await pass(h, 6000);
+  assert.deepEqual([ids(h).includes("other"), ids(h, "trip").includes("other")], [false, true]);
+});
+
+test("a tab stays saved in its context when nothing else keeps it, whatever closes (#481)", async () => {
+  for (const what of ["both windows close at once", "the tab closes there", "it is only in a window without a name"]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const windowId = windowOf(h);
+    const [trip, unnamed] = [windowOf(h, "trip"), [...h.firefox.windows.values()].find(win => !win.contextId).id];
+    await dragTo(h, "other", what.startsWith("it is only") ? unnamed : trip);
+    if (what.startsWith("the tab")) await close(h, "other");
+    await closeFully(h, windowId);
+    if (what.startsWith("both")) await closeFully(h, trip);
+    await pass(h, 20000);
+    assert.ok(ids(h).includes("other"), what);
+  }
+});
+
 test("a tab that the user dragged to another context right before a restart is saved there only (#475)", async () => {
   const contexts = {
     work: {id: "work", name: "Work", tabs: tree()},

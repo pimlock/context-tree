@@ -63,6 +63,9 @@ const movedTabIds = new Map();
 const MOVED_KEY = "movedTabs";
 // Window ID -> a promise that ends when the stored list is in `movedTabIds`.
 const movedTabsRead = new Map();
+// Context ID -> those of its window that has closed since, and that the context still has saved. No window of the context
+// has to be open to save that they are gone. If the background stops before that, they stay saved.
+const tabsLeftBehind = new Map();
 // Native tab ID -> {page, salt, pinned, usedAt}: how a tab of an older window was when a save first looked at it, for a tab
 // that the context has from elsewhere. Auto-saves leave its page alone, so this tells what the user changed there since. It
 // is stored with the tab, and so holds after a restart. `usedAt` is its last use until then, without the one of a window
@@ -190,11 +193,56 @@ async function noteTabsLeave(windowId, contextId, tabs) {
   await storeMovedTabs(windowId);
 }
 
-// After another context was saved: its window can have tabs that this one still has saved, and that came from its window.
-async function saveMovedTabs() {
+// The window is closing.
+function keepMovedTabs(windowId) {
+  const contextId = savedWindows.get(windowId)?.contextId;
+  const moved = movedTabIds.get(windowId);
+  if (contextId && moved?.size) {
+    tabsLeftBehind.set(contextId, new Set([...(tabsLeftBehind.get(contextId) ?? []), ...moved]));
+    // The other contexts can have them already, and nothing else would ask for a save then.
+    for (const id of savedWindows.keys()) if (id !== windowId) noteWindowChange(id);
+  }
+  movedTabIds.delete(windowId);
+  movedTabsRead.delete(windowId);
+}
+
+// Takes the tabs that left a window before it closed out of its context, once another context has them. As that is not a
+// save of the context, its time stays, and with it which window is its current one. Returns whether anything changed.
+async function dropTabsLeftBehind(items, open, live) {
+  let changed = false;
+  for (const [contextId, left] of tabsLeftBehind) {
+    const context = items[contextId];
+    if (!context?.tabs.some(({id}) => left.has(id))) {
+      tabsLeftBehind.delete(contextId);
+      continue;
+    }
+    // Another window of the context can show the tab too.
+    const here = await tabsOf(await otherWindows(null, contextId));
+    const gone = new Set();
+    for (const id of left) if (!here.has(id) && (await open.savedElsewhere(id, contextId, items, live))) gone.add(id);
+    if (!gone.size) continue;
+    const tabs = pruneTree(context.tabs, id => !gone.has(id));
+    const activeId = (tabs.find(node => node.active) ?? tabs[0])?.id;
+    const {groups: saved, ...rest} = context;
+    const groups = groupsOf(tabs, saved);
+    items[contextId] = {
+      ...rest,
+      ...(groups.length && {groups}),
+      tabs: tabs.map(node => ({...node, active: node.id === activeId})),
+    };
+    changed = true;
+  }
+  return changed;
+}
+
+// After a save: a window that was not part of it, as only the `saved` ones were, can have lost tabs to a context that has
+// them now.
+async function saveMovedTabs(saved = []) {
+  if (![...movedTabIds].some(([windowId, moved]) => moved.size && !saved.includes(windowId))) return;
   const items = await contexts();
   const open = openTabFinder();
   for (const [windowId, moved] of movedTabIds) {
+    if (saved.includes(windowId) || returningWindows.has(windowId)) continue;
     const contextId = moved.size && (await contextIdOf(windowId));
     if (!contextId || !Object.hasOwn(items, contextId)) continue;
     for (const {id} of items[contextId].tabs) {
@@ -326,6 +374,7 @@ async function saveOpenContexts(windowIds) {
     items[contextId] = marked;
     changed = true;
   }
+  if (await dropTabsLeftBehind(items, open, live)) changed = true;
   if (changed) {
     for (const {windowId} of live) {
       // Its tabs disappeared while they were read. The context keeps what it had. The other windows are read again.
@@ -354,6 +403,7 @@ async function saveOpenContexts(windowIds) {
     await updateClosedByUser(windowId, items[contextId].tabs, here);
   }
   if (empty) await saveReturnedContexts();
+  await saveMovedTabs(windowIds);
   return changed;
 }
 
@@ -914,6 +964,7 @@ browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
   if (isWindowClosing) {
     closingWindows.add(windowId);
     changedWindows.delete(windowId);
+    keepMovedTabs(windowId);
     savedWindows.delete(windowId);
     closedInWindows.delete(windowId);
     return;
@@ -930,8 +981,7 @@ browser.windows.onRemoved.addListener(windowId => {
   closedInWindows.delete(windowId);
   userClosedTabs.delete(windowId);
   droppableTabs.delete(windowId);
-  movedTabIds.delete(windowId);
-  movedTabsRead.delete(windowId);
+  keepMovedTabs(windowId);
   savedWindows.delete(windowId);
 });
 // Changes that a background that stopped did not save.
