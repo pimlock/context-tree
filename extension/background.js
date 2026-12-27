@@ -2199,7 +2199,7 @@ browser.tabGroups.onUpdated.addListener(({windowId}) => {
 browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
   if (activeTabs.get(windowId) === tabId) activeTabs.delete(windowId);
   removedTabIds.add(tabId);
-  const node = cachedTabNode(tabId);
+  const node = closingTabNode(tabId);
   if (!isWindowClosing) rememberClosedPlace(windowId, tabId, node);
   if (node?.id && !isWindowClosing) {
     rememberClosedParent(node.id, node.parentId);

@@ -124,6 +124,7 @@
           "branchEnd",
           "BRANCH_UNDO_KEY",
           "cachedTabNode",
+          "closingTabNode",
           "copiedNode",
           "isStoredElsewhere",
           "readNewTabNode",

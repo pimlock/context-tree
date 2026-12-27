@@ -1818,6 +1818,49 @@ test("parking asks about a closed tab that was reopened, and that a crash loses 
   }
 });
 
+test("a tab that closes while its data are being written leaves the context, and parking asks nothing", async () => {
+  // Its last use is written when another tab is shown. That write can fail, as the tab is closing.
+  for (const fails of [false, true]) {
+    const h = await settled(setup());
+    const windowId = windowOf(h);
+    const {browser, events, tabs} = h.firefox;
+    const parent = await open(h, page("parent"), {windowId, active: true});
+    const child = await open(h, page("child"), {windowId});
+    const idOf = tabId => tabs.get(tabId).metadata.id;
+    const parentId = idOf(parent.id);
+    await ask(h, "tab.reparent", {windowId, tabId: idOf(child.id), parentId});
+    await pass(h, 700);
+    assert.equal(stored(h).tabs.find(({id}) => id === parentId).autoSaved, true);
+    const {setTabValue} = browser.sessions;
+    let write;
+    browser.sessions.setTabValue = async (tabId, ...rest) => {
+      if (tabId !== parent.id) return setTabValue(tabId, ...rest);
+      await new Promise(resolve => {
+        write = resolve;
+      });
+      if (fails) throw new Error(`Invalid tab ID: ${tabId}`);
+    };
+    for (const win of h.firefox.windows.values()) win.focused = win.id === windowId;
+    h.firefox.clock.advance(1000);
+    events.tabs.onActivated.fire({windowId, tabId: native(h, "root").id, previousTabId: parent.id});
+    for (let i = 0; i < 50 && !write; i++) await new Promise(resolve => setTimeout(resolve));
+    assert.ok(write, "it is being written");
+    if (fails) {
+      write();
+      await h.idle();
+    }
+    await browser.tabs.remove(parent.id);
+    write();
+    for (const wait of [0, 700, 20000]) {
+      await pass(h, wait);
+      assert.deepEqual(await dropsOf(h, windowId), [], `the write fails: ${fails}, ${wait} ms`);
+    }
+    assert.equal(nodeOf(h, parentId), undefined, "it is no longer saved");
+    const remembered = h.firefox.storage["closedTabParents.v1"] ?? [];
+    assert.ok(JSON.stringify(remembered).includes(parentId), "its child goes back under it when it is reopened");
+  }
+});
+
 const CLOSES = {
   "closes a tab": async (h, {tabId}) => {
     await h.firefox.browser.tabs.remove(tabId);

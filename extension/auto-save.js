@@ -732,7 +732,7 @@ browser.tabs.onActivated.addListener(({windowId}) => noteWindowChange(windowId, 
 browser.tabs.onDetached.addListener((tabId, info) => {
   if (!info) return;
   const {oldWindowId} = info;
-  const id = cachedTabNode(tabId)?.id;
+  const id = closingTabNode(tabId)?.id;
   if (isSource(oldWindowId, id, tabId)) {
     if (!movedTabIds.has(oldWindowId)) movedTabIds.set(oldWindowId, new Set());
     movedTabIds.get(oldWindowId).add(id);
@@ -741,7 +741,7 @@ browser.tabs.onDetached.addListener((tabId, info) => {
   noteWindowChange(oldWindowId);
 });
 browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
-  movedTabIds.get(newWindowId)?.delete(cachedTabNode(tabId)?.id);
+  movedTabIds.get(newWindowId)?.delete(closingTabNode(tabId)?.id);
   noteWindowChange(newWindowId);
 });
 browser.tabGroups.onUpdated.addListener(({windowId}) => noteWindowChange(windowId));
@@ -751,7 +751,7 @@ browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
   earlierUses.delete(tabId);
   userEdits.delete(tabId);
   addressTimes.delete(tabId);
-  const id = cachedTabNode(tabId)?.id;
+  const id = closingTabNode(tabId)?.id;
   // The window whose context has the tab's data: its own, or the one that the user dragged it out of.
   const from = isSource(windowId, id, tabId)
     ? windowId

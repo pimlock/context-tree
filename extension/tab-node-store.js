@@ -177,6 +177,7 @@ async function writeTabNode(tabId, fields) {
     tabNodeCache.set(tabId, entry);
   }
   const previous = entry.value;
+  entry.last = previous ?? entry.last;
   delete entry.value;
   const version = ++entry.version;
   let failure;
@@ -238,6 +239,14 @@ function cachedTabNode(tabId) {
 // The native ID of the open tab with this stable ID, as far as the cache knows.
 function cachedTabWithId(id) {
   for (const [tabId, {value}] of tabNodeCache) if (value && value.id === id) return tabId;
+}
+
+// What is known of a tab that closes. It can close while its value is being written, or after that has failed because it
+// was closing. A new tab can have been saved with an ID that is not stored yet.
+function closingTabNode(tabId) {
+  const node = cachedTabNode(tabId) ?? tabNodeCache.get(tabId)?.last;
+  const id = node?.id ?? assignedTabIds.get(tabId);
+  return id ? {...node, id} : undefined;
 }
 
 function forgetTabNode(tabId) {
