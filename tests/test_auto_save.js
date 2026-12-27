@@ -5,6 +5,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {createClock, createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {connectHost} = require("./helpers/native");
 
 const page = id => `https://example.com/${id}`;
 // root
@@ -1605,6 +1606,473 @@ test("parking one of two windows of a context keeps the saved tabs that the othe
       await pass(h, 20000);
       assert.ok(urls(h).includes(other));
     }
+  }
+});
+
+// Two windows of a context, both open: the newer one has the tab `later`, the older one `own`.
+async function twoWindows({tabs = tree(), groups = [], later = {}} = {}) {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs, ...(groups.length && {groups})},
+    home: {id: "home", name: "Home", tabs: [tab("h", null, {active: true})]},
+  };
+  const h = await settled(setup({contexts, live: ["home"]}));
+  parkedWindowsReopen(h);
+  const {windowId: first} = await ask(h, "context.open", {contextId: "work"});
+  await pass(h, 700);
+  await closeWindow(h, first);
+  h.firefox.events.windows.onRemoved.fire(first);
+  await pass(h, 700);
+  const {windowId: newer} = await ask(h, "context.open", {contextId: "work"});
+  await pass(h, 700);
+  await open(h, page("later"), {windowId: newer, title: "Later", ...later});
+  await pass(h, 700);
+  const older = await reopenWindow(h, first);
+  await pass(h, 12000);
+  await open(h, page("own"), {windowId: older, title: "Own"});
+  await pass(h, 700);
+  return {h, older, newer};
+}
+const TRIP = {id: 5, title: "Trip", color: "red", collapsed: false, note: "Plan"};
+test("parking one of two windows of a context saves one group and one selected tab (#465)", async () => {
+  for (const which of ["older", "newer"]) {
+    const tabs = tree().map(node => (["b", "other"].includes(node.id) ? {...node, parentId: null, groupId: 5} : node));
+    const {h, ...windows} = await twoWindows({tabs, groups: [TRIP]});
+    const {firefox} = h;
+    const grouped = firefox.windowTabs(windows.newer).find(({metadata}) => metadata.id === "b").groupId;
+    assert.ok(grouped > 0);
+    // Firefox brings the group back with the older window, under an ID of its own.
+    const inOlder = firefox.windowTabs(windows.older).filter(({metadata}) => ["b", "other"].includes(metadata.id));
+    const older = await firefox.browser.tabs.group({
+      tabIds: inOlder.map(({id}) => id),
+      createProperties: {windowId: windows.older},
+    });
+    await firefox.browser.tabGroups.update(older, {title: "Trip", color: "red"});
+    assert.notEqual(older, grouped);
+    const later = firefox.windowTabs(windows.newer).find(({url}) => url === page("later"));
+    await firefox.browser.tabs.group({groupId: grouped, tabIds: [later.id]});
+    // The newer window shows the new tab.
+    for (const {id} of firefox.windowTabs(windows.newer)) firefox.tabs.get(id).active = id === later.id;
+    firefox.events.tabs.onActivated.fire({windowId: windows.newer, tabId: later.id});
+    await pass(h, 20000);
+    assert.equal(stored(h).tabs.find(({url}) => url === page("later")).active, true);
+    await ask(h, "context.park", {windowId: windows[which]});
+    const {groups, tabs: saved} = stored(h);
+    assert.deepEqual(
+      groups.map(({title}) => title),
+      ["Trip"],
+      which,
+    );
+    const inTrip = saved.filter(node => node.groupId === groups[0].id).map(({url}) => url);
+    assert.deepEqual(inTrip.sort(), [page("b"), page("later"), page("other")]);
+    assert.equal(saved.filter(node => node.active).length, 1, `${which}: one selected tab`);
+  }
+});
+
+const archivedWork = h => h.firefox.storage["archivedContexts.v1"]?.work;
+for (const from of ["older", "newer"]) {
+  test(`archiving a context with two windows from the ${from} one closes both and keeps the newer pages and every tab (#466)`, async () => {
+    const {h, older, newer} = await twoWindows();
+    const {firefox} = h;
+    const inNewer = firefox.windowTabs(newer).find(({metadata}) => metadata.id === "b");
+    await update(h, inNewer.id, {url: page("newest"), title: "Newest"});
+    // The last tabs that no auto-save has saved yet.
+    await open(h, page("just now"), {windowId: older, title: "Just now"});
+    const windowId = from === "older" ? older : newer;
+    const listed = (await ask(h, "context.list", {windowId})).find(({id}) => id === "work");
+    assert.deepEqual(listed.archive, {windows: 2, windowId: newer, drops: []});
+    await ask(h, "context.archive", {windowId, contextId: "work", note: "Done"});
+    assert.deepEqual([firefox.windows.has(older), firefox.windows.has(newer)], [false, false]);
+    assert.equal(firefox.storage["contexts.v1"].work, undefined);
+    const {tabs, note} = archivedWork(h);
+    assert.equal(note, "Done");
+    assert.deepEqual(
+      tabs.map(({url}) => url).sort(),
+      ["root", "a", "a1", "newest", "other", "later", "own", "just now"].map(page).sort(),
+    );
+    assert.equal(tabs.filter(node => node.active).length, 1);
+    // Restored, it opens in one window.
+    await ask(h, "archive.restore", {contextId: "work"});
+    const {windowId: again} = await ask(h, "context.open", {contextId: "work"});
+    assert.equal(firefox.windowTabs(again).length, 8);
+    assert.equal([...firefox.windows.values()].filter(win => win.contextId === "work").length, 1);
+  });
+}
+
+test("archiving a context with two windows asks only about tabs that Firefox lost (#466)", async () => {
+  const {h, older, newer} = await twoWindows();
+  // The user closed a saved tab in the newer window: no question from either.
+  const other = h.firefox.windowTabs(newer).find(({metadata}) => metadata.id === "other");
+  await h.firefox.browser.tabs.remove(other.id);
+  await h.firefox.browser.tabs.remove(h.firefox.windowTabs(older).find(({metadata}) => metadata.id === "other").id);
+  await pass(h, 700);
+  // A crash lost another one.
+  h.firefox.tabs.delete(h.firefox.windowTabs(newer).find(({url}) => url === page("later")).id);
+  const again = await restart(h);
+  await pass(again, 20000);
+  const lost = stored(again).tabs.find(({url}) => url === page("later")).id;
+  for (const windowId of [older, newer]) {
+    const {archive} = (await ask(again, "context.list", {windowId})).find(({id}) => id === "work");
+    assert.deepEqual([archive.windowId, archive.drops.map(({id}) => id)], [newer, [lost]]);
+    const before = structuredClone(again.firefox.storage);
+    const reply = await again.request("context.archive", {windowId, contextId: "work", note: "Done"});
+    assert.equal(reply.code, "savedTabsNotOpen");
+    assert.deepEqual(again.firefox.storage, before);
+  }
+  await ask(again, "context.archive", {windowId: older, contextId: "work", drops: [lost]});
+  assert.deepEqual([again.firefox.windows.has(older), again.firefox.windows.has(newer)], [false, false]);
+});
+
+test("archiving takes what changed in a tab that only the older window has, also after a restart (#466)", async () => {
+  const {h: before, older, newer} = await twoWindows();
+  // A saved tab that the user closed in the newer window, where it had got a newer page. The older window still has it.
+  const other = before.firefox.windowTabs(newer).find(({metadata}) => metadata.id === "other");
+  await view(before, newer, other);
+  await update(before, other.id, {url: page("newer page"), title: "Newer page"});
+  await pass(before, 700);
+  await before.firefox.browser.tabs.remove(other.id);
+  await before.firefox.browser.tabs.remove(
+    before.firefox.windowTabs(newer).find(({metadata}) => metadata.id === "b").id,
+  );
+  await pass(before, 700);
+  const h = await restart(before);
+  await pass(h, 700);
+  const own = h.firefox.windowTabs(older).find(({url}) => url === page("own"));
+  await update(h, own.id, {url: page("own later"), title: "Own later"});
+  const b = h.firefox.windowTabs(older).find(({metadata}) => metadata.id === "b");
+  await ask(h, "tab.reparent", {windowId: older, tabId: "b", parentId: null});
+  await ask(h, "tab.pin", {windowId: older, tabId: "b", pinned: true});
+  await update(h, b.id, {url: page("b later"), title: "B later"});
+  await pass(h, 700);
+  await ask(h, "context.archive", {windowId: newer, contextId: "work"});
+  const byId = id => archivedWork(h).tabs.find(node => node.id === id);
+  assert.equal(byId(own.metadata.id).url, page("own later"));
+  assert.deepEqual([byId("b").url, byId("b").pinned], [page("b later"), true]);
+  assert.equal(byId("other").url, page("newer page"), "the older window's page is not newer");
+});
+
+test("no page's address is left in Firefox's session data for the tabs of an older window (#466)", async () => {
+  const {h: before, older, newer} = await twoWindows();
+  const h = await restart(before);
+  await pass(h, 700);
+  const {firefox} = h;
+  const own = firefox.windowTabs(older).find(({url}) => url === page("own"));
+  await update(h, own.id, {url: page("own later"), title: "Own later"});
+  await pass(h, 20000);
+  const values = [older, newer].flatMap(id => [
+    firefox.windows.get(id).values,
+    ...firefox.windowTabs(id).map(item => ({...item.metadata, ...item.values})),
+  ]);
+  const looks = values.flatMap(({firstLook}) => (firstLook ? [firstLook] : []));
+  assert.ok(looks.length >= 2);
+  for (const look of looks) {
+    assert.deepEqual(Object.keys(look).sort(), ["page", "pinned", "salt", "usedAt"]);
+    assert.match(look.page, /^[0-9a-f]{64}$/);
+  }
+  assert.doesNotMatch(JSON.stringify(values), /example\.com|https?:/, "names, notes and times only");
+  // What is left there can't be used to try out addresses: the secret is in the add-on's own storage.
+  const secret = firefox.storage["pageSecret.v1"];
+  assert.match(secret, /^[0-9a-f-]{36}$/);
+  assert.ok(!JSON.stringify(values).includes(secret));
+  assert.equal(new Set(looks.map(look => look.page)).size, looks.length);
+  // The same after another restart.
+  const again = await restart(h);
+  await pass(again, 700);
+  assert.equal(again.firefox.storage["pageSecret.v1"], secret);
+  await ask(again, "context.archive", {windowId: newer, contextId: "work"});
+  assert.equal(archivedWork(again).tabs.find(({id}) => id === own.metadata.id).url, page("own later"));
+});
+
+test("a tab that was pinned in the older window is archived without its group (#466)", async () => {
+  const {h, older, newer} = await twoWindows();
+  const {firefox} = h;
+  const {id: tabId} = await open(h, page("grouped"), {windowId: newer, title: "Grouped"});
+  const other = firefox.windowTabs(newer).find(({metadata}) => metadata.id === "other");
+  await ask(h, "group.create", {windowId: newer, tabIds: ["other"], title: "Trip", color: "red"});
+  await pass(h, 700);
+  assert.ok(nodeOf(h, "other").groupId);
+  await firefox.browser.tabs.remove(tabId);
+  await firefox.browser.tabs.remove(other.id);
+  await pass(h, 700);
+  assert.ok(nodeOf(h, "other").groupId, "it stays saved with its group");
+  await ask(h, "tab.pin", {windowId: older, tabId: "other", pinned: true});
+  await pass(h, 700);
+  await ask(h, "context.archive", {windowId: newer, contextId: "work"});
+  const {tabs, groups} = archivedWork(h);
+  const {pinned, groupId} = tabs.find(({id}) => id === "other");
+  assert.deepEqual([pinned, groupId ?? null, groups ?? []], [true, null, []]);
+});
+
+test("archiving keeps a name and a note that only the older window has for a tab of both (#466)", async () => {
+  const {h, older, newer} = await twoWindows();
+  const edit = (method, windowId, tabId, params) => ask(h, method, {windowId, tabId, ...params});
+  await edit("tab.note.set", older, "b", {note: "Honey"});
+  await edit("tab.name.set", older, "b", {name: "Bee"});
+  await edit("tab.note.set", older, "other", {note: "Old"});
+  await edit("tab.note.set", newer, "other", {note: "New"});
+  await edit("tab.name.set", older, "root", {name: "Old root"});
+  await edit("tab.name.set", newer, "root", {name: "New root"});
+  await pass(h, 700);
+  await ask(h, "context.archive", {windowId: newer, contextId: "work"});
+  const shown = id => {
+    const {label, title, note} = archivedWork(h).tabs.find(node => node.id === id);
+    return [label, title, note];
+  };
+  assert.deepEqual(shown("b"), ["Bee", "Bee", "Honey"]);
+  assert.deepEqual(shown("other").at(-1), "New");
+  assert.deepEqual(shown("root").slice(0, 2), ["New root", "New root"]);
+});
+
+for (const [stays, left] of [
+  ["older", ["older", "newer"]],
+  ["newer", ["newer"]],
+]) {
+  test(`a page that keeps the ${stays} of two windows open stops the archiving, and everything is saved (#466)`, async () => {
+    const {h, ...windows} = await twoWindows();
+    const {firefox} = h;
+    const {remove} = firefox.browser.windows;
+    firefox.browser.windows.remove = id => (id === windows[stays] ? new Promise(() => {}) : remove(id));
+    const asking = h.request("context.archive", {windowId: windows.newer, contextId: "work", note: "Done"});
+    for (let i = 0; i < 40; i++) {
+      await new Promise(resolve => setTimeout(resolve, 2));
+      for (const timer of h.timers.splice(0)) timer.run();
+    }
+    const reply = await asking;
+    assert.equal(reply.code, "windowNotArchived");
+    const shown = firefox.windowTabs(windows[stays]).find(({active}) => active).title;
+    assert.deepEqual(reply.params, [shown]);
+    assert.deepEqual(
+      Object.keys(windows)
+        .filter(name => firefox.windows.has(windows[name]))
+        .sort(),
+      [...left].sort(),
+    );
+    assert.equal(archivedWork(h), undefined);
+    const saved = stored(h).tabs.map(({url}) => url);
+    for (const id of ["root", "a", "a1", "b", "other", "later", "own"]) assert.ok(saved.includes(page(id)), id);
+    assert.equal(stored(h).note, "Done");
+    assert.deepEqual(await ask(h, "palette.notice", {windowId: windows[stays]}), {name: "Work", isArchive: true});
+  });
+}
+
+// Random changes in both windows, then the context is archived from one of them or by a tool, now and then before they were
+// saved. Each address and note has a number that counts up, so the later one is known.
+async function randomArchive(seed) {
+  const pick = random(seed);
+  let {h, ...windows} = await twoWindows();
+  const {firefox} = h;
+  let version = 0;
+  const numberOf = text => Number(/v(\d+)$/.exec(text ?? "")?.[1] ?? 0);
+  const pinnedIn = new Map();
+  const change = async () => {
+    const windowId = windows[pick(2) ? "older" : "newer"];
+    const items = firefox.windowTabs(windowId);
+    const item = items[pick(items.length)];
+    const choice = pick(6);
+    // The user looks at the tab that changes.
+    if (choice === 0 || choice > 2) await view(h, windowId, item);
+    if (choice === 0) await update(h, item.id, {url: page(`v${++version}`), title: `Page ${version}`});
+    else if (choice === 1) await open(h, page(`v${++version}`), {windowId, title: `Page ${version}`});
+    else if (choice === 2 && items.length > 1) await firefox.browser.tabs.remove(item.id);
+    else if (choice === 3) await h.request("tab.note.set", {windowId, tabId: item.metadata.id, note: `v${++version}`});
+    else if (choice === 4) {
+      const {ok} = await h.request("tab.pin", {windowId, tabId: item.metadata.id, pinned: !item.pinned});
+      const {id} = item.metadata;
+      if (ok) pinnedIn.set(id, pinnedIn.has(id) && pinnedIn.get(id) !== windowId ? null : windowId);
+    } else {
+      await h.idle();
+      h = await restart(h);
+      await pass(h, 700);
+    }
+  };
+  for (let i = pick(10); i; i--) {
+    await change();
+    if (pick(3)) await pass(h, pick(2) ? 100 : 6000);
+  }
+  await h.idle();
+  let listed;
+  let approve;
+  if (!pick(3)) {
+    const host = await connectHost(firefox, h);
+    const settings = (apiSettings, params = {}) => h.message("options.html", {apiSettings, ...params});
+    const client = host.client("Agent", {write: true});
+    await client.pair();
+    const [{id: clientId}] = (await settings("status")).result.clients;
+    const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
+    await settings("approve-pairing", {clientId, scopes, autoApprove: []});
+    const operations = [{type: "archive", context: "Work"}];
+    const {result, error} = await client.call("action.submit", {operations, idempotencyKey: "a".repeat(32)});
+    assert.ok(result, `seed ${seed}: ${JSON.stringify(error)}`);
+    const [{steps}] = (await settings("status")).result.actions;
+    listed = new Set(steps[0].tabs.map(({id, url}) => `${id} ${url}`));
+    for (let i = pick(3); i; i--) await h.firefox.browser.tabs.get(firefox.windowTabs(windows.older)[0].id).then(add);
+    approve = () => settings("approve-action", {actionId: result.actionId});
+    async function add() {
+      const windowId = windows[pick(2) ? "older" : "newer"];
+      const [item] = firefox.windowTabs(windowId);
+      if (pick(2)) await open(h, page(`v${++version}`), {windowId, title: `Page ${version}`});
+      else await update(h, item.id, {url: page(`v${++version}`), title: `Page ${version}`});
+    }
+  }
+  const shown = windowId => new Map(firefox.windowTabs(windowId).map(item => [item.metadata.id, item]));
+  const [older, newer] = [shown(windows.older), shown(windows.newer)];
+  const saved = new Map(stored(h).tabs.map(node => [node.id, node]));
+  if (approve) {
+    const unseen = [...older.values(), ...newer.values()].filter(
+      ({url, metadata}) => url !== "about:blank" && !listed.has(`${metadata.id} ${url}`),
+    );
+    await approve();
+    if (unseen.length) {
+      assert.equal(archivedWork(h), undefined, `seed ${seed}: archived ${unseen.map(({url}) => url)}, not on the card`);
+      assert.ok(firefox.windows.has(windows.older) && firefox.windows.has(windows.newer));
+      return;
+    }
+  } else await ask(h, "context.archive", {windowId: windows[pick(2) ? "older" : "newer"], contextId: "work"});
+  const {tabs} = archivedWork(h);
+  const byId = new Map(tabs.map(node => [node.id, node]));
+  assert.equal(byId.size, tabs.length, `seed ${seed}: each tab once`);
+  for (const id of new Set([...older.keys(), ...newer.keys()])) assert.ok(byId.has(id), `seed ${seed}: ${id}`);
+  for (const [id, {url, metadata}] of newer) {
+    const note = metadata.note || older.get(id)?.metadata.note || "";
+    assert.deepEqual([byId.get(id).url, byId.get(id).note], [url, note], `seed ${seed}: ${id}`);
+  }
+  for (const [id, {url, pinned, metadata}] of older) {
+    if (newer.has(id)) continue;
+    const kept = byId.get(id);
+    // When both windows changed it, the later use decides, which can be of the other page.
+    const [here, there] = [numberOf(url), numberOf(saved.get(id)?.url)];
+    const pages = here && there ? [here, there] : [Math.max(here, there)];
+    assert.ok(pages.includes(numberOf(kept.url)), `seed ${seed}: ${id}, only in the older window, shows ${kept.url}`);
+    // The newer window had the tab too when it was typed: that one's note counts, and else the older window's.
+    const notes = [saved.get(id)?.note || metadata.note || "", metadata.note || ""];
+    assert.ok(notes.includes(kept.note), `seed ${seed}: note of ${id}, only in the older window, is ${kept.note}`);
+    const isUsedLater = (saved.get(id)?.lastUsedAt ?? 0) > (metadata.lastUsedAt ?? 0);
+    if (pinnedIn.get(id) === windows.older && !isUsedLater)
+      assert.equal(byId.get(id).pinned, pinned, `seed ${seed}: pin of ${id}`);
+  }
+  assert.equal(tabs.filter(node => node.active).length, 1, `seed ${seed}: one selected tab`);
+  shownTree(tabs, `seed ${seed}`);
+  assert.equal([...firefox.windows.values()].filter(win => win.contextId === "work").length, 0);
+}
+test("random work in two windows of a context, and archiving it, loses no tab and no newer page (#466)", async () => {
+  for (let seed = 0; seed < 60; seed++) await randomArchive(seed);
+});
+
+test("parking asks about a closed tab that was reopened, and that a crash loses again (#464)", async () => {
+  const h = await settled(setup());
+  const windowId = windowOf(h);
+  await ask(h, "tab.close", {windowId, tabIds: ["a"], includeDescendants: true});
+  await pass(h, 20000);
+  assert.deepEqual(await dropsOf(h, windowId), [], "the user closed them");
+  // What Firefox has stored of the window.
+  const file = sessionFile(h);
+  await ask(h, "branch.undo");
+  await pass(h, 700);
+  assert.deepEqual(await dropsOf(h, windowId), []);
+  file();
+  const again = await restart(h);
+  await pass(again, 700);
+  assert.deepEqual((await dropsOf(again, windowId)).sort(), ["a", "a1"]);
+  assert.deepEqual(await ask(again, "context.open-missing", {windowId}), {opened: 2});
+  await pass(again, 700);
+  // Closed again by the user, also right before the window closes or the background stops: no question.
+  await ask(again, "tab.close", {windowId, tabIds: ["a"], includeDescendants: true});
+  await again.idle();
+  const last = await restart(again);
+  for (const wait of [0, 700, 20000]) {
+    await pass(last, wait);
+    assert.deepEqual(await dropsOf(last, windowId), [], `${wait} ms`);
+  }
+});
+
+test("a tab that closes while its data are being written leaves the context, and parking asks nothing", async () => {
+  // Its last use is written when another tab is shown. That write can fail, as the tab is closing.
+  for (const fails of [false, true]) {
+    const h = await settled(setup());
+    const windowId = windowOf(h);
+    const {browser, events, tabs} = h.firefox;
+    const parent = await open(h, page("parent"), {windowId, active: true});
+    const child = await open(h, page("child"), {windowId});
+    const idOf = tabId => tabs.get(tabId).metadata.id;
+    const parentId = idOf(parent.id);
+    await ask(h, "tab.reparent", {windowId, tabId: idOf(child.id), parentId});
+    await pass(h, 700);
+    assert.equal(stored(h).tabs.find(({id}) => id === parentId).autoSaved, true);
+    const {setTabValue} = browser.sessions;
+    let write;
+    browser.sessions.setTabValue = async (tabId, ...rest) => {
+      if (tabId !== parent.id) return setTabValue(tabId, ...rest);
+      await new Promise(resolve => {
+        write = resolve;
+      });
+      if (fails) throw new Error(`Invalid tab ID: ${tabId}`);
+    };
+    for (const win of h.firefox.windows.values()) win.focused = win.id === windowId;
+    h.firefox.clock.advance(1000);
+    events.tabs.onActivated.fire({windowId, tabId: native(h, "root").id, previousTabId: parent.id});
+    for (let i = 0; i < 50 && !write; i++) await new Promise(resolve => setTimeout(resolve));
+    assert.ok(write, "it is being written");
+    if (fails) {
+      write();
+      await h.idle();
+    }
+    await browser.tabs.remove(parent.id);
+    write();
+    for (const wait of [0, 700, 20000]) {
+      await pass(h, wait);
+      assert.deepEqual(await dropsOf(h, windowId), [], `the write fails: ${fails}, ${wait} ms`);
+    }
+    assert.equal(nodeOf(h, parentId), undefined, "it is no longer saved");
+    const remembered = h.firefox.storage["closedTabParents.v1"] ?? [];
+    assert.ok(JSON.stringify(remembered).includes(parentId), "its child goes back under it when it is reopened");
+  }
+});
+
+test("a saved tab that closes at any moment of an auto-save counts as closed (#464)", async () => {
+  let moments = 0;
+  for (let count = 1; ; count++) {
+    let h = await settled(setup());
+    const windowId = windowOf(h);
+    const {id: tabId} = native(h, "other");
+    let left = Infinity;
+    h.beforeCall = async () => {
+      if (--left) return;
+      await h.firefox.browser.tabs.remove(tabId);
+      h.firefox.clock.advance(5);
+    };
+    h = await restart(h);
+    await pass(h, 20000);
+    left = count;
+    await update(h, native(h, "b").id, {title: "Changed", url: page("changed")});
+    await pass(h, 700);
+    const isClosed = left <= 0;
+    left = Infinity;
+    if (!isClosed) break;
+    moments++;
+    for (const wait of [0, 700, 20000]) {
+      await pass(h, wait);
+      assert.deepEqual(await dropsOf(h, windowId), [], `closed at call ${count}, ${wait} ms`);
+    }
+    assert.ok(ids(h).includes("other"), "it stays saved");
+  }
+  assert.ok(moments >= 5, `${moments} moments`);
+});
+
+test("the list of closed tabs keeps the format that 0.32.1 reads (#464)", async () => {
+  const h = await settled(setup());
+  const windowId = windowOf(h);
+  await h.firefox.browser.tabs.remove(native(h, "other").id);
+  await pass(h, 700);
+  const {values} = h.firefox.windows.get(windowId);
+  assert.deepEqual(values.closedTabs, ["other"]);
+  // 0.32.1 changes only the list: it adds a tab that is closed there.
+  await h.firefox.browser.tabs.remove(native(h, "b").id);
+  await pass(h, 700);
+  values.closedTabs = ["other", "b"];
+  delete values.closedTabTimes;
+  const again = await restart(h);
+  for (const wait of [0, 700, 20000]) {
+    await pass(again, wait);
+    assert.deepEqual(await dropsOf(again, windowId), [], `${wait} ms`);
   }
 });
 

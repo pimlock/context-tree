@@ -519,6 +519,10 @@ async function contextRevision(tabs, note = "") {
 
 // The touched contexts whose touched tabs or context note changed since the batch was submitted, with their current revision.
 async function changedContexts(record) {
+  const sameOtherWindowsOf = async (batch, {id, windowId}) => {
+    const step = batch.steps.find(({operation}) => operation.type === "archive" && operation.contextId === id);
+    return !step || (await sameOtherWindows(step, windowId));
+  };
   const changed = [];
   for (const expected of record.touched) {
     const current = await actionContext(expected.id).catch(() => null);
@@ -527,6 +531,7 @@ async function changedContexts(record) {
     } else if (
       // Chrome's storage gives stored objects back with their keys sorted, so the order is not compared.
       apiCanonical(touchedTabs(current.tabs, expected.ids, expected.all)) !== apiCanonical(expected.tabs) ||
+      !(await sameOtherWindowsOf(record, current)) ||
       (expected.contextNote !== undefined && (current.note ?? "") !== expected.contextNote)
     ) {
       changed.push({
@@ -622,8 +627,7 @@ async function submitAction(client, params, handle = {}) {
   const {snapshots, steps, state} = await actionSteps(normalized, {}, clientCanSee);
   // Only the user can agree to lose saved tabs that an older window doesn't have.
   for (const {type, contextId} of normalized) {
-    const live = type === "archive" && (await openWindows()).find(win => win.contextId === contextId);
-    if (live) await checkParkingDrops(live.id, (await contexts())[contextId]);
+    if (type === "archive") await checkArchiveDrops(contextId);
   }
   const id = apiId();
   const record = {

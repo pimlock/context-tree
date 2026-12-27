@@ -189,6 +189,73 @@ test("a client cannot archive a context whose older window lacks saved tabs, onl
   );
 });
 
+test("a client's archive closes every window of the context, and the request says so (#466)", async () => {
+  const h = await withClient([]);
+  const {firefox} = h;
+  const other = tab("w2", null, {title: "Other", url: "https://example.com/other", active: true});
+  const {windowId} = firefox.openWindow([{url: other.url, title: other.title, active: true, metadata: other}], {
+    contextId: "work",
+  });
+  const {result} = await h.submit([
+    {type: "archive", context: "Trip"},
+    {type: "archive", context: "Work"},
+  ]);
+  const [action] = (await h.settings("status")).actions;
+  assert.deepEqual(
+    action.steps.map(({windows}) => windows),
+    [undefined, 2],
+  );
+  const reply = await h.settings("approve-action", {actionId: result.actionId});
+  assert.equal(reply.state, "succeeded", JSON.stringify(reply));
+  assert.equal(firefox.windows.has(windowId), false);
+  const work = (await h.ok("archive.list")).find(({id}) => id === "work");
+  assert.deepEqual(work.tabs.map(({id}) => id).sort(), ["w1", "w2"]);
+});
+
+test("a client's archive takes only tabs that its request listed, from every window of the context (#466)", async () => {
+  const later = "https://example.com/later";
+  const cases = {
+    "nothing changes": async () => {},
+    "a listed tab closes": async ({firefox, windowId}) => {
+      const item = firefox.windowTabs(windowId)[1];
+      await firefox.browser.tabs.remove(item.id);
+    },
+    "a tab opens": async ({firefox, windowId}) => {
+      await firefox.browser.tabs.create({windowId, url: later, title: "Later"});
+    },
+    "a tab goes to another page": async ({firefox, windowId}) => {
+      firefox.tabs.get(firefox.windowTabs(windowId)[1].id).url = later;
+    },
+    "one tab closes and another opens": async ({firefox, windowId}) => {
+      await firefox.browser.tabs.create({windowId, url: later, title: "Later"});
+      await firefox.browser.tabs.remove(firefox.windowTabs(windowId)[1].id);
+    },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const h = await withClient([]);
+    const {firefox} = h;
+    const own = ["w2", "w3"].map(id =>
+      tab(id, null, {title: id, url: `https://example.com/${id}`, active: id === "w2"}),
+    );
+    const {windowId} = firefox.openWindow(
+      own.map(node => ({url: node.url, title: node.title, active: node.active, metadata: node})),
+      {contextId: "work"},
+    );
+    const {result} = await h.submit([
+      {type: "archive", context: "Trip"},
+      {type: "archive", context: "Work"},
+    ]);
+    const [action] = (await h.settings("status")).actions;
+    assert.deepEqual(action.steps[1].tabs.map(({id}) => id).sort(), ["w1", "w2", "w3"], "the card lists all");
+    await change({firefox, windowId});
+    const reply = await h.h.message("options.html", {apiSettings: "approve-action", actionId: result.actionId});
+    const isAllowed = ["nothing changes", "a listed tab closes"].includes(name);
+    assert.equal(reply.result?.state === "succeeded", isAllowed, `${name}: ${JSON.stringify(reply)}`);
+    assert.equal((await h.ok("archive.list")).length, isAllowed ? 2 : 0, `${name}: nothing in the batch ran`);
+    assert.equal(firefox.windows.has(windowId), !isAllowed, name);
+  }
+});
+
 test("a batch cannot go on with a context it archived", async () => {
   const {submit, names} = await withClient(["move", "close"]);
   const reply = await submit([

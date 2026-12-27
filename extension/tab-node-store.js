@@ -24,6 +24,8 @@ const TAB_KEY = "node";
 // Second session value, of a tab that closes because a tab in another container takes its place: the ID that it gives to
 // that tab.
 const REPLACED_KEY = "replacedId";
+// Third session value, of a tab in an older window of a context: how it was when an auto-save first looked at it.
+const FIRST_LOOK_KEY = "firstLook";
 const MOVE_POLL_MS = 50;
 const MOVE_WAIT_MS = 10000;
 // Requests wait for a new tab that moves at once, so not for long.
@@ -177,6 +179,8 @@ async function writeTabNode(tabId, fields) {
     tabNodeCache.set(tabId, entry);
   }
   const previous = entry.value;
+  // Also when a copy gets its own ID in place of the other tab's.
+  entry.last = value;
   delete entry.value;
   const version = ++entry.version;
   let failure;
@@ -197,6 +201,15 @@ async function writeTabNode(tabId, fields) {
   const changed = ["id", "parentId", "folded", "label", "note"].filter(key => previous && previous[key] !== value[key]);
   if (previous && !changed.length) return;
   for (const watcher of tabNodeWatchers) watcher(tabId, entry.windowId, changed);
+}
+
+function readFirstLook(tabId) {
+  return browser.sessions.getTabValue(tabId, FIRST_LOOK_KEY);
+}
+
+async function writeFirstLook(tabId, look) {
+  if (look) await browser.sessions.setTabValue(tabId, FIRST_LOOK_KEY, look);
+  else await browser.sessions.removeTabValue(tabId, FIRST_LOOK_KEY);
 }
 
 function readReplacedId(tabId) {
@@ -238,6 +251,14 @@ function cachedTabNode(tabId) {
 // The native ID of the open tab with this stable ID, as far as the cache knows.
 function cachedTabWithId(id) {
   for (const [tabId, {value}] of tabNodeCache) if (value && value.id === id) return tabId;
+}
+
+// What is known of a tab that closes. It can close while its value is being written, or after that has failed because it
+// was closing. A new tab can have been saved with an ID that is not stored yet.
+function closingTabNode(tabId) {
+  const node = cachedTabNode(tabId) ?? tabNodeCache.get(tabId)?.last;
+  const id = node?.id ?? assignedTabIds.get(tabId);
+  return id ? {...node, id} : undefined;
 }
 
 function forgetTabNode(tabId) {
