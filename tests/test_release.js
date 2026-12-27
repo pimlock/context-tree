@@ -76,8 +76,63 @@ test("updates.json gains the newest entry first and stays idempotent", () => {
   );
   assert.throws(() => release.addUpdate(before, {version: "0.5.0", link: LINK, sha256: "nothex"}), /SHA-256/);
   assert.throws(() => release.addUpdate(before, {version: "0.5.0", link: "http://x", sha256: SHA}), /https/);
+  const info = "https://pimlock.github.io/context-tree/release-notes/0.6.0.html";
+  const noted = release.addUpdate(after, {version: "0.6.0", link: LINK, sha256: SHA, info});
+  const [first, ...older] = JSON.parse(noted).addons["context-tree@pimlock.github.io"].updates;
+  assert.equal(first.update_info_url, info);
+  assert.deepEqual(older, updates, "older entries stay as they are");
+  assert.equal(release.addUpdate(noted, {version: "0.6.0", link: LINK, sha256: SHA, info}), noted);
   const fresh = JSON.parse(release.addUpdate("", {version: "0.5.0", link: LINK, sha256: SHA}));
   assert.equal(fresh.addons["context-tree@pimlock.github.io"].updates.length, 1);
+});
+
+test("the release notes are for one version, and a release of another one stops before its tag", () => {
+  const text = "# 0.34.0\n\nNothing to do.\n\n## New\n- One\n";
+  assert.equal(release.releaseNotes(text, "0.34.0"), "Nothing to do.\n\n## New\n- One");
+  assert.throws(() => release.releaseNotes(text, "0.35.0"), /is for 0\.34\.0, not 0\.35\.0/);
+  for (const bad of ["", "# 0.34.0\n\n", "Nothing to do.\n", "# Next\n\nNothing to do.\n"]) {
+    assert.throws(() => release.releaseNotes(bad), /must start with|Invalid release version/, bad);
+  }
+  const script = readFileSync(join(ROOT, "scripts", "release.sh"), "utf8");
+  const check = script.indexOf('release.js notes "v$version"');
+  assert.ok(check > 0 && check < script.indexOf("git tag -a"));
+});
+
+test("release-notes.md can be shown by Firefox and by addons.mozilla.org", () => {
+  const notes = release.releaseNotes(readFileSync(join(ROOT, "release-notes.md"), "utf8"));
+  assert.doesNotThrow(() => release.notesPage(notes, "1.0.0"));
+  assert.doesNotThrow(() => release.amoNotes(notes));
+});
+
+test("notes become a page for Firefox and Markdown without headings for addons.mozilla.org", () => {
+  const notes =
+    "Press **Alt+K** & `a <b> **c**`.\n\n## New\n- [Guide](https://example.com/a?b=1)\n- <script>x</script>";
+  const page = release.notesPage(notes, "0.34.0");
+  const body = page.slice(page.indexOf("<body>\n") + 7, page.indexOf("\n</body>"));
+  assert.equal(
+    body,
+    `<p>Press <strong>Alt+K</strong> &#38; <code>a &#60;b&#62; **c**</code>.</p>
+<h2>New</h2>
+<ul>
+<li><a href="https://example.com/a?b=1">Guide</a></li>
+<li>&#60;script&#62;x&#60;/script&#62;</li>
+</ul>`,
+  );
+  assert.match(release.amoNotes(notes), /\n\n\*\*New\*\*\n\n- \[Guide\]/);
+  assert.throws(() => release.amoNotes("x".repeat(3000)), /takes 3000/);
+  for (const line of ["### Small", "1. One", "  - Nested", "* Star", "> Quote", "| a |", "```"]) {
+    assert.throws(() => release.notesPage(line, "0.34.0"), /one line each/, line);
+  }
+});
+
+test("a release publishes its notes with updates.json, and publishing the docs keeps them", () => {
+  const read = file => readFileSync(join(ROOT, ".github", "workflows", file), "utf8");
+  const workflow = read("release.yml");
+  const check = workflow.indexOf('release.js notes "$TAG"');
+  assert.ok(check > 0 && check < workflow.indexOf("\n  sign:"), "missing notes stop the release before it is signed");
+  assert.match(workflow, /--notes-file notes\.md --generate-notes/);
+  assert.match(workflow, /git -C pages add updates\.json release-notes\n/);
+  assert.match(read("docs.yml"), /! -name release-notes \\\n/);
 });
 
 test("the manifest keeps its update_url so signed builds keep updating", () => {

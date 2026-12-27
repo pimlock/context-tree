@@ -1,14 +1,16 @@
 // Firefox updates the extension while it runs, from a local update server (#421). With a group page open the update waits:
 // the page stays, and a restart of Firefox installs the new version and brings the page back. With no page of the
-// extension open, the next update is installed at once. It uses a Firefox of its own, with an installed package and a
+// extension open, the next update is installed at once, and the Add-ons Manager shows its release notes. It uses a Firefox of its own, with an installed package and a
 // profile that outlives the restart, as the harness has a temporary add-on, which is never updated.
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {createServer} from "node:http";
+import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
 import puppeteer from "puppeteer-core";
 
+const {notesPage} = createRequire(import.meta.url)("../../../scripts/release.js");
 const ID = "context-tree@pimlock.github.io";
 const J = JSON.stringify;
 const ADDONS = `ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs").AddonManager`;
@@ -19,8 +21,10 @@ export default async function extensionUpdate(ctx) {
   let offered;
   const server = createServer((request, response) => {
     if (request.url === "/new.xpi") return response.end(readFileSync(join(folder, `${offered}.xpi`)));
-    const link = `http://127.0.0.1:${server.address().port}/new.xpi`;
-    return response.end(J({addons: {[ID]: {updates: [{version: offered, update_link: link}]}}}));
+    if (request.url === "/notes") return response.end(notesPage("Nothing to do.\n## New\n- **One** thing", offered));
+    const site = `http://127.0.0.1:${server.address().port}`;
+    const update = {version: offered, update_link: `${site}/new.xpi`, update_info_url: `${site}/notes`};
+    return response.end(J({addons: {[ID]: {updates: [update]}}}));
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
 
@@ -156,6 +160,18 @@ export default async function extensionUpdate(ctx) {
     log("with no page open", await update("1.2.0"));
     await until("the update is installed at once", running, "1.2.0");
     assert.equal(await inIt('gBrowser.tabs.filter(tab => tab.label === "Alpha").length'), 1, "the other tab stays");
+
+    await inIt(`BrowserAddonUI.openAddonsMgr(${J(`addons://detail/${encodeURIComponent(ID)}`)}).then(() => 1)`);
+    const notes = `gBrowser.selectedBrowser.contentDocument.querySelector("addon-details")`;
+    await until(
+      "the Release Notes tab is there",
+      () => inIt(`${notes}.querySelector('[name="release-notes"]').hidden`),
+      false,
+    );
+    await inIt(`${notes}.querySelector('[name="release-notes"]').click(); 1`);
+    const shown = () => inIt(`${notes}.querySelector("update-release-notes").innerHTML.replace(/\\s+/g, " ").trim()`);
+    const cleaned = "<p>Nothing to do.</p> <h2>New</h2> <ul> <li><strong>One</strong> thing</li> </ul>";
+    await until("Firefox shows the notes", shown, cleaned);
   } finally {
     await quit().catch(() => {});
     server.close();

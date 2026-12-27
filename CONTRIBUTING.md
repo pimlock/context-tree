@@ -232,6 +232,14 @@ This repository was called `firefox-context-tree` before. Versions released unde
 - Never delete that repository or the folder.
 - Never create another repository called `firefox-context-tree`: GitHub's redirects from the old name would stop, and a site in it would replace the old address.
 
+### Write the release notes first
+
+[`release-notes.md`](release-notes.md) has the notes of the next release, in plain words for the people who use Context Tree. Its first line is the version, such as `# 0.34.0`. The first PR after a release starts it again for the next version, and later PRs add their lines. It can have `##` headings, `-` lists, and paragraphs, each on one line, with **bold**, `code` and `https` links; `tests/test_release.js` fails for anything else, and above addons.mozilla.org's 3000 characters.
+
+A release takes its notes from there: for the GitHub release, above GitHub's own list of changes, and for the **Release Notes** tab in Firefox's Add-ons Manager. If the file is for another version than the one to be tagged, the release stops before the tag, so write the version that **Tag release** will pick. People see the tab once they have updated, not after a new installation.
+
+For a version in the add-on store, `node scripts/release.js notes --amo` prints the same notes for the **Version Notes** field.
+
 ### Tag via GitHub Actions (recommended)
 
 Run **Actions → Tag release → Run workflow** on `main`:
@@ -256,9 +264,9 @@ Without `--push`, the script creates the annotated tag locally and prints the pu
 
 ### Release pipeline (`.github/workflows/release.yml`)
 
-1. **Checks**: Verifies the tag is newer than earlier tags and runs `scripts/test.sh`.
+1. **Checks**: Verifies that the tag is newer than earlier tags and has release notes, and runs `scripts/test.sh`.
 2. **Sign on AMO**: Runs in the `release` environment (`WEB_EXT_API_KEY`, `WEB_EXT_API_SECRET`) with read-only repo access. Stamps the version, runs `scripts/sign.sh` (linting without secrets), waits up to 10 minutes for AMO approval, downloads the signed `.xpi` via `scripts/amo.js`, and verifies AMO's SHA-256. Re-runs collect an already-uploaded version instead of re-uploading.
-3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, and generated notes, then prepends the version to `updates.json` on `gh-pages`.
+3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, the release notes and GitHub's list of changes, then prepends the version to `updates.json` on `gh-pages`, with the notes in `release-notes/X.Y.Z.html` next to it.
 4. **Release the context-tree binary**: runs after Publish succeeds, in the tag run or in the later `collect_only` run, so the binary and the cask never point at a release whose extension AMO may still reject. It runs `scripts/test.sh rust`, then GoReleaser (`native-rs/.goreleaser.yaml`) builds the binary for macOS and Linux (amd64 and arm64), attaches the archives, `checksums.txt` and `Firefox-Contexts.alfredworkflow` to the same release, and updates the `pimlock/homebrew-tap` cask. `scripts/install.sh` installs from these archives.
 
 If AMO holds a version for human review, the run finishes cleanly without publishing, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours (or on manual dispatch) and re-runs `release.yml` with `collect_only: true` once approved. If AMO rejects a version, cut a new patch release.
@@ -295,7 +303,7 @@ scripts/sign.sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
 ```
 
-Then update `updates.json` on `gh-pages`:
+Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z.html` next to it:
 
 ```sh
 node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>
