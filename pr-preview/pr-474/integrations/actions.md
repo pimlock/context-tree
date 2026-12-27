@@ -40,11 +40,11 @@ In **Settings → Tools and agents**, each tool has three levels:
 | --- | --- |
 | **Read only** | Read the contexts you allowed, and go to them |
 | **Ask first** | Propose changes. Each request waits for you |
-| **Don’t ask** | Make any change in these contexts |
+| **Don’t ask** | Make any change in these contexts. It still asks before it creates one |
 
-With **Ask first**, you can still allow some kinds of changes. Click the line below the tool, and tick them under **Skip asking for**: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents** or **Create contexts & use them**. A request runs without asking only if everything in it is ticked. Archiving with a note needs both kinds.
+With **Ask first**, you can still allow some kinds of changes. Click the line below the tool, and tick them under **Skip asking for**: **Move tabs & branches**, **Close tabs & archive contexts**, **Edit notes**, **Change parents** or **Create contexts, then read & change them**. A request runs without asking only if everything in it is ticked. Archiving with a note needs both kinds.
 
-A tool set to **Don’t ask** before tools could create contexts now shows as **Ask first**, with everything else still ticked. It asks before it creates a context, until you tick that too or click **Don’t ask** again.
+**Don’t ask** covers everything except creating contexts. For that, the tool still asks until you tick it below the tool, because a tool can also read the contexts it creates.
 
 Without asking, every tool can also go to a tab or context it may read, and open it if it is parked.
 
@@ -120,7 +120,7 @@ A request has up to **100 operations**. Each has a `type`:
 - **`reparent`** puts a tab under another one, and Firefox's tab bar follows. `parentId: null` puts it at the top level. A pinned tab can only go under a pinned one, and a tab and its parent must be in the same tab group. Otherwise it fails with `invalid_params`, and the message says why.
 - **`includeDescendants`** takes the child tabs along. It is `false` unless you set it. When a parent closes or leaves without them, they move up to the nearest tab above that stays.
 - **`archive`** saves a context, closes its window (or all of them, if several show it), and puts it in the [archive](https://pimlock.github.io/context-tree/pr-preview/pr-474/guides/contexts.md#archive). Tools can't see it or bring it back after that, so it must be the last operation on its context. If the window lacks saved tabs that you didn't close, only you can decide to lose them: the request is refused with `conflict`, and nothing in it runs.
-- **`create`** makes an empty context, saved but not open. Later operations in the same request can use its name. The name has up to 80 characters. If a context has it already, in capitals or not, the request is refused with `conflict`. A request can create up to 10 contexts. `move` never creates one: an unknown destination is refused with `not_found`.
+- **`create`** makes an empty context, saved but not open. Later operations in the same request can use its name. The name has up to 80 characters. If a context has it already, also one in the archive or in another waiting request, the request is refused with `conflict`. A name that only looks the same is refused too: in capitals or not, with other spaces, or with characters that don’t show. Such characters are left out of the name. A request can create up to 10 contexts. `move` never creates one: an unknown destination is refused with `not_found`.
 - Changing a parked context needs **Parked contexts too**. Changing notes needs **Tab notes**.
 
 To move tabs into a new context, create it first:
