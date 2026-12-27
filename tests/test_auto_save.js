@@ -1033,6 +1033,91 @@ for (const [how, saveIt] of Object.entries({
   });
 }
 
+// The user closes "b", then moves "other" to another context. Firefox crashes right after that was saved, and has stored its
+// windows last when the tab had arrived, before the move ended. `change` happens after that, and is saved too.
+async function crashBehindMove(change = async () => {}, {isLoading = false, twice = false} = {}) {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs: tree()},
+    home: {id: "home", name: "Home", tabs: [tab("h", null, {active: true})]},
+  };
+  const h = await settled(setup({contexts, live: ["work", "home"]}));
+  const [work, home] = [windowOf(h), windowOf(h, "home")];
+  await close(h, "b");
+  await pass(h, 20000);
+  const {tabs} = h.firefox.browser;
+  const {move} = tabs;
+  let file;
+  tabs.move = async (...args) => {
+    const result = await move(...args);
+    await new Promise(setImmediate);
+    file = sessionFile(h);
+    return result;
+  };
+  await ask(h, "tab.move", {windowId: work, contextId: "home", tabIds: ["other"]});
+  tabs.move = move;
+  if (twice) await ask(h, "tab.move", {windowId: work, contextId: "home", tabIds: ["a1"]});
+  await change(h, work);
+  await pass(h, 700);
+  const before = structuredClone(h.firefox.storage["contexts.v1"]);
+  file();
+  // Firefox shows the page of a selected tab only once it has loaded.
+  const selected = h.firefox.windowTabs(work).find(item => item.active);
+  const {url, title} = selected;
+  if (isLoading) Object.assign(h.firefox.tabs.get(selected.id), {url: "about:blank", title: "", status: "loading"});
+  const again = await restart(h);
+  if (isLoading) {
+    await pass(again, 1500);
+    await update(again, selected.id, {url, title, status: "complete"});
+  }
+  await pass(again, 20000);
+  return {h: again, work, home, before};
+}
+const isOlder = async (h, windowId, id) =>
+  (await ask(h, "context.list", {windowId})).find(context => context.id === id).older === true;
+
+for (const isLoading of [false, true]) {
+  test(`after a crash right behind a move, both windows are current${isLoading ? ", once their pages have loaded" : ""} (#483)`, async () => {
+    const {h, work, home, before} = await crashBehindMove(undefined, {isLoading});
+    assert.deepEqual([await isOlder(h, work, "work"), await isOlder(h, home, "home")], [false, false]);
+    assert.deepEqual(await dropsOf(h, work), [], "Park asks nothing about the tab that the user closed");
+    for (const id of ["work", "home"])
+      assert.deepEqual(stored(h, id).tabs.map(comparable), before[id].tabs.map(comparable));
+    await isFollowed(h, work);
+    await isFollowed(h, home, undefined, "home");
+    // It also counts after the next restart, and a window that is really older doesn't.
+    const again = await restart(h);
+    await pass(again, 20000);
+    assert.equal(await isOlder(again, work, "work"), false);
+    await isFollowed(again, work);
+  });
+}
+
+for (const [what, change] of Object.entries({
+  "a note": (h, windowId) => ask(h, "tab.note.set", {windowId, tabId: "a", note: "Honey"}),
+  "a name": (h, windowId) => ask(h, "tab.name.set", {windowId, tabId: "a", name: "Bee"}),
+  folding: (h, windowId) => ask(h, "tab.fold", {windowId, tabId: "a", folded: false}),
+  "a parent": (h, windowId) => ask(h, "tab.reparent", {windowId, tabId: "a1", parentId: "root"}),
+  "a pin": (h, windowId) => ask(h, "tab.pin", {windowId, tabIds: ["root"], pinned: true}),
+  "a group": (h, windowId) => ask(h, "group.create", {windowId, tabIds: ["a"], title: "Trip"}),
+  "another page": h => update(h, native(h, "a1").id, {url: page("latest"), title: "Latest"}),
+  "a new tab": h => open(h, page("new")),
+  "a closed tab": h => close(h, "a1"),
+})) {
+  test(`after a crash right behind a move, a window is still older than its context when that has ${what} from later (#483)`, async () => {
+    const {h, work, before} = await crashBehindMove(change);
+    const isClosing = what === "a closed tab";
+    assert.equal(await isOlder(h, work, "work"), !isClosing);
+    const kept = stored(h).tabs.filter(node => before.work.tabs.some(({id}) => id === node.id));
+    assert.deepEqual(kept.map(comparable), before.work.tabs.map(comparable), "what was saved last stays");
+  });
+}
+
+test("after a crash behind two moves, a window that has the tab of the second one again is older (#483)", async () => {
+  const {h, work, before} = await crashBehindMove(undefined, {twice: true});
+  assert.equal(await isOlder(h, work, "work"), true);
+  for (const id of before.home.tabs.map(node => node.id)) assert.ok(ids(h, "home").includes(id));
+});
+
 test("Move to… out of an older window, or into one, changes nothing else in the saved context (#354)", async () => {
   const contexts = {
     work: {id: "work", name: "Work", tabs: tree()},
