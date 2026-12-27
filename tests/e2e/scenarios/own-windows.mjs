@@ -137,7 +137,16 @@ export default async function ownWindows(ctx) {
     browser_specific_settings: {gecko: {id: "new-tab@test"}},
   };
   writeFileSync(join(folder, "manifest.json"), JSON.stringify(manifest));
-  writeFileSync(join(folder, "new.html"), "<!doctype html><title>Another new tab page</title>");
+  writeFileSync(join(folder, "new.html"), "<!doctype html><title>New tab</title><script src=new.js></script>");
+  // What the page does: nothing, go on to a site, or take another address each time.
+  const newTabPages = {
+    "Firefox's own page": null,
+    "an extension's page": "",
+    "a page that goes on to a site": `location.replace(${JSON.stringify(ctx.pageUrl("Home"))});`,
+    "a page with another address each time": "location.hash = Math.random();",
+  };
+  const script = join(folder, "new.js");
+  writeFileSync(script, "");
   const installs = `(async () => {
     const {AddonManager} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
     const {AboutNewTab} = ChromeUtils.importESModule("resource:///modules/AboutNewTab.sys.mjs");
@@ -165,24 +174,37 @@ export default async function ownWindows(ctx) {
   const normal = () => control.evaluate(() => browser.windows.getAll({populate: true, windowTypes: ["normal"]}));
   const inContext = async () => (await ctx.call(control, "context.list")).find(({id}) => id === keptId).windowId;
   await ctx.inFirefox('Services.prefs.setBoolPref("browser.tabs.closeWindowWithLastTab", false); 1');
-  for (const newTabPage of ["Firefox's", "another extension's"]) {
-    if (newTabPage !== "Firefox's") assert.match(await ctx.inFirefox(installs), /^moz-extension:.*new\.html$/);
+  // Windows that the user closed. Firefox keeps only a few of them.
+  await control.evaluate(
+    async addresses => {
+      for (const url of addresses) {
+        const {id} = await browser.windows.create({url});
+        while ((await browser.tabs.query({windowId: id}))[0].status !== "complete") {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await browser.windows.remove(id);
+      }
+    },
+    Array.from({length: 6}, (_, index) => ctx.pageUrl(`Closed ${index}`)),
+  );
+  const listed = () =>
+    control.evaluate(async () =>
+      (await browser.sessions.getRecentlyClosed()).flatMap(({window}) => (window ? [window.sessionId] : [])),
+    );
+  for (const [kind, code] of Object.entries(newTabPages)) {
+    if (code === "") assert.match(await ctx.inFirefox(installs), /^moz-extension:.*new\.html$/);
+    if (code) writeFileSync(script, code);
     await ctx.call(control, "context.park", {windowId: await inContext()});
     await settled("the spare window", async () => (await normal()).length === 1 && (await inContext()) === null);
+    await ctx.settle(500);
+    const before = await listed();
     await ctx.call(control, "context.open", {contextId: keptId});
     await ctx.settle(1500);
     const left = (await normal()).map(({id, tabs}) => [id, tabs.length]);
-    assert.deepEqual(
-      left,
-      [[await inContext(), TABS]],
-      `only the context's window is open, with ${newTabPage} new tab page`,
-    );
-    const closed = await control.evaluate(() => browser.sessions.getRecentlyClosed());
-    const listed = closed.flatMap(({tab, window}) => (window ? window.tabs : [tab])).map(({url}) => url);
-    assert.deepEqual(
-      listed.filter(url => url.endsWith("/new.html")),
-      [],
-    );
+    assert.deepEqual(left, [[await inContext(), TABS]], `only the context's window is open, with ${kind}`);
+    assert.deepEqual(await listed(), before, `Firefox's list of closed windows is the same, with ${kind}`);
+    log(kind, before.length);
   }
   assert.deepEqual(ctx.consoleErrors, []);
 }

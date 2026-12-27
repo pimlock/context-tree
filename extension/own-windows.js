@@ -39,55 +39,95 @@ async function closeEmptiedWindow(windowId, before) {
   return true;
 }
 
-// Whether a tab shows a page of another extension, and nobody has done anything with it.
-async function otherExtensionPage(tabId) {
-  const tab = await browser.tabs.get(tabId).catch(() => null);
-  if (!tab?.url.startsWith("moz-extension:") || tab.url.startsWith(browser.runtime.getURL(""))) return null;
-  const {label, note} = (await readTabNode(tab).catch(() => null)) ?? {};
-  return tab.pinned || tab.groupId > 0 || label || note ? null : tab.url;
+// The tabs with these IDs, in that order, if the window has no others and nobody has done anything with them. Otherwise null.
+async function untouchedTabs(windowId, ids) {
+  const [tabId] = ids;
+  const {label, note} = (await readTabNode({id: tabId, windowId}).catch(() => null)) ?? {};
+  const tabs = new Map((await browser.tabs.query({windowId})).map(tab => [tab.id, tab]));
+  const isTouched = tab => !tab || tab.pinned || tab.groupId > 0;
+  const found = ids.map(id => tabs.get(id));
+  return label || note || tabs.size !== ids.length || found.some(isTouched) ? null : found;
 }
 
-// The same for a window whose new tab shows the new tab page of another extension. The user can also have opened a page of
-// that extension, and nothing tells which page is the one for new tabs. So another new tab opens beside it to compare.
-async function closeNewTabPage(windowId, tabId) {
-  const url = await otherExtensionPage(tabId);
-  if (!url) return false;
+// Whether `page` is where new tabs go, by the addresses of others. Extensions can put something behind the # that is
+// different each time. What is there can also name one of their other pages, so then two new tabs have to differ too, and
+// each needs a digit there, as a time or a random value has.
+function isNewTabPage(page, samples) {
+  if (samples.includes(page)) return true;
+  const addresses = [page, ...samples];
+  const isVarying = url => /^moz-extension:[^#]*#.*\d/.test(url);
+  const [base, ...bases] = addresses.map(url => url.split("#")[0]);
+  const isSamePage = bases.every(other => other === base) && addresses.every(isVarying);
+  return isSamePage && samples.length > 1 && new Set(addresses).size === addresses.length;
+}
+
+// The same for a window whose new tab shows a page that another extension has for new tabs: its own, or a site that it goes
+// on to. The user can also have opened a page there, and nothing tells them apart. So other new tabs open beside it to
+// compare. In doubt the window stays.
+async function closeNewTabPage(windowId, tabId, waitMs = 2000) {
   const closedBefore = new Set((await browser.sessions.getRecentlyClosed()).map(closedSessionId));
-  const sample = await browser.tabs.create({windowId, active: false});
-  await untilNewTabShows(sample.id);
-  const isUntouched = (await otherExtensionPage(tabId)) === url;
-  // Looked at last. The user can have gone on meanwhile, in this tab or in one more.
-  const isNewTab = tab => tab.url === url && !tab.pinned && [tabId, sample.id].includes(tab.id);
-  const isClosing = isUntouched && (await browser.tabs.query({windowId})).every(isNewTab);
-  if (isClosing) await browser.windows.remove(windowId).catch(() => {});
-  else await browser.tabs.remove(sample.id).catch(() => {});
-  // Firefox offers to reopen what has closed, unless it was blank.
-  void forgetClosedPages(url, closedBefore).catch(() => {});
-  return isClosing;
-}
-
-// At first a new tab is blank.
-async function untilNewTabShows(tabId, waitMs = 1000) {
-  const tab = await browser.tabs.get(tabId).catch(() => null);
-  if (tab?.url !== "about:blank" || waitMs <= 0) return;
-  await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
-  await untilNewTabShows(tabId, waitMs - ADDRESS_POLL_MS);
+  const opened = [];
+  const open = async options => {
+    const tab = await browser.tabs.create({windowId, active: false, ...options}).catch(() => null);
+    if (tab) opened.push(tab.id);
+    return tab?.id;
+  };
+  const look = () => untouchedTabs(windowId, [tabId, ...opened]);
+  // A page that still loads can also be an address that the user has typed.
+  const isShown = tab => tab.status === "complete" && tab.url !== "about:blank";
+  let page;
+  if (!(await open())) return false;
+  for (let waited = 0; waited < waitMs && page === undefined; waited += ADDRESS_POLL_MS) {
+    const tabs = await look();
+    if (!tabs) break;
+    if (tabs.every(isShown)) {
+      const [url, ...samples] = tabs.map(tab => tab.url);
+      if (isNewTabPage(url, samples)) page = url;
+      // Firefox's own new tab page doesn't go on to another one.
+      else if (samples.some(sample => NEW_TAB_URLS.has(sample))) break;
+      else if (samples.length === 1 && url.split("#")[0] === samples[0].split("#")[0]) await open();
+    }
+    if (page === undefined) await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
+  }
+  const pages = [...opened];
+  if (page !== undefined) {
+    // Firefox lists a closed window, and drops its oldest one for that, unless only a blank tab is left in it.
+    const blankId = await open({url: "about:blank"});
+    const tab = blankId && (await look())?.[0];
+    if (tab?.url === page && isShown(tab)) {
+      pages.unshift(tabId);
+      await browser.tabs.remove(pages).catch(() => {});
+      const isUnused = await isUnusedBlank(blankId);
+      const [last, ...others] = await browser.tabs.query({windowId});
+      if (isUnused && !others.length && isUntouchedBlank(last, last)) {
+        await browser.windows.remove(windowId).catch(() => {});
+        return true;
+      }
+    }
+  }
+  const left = (await browser.tabs.query({windowId})).filter(({id}) => id !== tabId && opened.includes(id));
+  // The user has come between. Firefox offers to reopen pages that have closed.
+  const urls = new Set(left.map(({url}) => url).concat(page ?? []));
+  for (const {id} of left) {
+    if (pages.includes(id)) await browser.tabs.remove(id).catch(() => {});
+    else if ((await browser.tabs.query({windowId})).length > 1) await closeOwnBlank(id);
+  }
+  void forgetClosedPages(windowId, urls, closedBefore).catch(() => {});
+  return false;
 }
 
 const closedSessionId = ({tab, window}) => (tab ?? window).sessionId;
 
-// Takes what has closed since, with only the page `url` in it, out of Firefox's list. It comes there a little later.
-async function forgetClosedPages(url, before, waitMs = 1000) {
+// Takes the pages of ours that have closed since in a window out of Firefox's list. They come there a little later.
+async function forgetClosedPages(windowId, urls, before, waitMs = 500) {
   for (const entry of await browser.sessions.getRecentlyClosed()) {
-    const {tab, window} = entry;
-    if (before.has(closedSessionId(entry)) || !(window?.tabs ?? [tab]).every(page => page.url === url)) continue;
-    if (window) await browser.sessions.forgetClosedWindow(window.sessionId);
-    else await browser.sessions.forgetClosedTab(tab.windowId, tab.sessionId);
-    return;
+    const {tab} = entry;
+    const isOurs = tab?.windowId === windowId && urls.has(tab.url) && !before.has(closedSessionId(entry));
+    if (isOurs) await browser.sessions.forgetClosedTab(windowId, tab.sessionId);
   }
   if (waitMs <= 0) return;
   await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
-  await forgetClosedPages(url, before, waitMs - ADDRESS_POLL_MS);
+  await forgetClosedPages(windowId, urls, before, waitMs - ADDRESS_POLL_MS);
 }
 
 // Takes back a window that was opened for something that failed: closes its blank tab `blankId` and the tabs that were
