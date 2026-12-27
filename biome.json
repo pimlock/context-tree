@@ -254,6 +254,8 @@
           "askStoredNode",
           "settleNewTab",
           "closedTabsLeft",
+          "saveMovedTabs",
+          "noteTabsLeave",
           "storeMovedValues",
           "groupPlace",
           "hasLeftWindow",

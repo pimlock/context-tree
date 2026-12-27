@@ -363,6 +363,8 @@ async function moveTabs(
     if (placementTarget) slot = groupSlot(destinationTree, Math.max(at, pinned), placementTarget.groupId);
     else if (isPlaced) slot = groupPlace(destinationTree, {targetId, targetGroupId, position});
     const natives = destinationTree.map(tab => tab.tabId);
+    // If the background stops, or Firefox crashes, in the middle, the tabs that arrived are saved only where they are.
+    if (source) await noteTabsLeave(windowId, source.id, transferred);
     await moveRows(rowsAcross(transferred, unloaded), destinationWindowId, {
       pinnedBefore: natives.slice(0, Math.min(at, pinned)),
       before: slot === undefined ? undefined : natives.slice(0, slot),

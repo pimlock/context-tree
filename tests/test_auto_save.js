@@ -3537,6 +3537,88 @@ test("a tab dragged to another context's window moves there in one write; one dr
   assert.deepEqual(ids(h), ["root", "a", "a1", "other"]);
 });
 
+// Runs `start`, which moves tabs in several calls, and stops the background after `calls` of them. Returns the next one.
+async function cutOff(h, calls, start) {
+  const {tabs} = h.firefox.browser;
+  const {move} = tabs;
+  let done = 0;
+  await new Promise(resolve => {
+    tabs.move = async (moving, where) => {
+      const from = [moving].flat().map(id => [id, h.firefox.tabs.get(id).windowId]);
+      const result = await move(moving, where);
+      for (const [id, oldWindowId] of from) h.firefox.events.tabs.onDetached.fire(id, {oldWindowId, oldPosition: 0});
+      if (++done !== calls) return result;
+      resolve();
+      return new Promise(() => {});
+    };
+    void start().then(resolve);
+  });
+  tabs.move = move;
+  return restart(h);
+}
+
+for (const target of ["another context", "an empty context", "a new context", "a window without a name"]) {
+  test(`after a restart in the middle of a move to ${target}, each tab is saved once, where it is shown (#475)`, async () => {
+    for (const calls of [1, 2, 3, 4, 5]) {
+      const saved = ["x", "y"].map(id => tab(id, null, {active: id === "x"}));
+      const contexts = {
+        work: {id: "work", name: "Work", tabs: tree()},
+        trip: {id: "trip", name: "Trip", tabs: target === "another context" ? saved : []},
+      };
+      const first = await settled(setup({contexts, live: ["work", "trip"]}));
+      const windowId = windowOf(first);
+      const unnamed = [...first.firefox.windows.values()].find(win => !win.contextId).id;
+      const where = {
+        "another context": {contextId: "trip"},
+        "an empty context": {contextId: "trip"},
+        "a new context": {newContextName: "New"},
+        "a window without a name": {targetWindowId: unnamed},
+      }[target];
+      const before = ids(first);
+      const tabIds = ["root", "other"];
+      const h = await cutOff(first, calls, () =>
+        first.request("tab.move", {windowId, tabIds, includeDescendants: true, ...where}),
+      );
+      await pass(h, 40000);
+      const inWork = h.firefox.windowTabs(windowId).map(item => item.metadata.id);
+      const places = Object.values(h.firefox.storage["contexts.v1"]).flatMap(({tabs}) => tabs.map(({id}) => id));
+      for (const id of before) {
+        const isHere = inWork.includes(id);
+        const isKept = isHere || !["another context", "an empty context"].includes(target);
+        const what = `${id} after ${calls} calls`;
+        assert.equal(ids(h).includes(id), isKept, `${what}, in the context it left`);
+        assert.equal(places.filter(other => other === id).length, 1, `${what}, once`);
+      }
+      const again = await restart(h);
+      await pass(again, 40000);
+      assert.deepEqual(ids(again), ids(h));
+      assert.deepEqual(ids(again, "trip"), ids(h, "trip"));
+    }
+  });
+}
+
+test("a tab that the user dragged to another context right before a restart is saved there only (#475)", async () => {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs: tree()},
+    trip: {id: "trip", name: "Trip", tabs: [tab("x", null, {active: true})]},
+  };
+  for (const isBack of [false, true]) {
+    const first = await settled(setup({contexts: structuredClone(contexts), live: ["work", "trip"]}));
+    const {id, windowId} = native(first, "other");
+    const drag = async (from, to) => {
+      first.firefox.events.tabs.onDetached.fire(id, {oldWindowId: from, oldPosition: 0});
+      await first.firefox.browser.tabs.move(id, {windowId: to, index: -1});
+      await first.idle();
+    };
+    await drag(windowId, windowOf(first, "trip"));
+    if (isBack) await drag(windowOf(first, "trip"), windowId);
+    const h = await restart(first);
+    await pass(h, 20000);
+    assert.equal(ids(h).includes("other"), isBack);
+    assert.equal(ids(h, "trip").includes("other"), !isBack);
+  }
+});
+
 test("a tab dragged to an unnamed window and closed there is dropped only if nothing but an auto-save saved it (#255)", async () => {
   for (const isReopened of [false, true]) {
     const h = await settled(setup());

@@ -411,6 +411,7 @@ async function saveReturnedContexts() {
     // A window can close at any moment. The others are still saved.
     await saveReturnedWindow(id, contextId).catch(() => {});
   }
+  await saveMovedTabs().catch(() => {});
 }
 
 // At most one check waits in the queue, however many tabs change at once.

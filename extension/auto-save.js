@@ -58,6 +58,11 @@ const droppableTabs = new Map();
 // Window ID -> stable IDs of tabs that Firefox moved from it to another window. A tab that is only open elsewhere can be a
 // copy, which Firefox makes with the same stable ID.
 const movedTabIds = new Map();
+// Window session value: the same list, so that a tab leaves the context also when the background stops, or Firefox crashes,
+// before that is saved. Firefox stores it with the window's tabs.
+const MOVED_KEY = "movedTabs";
+// Window ID -> a promise that ends when the stored list is in `movedTabIds`.
+const movedTabsRead = new Map();
 // Native tab ID -> {page, salt, pinned, usedAt}: how a tab of an older window was when a save first looked at it, for a tab
 // that the context has from elsewhere. Auto-saves leave its page alone, so this tells what the user changed there since. It
 // is stored with the tab, and so holds after a restart. `usedAt` is its last use until then, without the one of a window
@@ -152,6 +157,52 @@ function closedByUser(windowId) {
     userClosedTabs.set(windowId, Promise.all([value(CLOSED_KEY), value(CLOSED_TIMES_KEY)]).then(read));
   }
   return userClosedTabs.get(windowId);
+}
+
+// The stable IDs of the tabs that went from the window to another one.
+async function tabsMovedFrom(windowId) {
+  if (!movedTabIds.has(windowId)) movedTabIds.set(windowId, new Set());
+  const moved = movedTabIds.get(windowId);
+  if (!movedTabsRead.has(windowId)) {
+    const read = browser.sessions.getWindowValue(windowId, MOVED_KEY).catch(() => null);
+    movedTabsRead.set(
+      windowId,
+      read.then(ids => {
+        for (const id of ids ?? []) moved.add(id);
+      }),
+    );
+  }
+  await movedTabsRead.get(windowId);
+  return moved;
+}
+
+async function storeMovedTabs(windowId) {
+  const moved = await tabsMovedFrom(windowId);
+  await browser.sessions.setWindowValue(windowId, MOVED_KEY, [...moved]).catch(() => {});
+}
+
+// Context Tree is about to move these tabs ({id, tabId}) out of a window of the context, in several steps. One that is
+// still there counts as there.
+async function noteTabsLeave(windowId, contextId, tabs) {
+  const sources = sourcesOf(contextId);
+  const moved = await tabsMovedFrom(windowId);
+  for (const {id, tabId} of tabs) if (!sources.has(id) || sources.get(id) === tabId) moved.add(id);
+  await storeMovedTabs(windowId);
+}
+
+// After another context was saved: its window can have tabs that this one still has saved, and that came from its window.
+async function saveMovedTabs() {
+  const items = await contexts();
+  const open = openTabFinder();
+  for (const [windowId, moved] of movedTabIds) {
+    const contextId = moved.size && (await contextIdOf(windowId));
+    if (!contextId || !Object.hasOwn(items, contextId)) continue;
+    for (const {id} of items[contextId].tabs) {
+      if (!moved.has(id) || !(await open.savedElsewhere(id, contextId, items, []))) continue;
+      noteWindowChange(windowId);
+      break;
+    }
+  }
 }
 
 function isClosedByUser({times}, {id, reopenedAt}) {
@@ -251,9 +302,9 @@ async function saveOpenContexts(windowIds) {
   for (const window of live) {
     const context = items[window.contextId];
     const closed = new Set(closedInWindows.get(window.windowId));
+    const moved = await tabsMovedFrom(window.windowId);
     const next = await withLiveTabs(context, window, {
-      isElsewhere: async id =>
-        movedTabIds.get(window.windowId)?.has(id) && (await open.savedElsewhere(id, window.contextId, items, live)),
+      isElsewhere: async id => moved.has(id) && (await open.savedElsewhere(id, window.contextId, items, live)),
       isClosed: async id => closed.has(id) && !(await open.isOpen(id)),
       savedByUser,
       savedTime: savedTimes.get(context.id),
@@ -295,8 +346,12 @@ async function saveOpenContexts(windowIds) {
   }
   for (const {windowId, contextId, tabs} of live) {
     const saved = new Set(items[contextId].tabs.map(node => node.id));
-    for (const id of movedTabIds.get(windowId) ?? []) if (!saved.has(id)) movedTabIds.get(windowId).delete(id);
-    await updateClosedByUser(windowId, items[contextId].tabs, new Set(tabs.map(node => node.id)));
+    const here = new Set(tabs.map(node => node.id));
+    const moved = await tabsMovedFrom(windowId);
+    const settled = [...moved].filter(id => !saved.has(id) || here.has(id));
+    for (const id of settled) moved.delete(id);
+    if (settled.length) await storeMovedTabs(windowId);
+    await updateClosedByUser(windowId, items[contextId].tabs, here);
   }
   if (empty) await saveReturnedContexts();
   return changed;
@@ -827,13 +882,17 @@ browser.tabs.onDetached.addListener((tabId, info) => {
   const id = closingTabNode(tabId)?.id;
   if (isSource(oldWindowId, id, tabId)) {
     if (!movedTabIds.has(oldWindowId)) movedTabIds.set(oldWindowId, new Set());
-    movedTabIds.get(oldWindowId).add(id);
+    const moved = movedTabIds.get(oldWindowId);
+    if (!moved.has(id)) {
+      moved.add(id);
+      void storeMovedTabs(oldWindowId);
+    }
   }
   if (id) void noteClosedByUser(oldWindowId, id);
   noteWindowChange(oldWindowId);
 });
 browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
-  movedTabIds.get(newWindowId)?.delete(closingTabNode(tabId)?.id);
+  if (movedTabIds.get(newWindowId)?.delete(closingTabNode(tabId)?.id)) void storeMovedTabs(newWindowId);
   noteWindowChange(newWindowId);
 });
 browser.tabGroups.onUpdated.addListener(({windowId}) => noteWindowChange(windowId));
@@ -871,6 +930,7 @@ browser.windows.onRemoved.addListener(windowId => {
   userClosedTabs.delete(windowId);
   droppableTabs.delete(windowId);
   movedTabIds.delete(windowId);
+  movedTabsRead.delete(windowId);
   savedWindows.delete(windowId);
 });
 // Changes that a background that stopped did not save.
