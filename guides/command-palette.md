@@ -46,11 +46,11 @@ You can change these keys in [**Settings → Search**](https://pimlock.github.io
 
 ## More actions for a result
 
-Press <kbd>Right</kbd> on a context or tab to see what you can do with it, such as moving, renaming or adding a note. <kbd>Left</kbd> goes back to the results.
+Press <kbd>Right</kbd> on a context or tab to see what you can do with it, such as moving, renaming or adding a note. <kbd>Left</kbd> goes back to the results. <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) closes the palette. If you were typing a name or note, it is [offered again](https://pimlock.github.io/context-tree/guides/names-and-notes.md#text-you-didnt-save).
 
 For another **context**, <kbd>Enter</kbd> opens it, and <kbd>Command+Enter</kbd> (macOS) / <kbd>Ctrl+Enter</kbd> (Windows/Linux) on a parked one [switches](https://pimlock.github.io/context-tree/guides/contexts.md#park-open-and-switch) to it. Its other actions include **Copy all tabs as Markdown** and **Move tab here**.
 
-For a **tab**, choose **Move to…** to send it to another context. Tick **Include descendants** to take its child tabs along. If you type a name that no context has, you can make a new one with it.
+For a **tab**, choose **Move to…** to send it to another context. Tick **Include descendants** to take its child tabs along. If you type a name that no context has, you can make a new one with it. If the name only looks like one that is in use, the palette says so.
 
 ## Close, park and delete
 

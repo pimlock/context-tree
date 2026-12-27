@@ -119,7 +119,7 @@ They still work, but can't change tabs. Settings shows them under **Read-only ac
 
 ## What a tool can read
 
-A tool gets only the contexts you allowed. For each one it gets the name, whether it is open or parked, and its tabs:
+A tool gets only the contexts you allowed, and those it created with your approval. For each one it gets the name, whether it is open or parked, and its tabs:
 
 - the title, or your own name for the tab
 - the address, without what follows a `?` or `#`
@@ -127,7 +127,7 @@ A tool gets only the contexts you allowed. For each one it gets the name, whethe
 - when it was opened and last viewed
 - the notes of tabs and of the context, if you ticked **Tab notes**
 
-It never gets unnamed or private windows, archived contexts, tabs that aren't web pages, or addresses with a user name in them. It never gets what is on a page, cookies, passwords or your history.
+It never gets unnamed or private windows, archived contexts, tabs that aren't web pages, or addresses with a user name in them. It never gets what is on a page, cookies, passwords or your history. A tool that may make changes can find out whether a context name is already in use, also for contexts it can't read.
 
 **How it looks as JSON**
 

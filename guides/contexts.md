@@ -12,6 +12,8 @@ Click the pencil at the top of the sidebar, type a name, and press <kbd>Enter</k
 
 To start with an empty window, run **New context** in the [command palette](https://pimlock.github.io/context-tree/guides/command-palette.md).
 
+Two contexts can't have the same name, or names that look the same, such as "Trip" and "trip". Names that you already had stay as they are.
+
 **Where the name shows**
 
 Firefox shows the name at the top of its sidebar. A window without a name has a row **Unnamed window** there instead, which you can also double-click.
@@ -40,7 +42,7 @@ You don't have to save anything. While a context is open, Context Tree saves its
 
 There is one difference between the two ways to put a context away:
 
-- **Park context** saves the tabs that are open, and no others.
+- **Park context** saves the tabs that are open, and no others. If other saved tabs would go that you didn't close, [it asks first](#-saved-tabs-arent-open-in-this-window).
 - **Closing the window** also keeps some tabs you had closed: those that were there when you named the context or last parked it, and those you moved there with Context Tree. They come back when you open it. This way a tab that you closed by mistake isn't lost.
 
 So if you cleaned up and want it to stay that way, park.
@@ -67,15 +69,17 @@ While you only use the old window, the saved tabs stay as they are. New tabs in 
 
 To go on with the saved tabs, close this window with its own × and open the context from the list.
 
-To keep this window instead, park it. This replaces the saved tabs with the tabs in this window, with the pages they show here.
+To keep this window instead, park it. The context then has the tabs of this window, with the pages they show here. Newer pages in these tabs are replaced, and Context Tree doesn't ask about them. If saved tabs would be lost, it asks first.
 
 ### “… saved tabs aren't open in this window”
 
-This question comes when **Park context**, **Switch** or **Archive context…** would remove saved tabs that you didn't close: in an older window, or when Firefox didn't bring back every tab after a crash. It names them, also with **Ask before parking a context** turned off.
+Context Tree asks this when you park, switch or archive, and saved tabs would be lost that you didn't close. This happens in an older window, or when Firefox didn't bring back every tab after a crash. The question names the first five of them.
 
-- **Open these tabs** brings them back into this window, and nothing is parked.
+- **Open these tabs** (or **Open this tab**) opens them in this window. Nothing is parked, so you can look at them first. After a crash, choose this if you are not sure. If the sidebar says that this window is older, choose **Cancel** instead, close the window with its own × and open the context from the list. That keeps the newer pages too.
 - **Cancel** changes nothing.
-- **Park context** removes them from the context. You can't undo this.
+- **Park context**, **Switch** or **Archive** goes on without these tabs. They are removed from the context, and you can't undo this.
+
+The question also comes when you turned off **Ask before parking a context**. In a window that isn't older, it doesn't come for tabs that you closed yourself.
 
 ## What a parked context keeps
 
@@ -94,7 +98,7 @@ Firefox's own pages, such as its settings, and files from your computer can't be
 
 **When a context doesn't close or can't be parked**
 
-- **A page asks whether to leave.** The tabs are saved already. Choose **Leave page**, and the window closes. If you stay, the window stays open and the sidebar tells you so.
+- **A page asks whether to leave.** The tabs are saved already. Choose **Leave page**, and the window closes. If you stay, the window stays open and the sidebar tells you so. If you were archiving, nothing is archived yet.
 - **A tab hasn't loaded yet.** Context Tree doesn't know its address, so it waits two seconds and then stops with a message that names the tab. Nothing is closed. Wait for the page or close the tab, then park again.
 - **A page can't be reached.** Its tab keeps the title it had before.
 
@@ -102,10 +106,16 @@ Firefox's own pages, such as its settings, and files from your computer can't be
 
 The archive is for contexts you are done with but may want again some day. An archived context keeps all its tabs. It shows only on the **Archive** page, and tools can't see it.
 
-- **Archive a context:** run **Archive context…** in the palette, or right-click below the tabs in the sidebar. You can add a note about what it was. If it is open, its window closes. If two windows show the same context, both close and their tabs are archived together, with the pages of the newer window. When you restore it, it opens in one window.
+- **Archive a context:** run **Archive context…** in the palette, or right-click below the tabs in the sidebar. You can add a note about what it was. If it is open, its window closes.
 - **Find it again:** run **Search archive** in the palette, or open **Archive** in Settings. You can search for names, notes and tabs, and open a single page without restoring the rest.
 - **Get it back:** **Restore** makes it a parked context again, and **Restore and open** also opens it. If another context has its name now, it gets a number, as in **Trip (2)**.
 - **Delete…** removes it for good.
+
+**When two windows show the same context**
+
+This can happen after Firefox brings back an old window. Archiving then closes both windows and keeps the tabs of both. For a tab that is open in both, it keeps the page of the newer window. The question before archiving says that both will close. When you restore the context, it opens in one window.
+
+If you park only one of the two windows, tabs that only the other one shows stay saved. For a tab that is open in both, the context gets the page of the window you park.
 
 [Image: The Archive page with a search field and two archived contexts, each with its note, its tabs, and buttons to restore or delete it]
 

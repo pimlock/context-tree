@@ -26,11 +26,11 @@ While you write, <kbd>Enter</kbd> starts a new line and <kbd>Command+Enter</kbd>
 
 ## Text you didn't save
 
-If the palette or the sidebar closes while you type a name or note, open the same field again: your text is there, marked **Not saved yet**. Save it, or click **Discard** to go back to what was saved. This works after <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux), after a click somewhere else, and when another window comes to the front.
+The palette closes when you press <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) or click somewhere else, also while you type a name or note. Your text isn't lost. Open the same field again, in the palette or the sidebar: your text is there, marked **Not saved yet**. Save it, or click **Discard** to go back to what was saved.
 
-If the name or note was changed in the meantime, you see the new one, and your text is offered below it. Click **Use it** to put it in the field.
+If the name or note has changed since then, you see the new one, with your text below it. Click **Use it** to take your text.
 
-Context Tree keeps such text for a day at most, and only until you quit Firefox. **Cancel** in the sidebar throws it away. The names of new contexts and new groups are not kept.
+Such text is kept for a day at most, and only until you quit Firefox. **Cancel** in the sidebar throws it away. The names of new contexts and new groups are not kept.
 
 ## Tab ages
 

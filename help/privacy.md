@@ -10,10 +10,10 @@ Context Tree saves these things in your Firefox profile, the folder where Firefo
 
 - **Your contexts**, open, parked and archived: their names and notes, and for each tab the title, the full address, your name and note for it, its place in the tree, its group and container, and when you opened and last viewed it. Also when you last used each context.
 - **Tabs you closed lately**, as far as **Undo close branch** and tab groups need them. These can be from windows without a name too.
-- **The notes of tab groups**, also in windows without a name.
+- **The names and notes of tab groups**, also in windows without a name, and of some that you closed.
 - **Your settings**, and which commands you use often, so that they come first.
 - **How often you and your tools did what** on each of the last 30 days, for example how many times tabs were closed. This is what **Action analytics** shows.
-- **The tools you connected**: their names, what they may do, and the last 100 requests of all of them, with the titles and addresses of the tabs and the notes in them.
+- **The tools you connected**: their names, what they may do, and the last 100 requests of all of them, with their results. Requests contain the titles and addresses of the tabs they are about, and the notes in them.
 
 A name or note that you typed but didn't save is not stored in your profile. Context Tree keeps it in memory for a day at most, until you quit Firefox, to offer it again.
 
@@ -39,7 +39,7 @@ When you click a link in Context Tree to this website or to GitHub, you visit it
 
 ## What tools can read
 
-A tool is another program on your computer, such as an AI agent or Alfred. There is none until you install one, turn on the connection in Settings, and approve that tool. Then it can read, in the contexts you chose:
+A tool is another program on your computer, such as an AI agent or Alfred. There is none until you install one, turn on the connection in Settings, and approve that tool. Then it can read, in the contexts you chose and in those it created with your approval:
 
 - the name of the context, and the titles, addresses and times of its tabs, and their order in the tree
 - which tabs are current, pinned, or failed to load
@@ -55,6 +55,8 @@ Addresses are cut off at `?` and `#`, because that part can hold secrets. A tab 
 While **Approve everything automatically** is on, every tool you approved can read all your open and parked contexts with their notes, and change them without asking.
 
 Without asking, a tool can also go to a tab or context it may read, and open it if it is parked. This is so for tools that can only read, too.
+
+A tool that may make changes can find out whether a context name is already in use, also for contexts it can't read.
 
 ### Firefox's permission
 
@@ -91,4 +93,4 @@ Without Homebrew, delete `~/.local/bin/context-tree` instead of the second line.
 
 Context Tree is open source: the GitHub sign at the top of this page leads to its code. Firefox lists what an add-on may do in the **Add-ons Manager**, under **Permissions and data**.
 
-If you have a question, [ask on GitHub](https://pimlock.github.io/context-tree/help/faq.md#something-else-is-wrong). What you write there is public.
+If you have a question, [ask on GitHub or by email](https://pimlock.github.io/context-tree/help/faq.md#something-else-is-wrong). What you write on GitHub is public.

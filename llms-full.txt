@@ -194,6 +194,8 @@ Click the pencil at the top of the sidebar, type a name, and press <kbd>Enter</k
 
 To start with an empty window, run **New context** in the [command palette](https://pimlock.github.io/context-tree/guides/command-palette.md).
 
+Two contexts can't have the same name, or names that look the same, such as "Trip" and "trip". Names that you already had stay as they are.
+
 **Where the name shows**
 
 Firefox shows the name at the top of its sidebar. A window without a name has a row **Unnamed window** there instead, which you can also double-click.
@@ -222,7 +224,7 @@ You don't have to save anything. While a context is open, Context Tree saves its
 
 There is one difference between the two ways to put a context away:
 
-- **Park context** saves the tabs that are open, and no others.
+- **Park context** saves the tabs that are open, and no others. If other saved tabs would go that you didn't close, [it asks first](#-saved-tabs-arent-open-in-this-window).
 - **Closing the window** also keeps some tabs you had closed: those that were there when you named the context or last parked it, and those you moved there with Context Tree. They come back when you open it. This way a tab that you closed by mistake isn't lost.
 
 So if you cleaned up and want it to stay that way, park.
@@ -249,15 +251,17 @@ While you only use the old window, the saved tabs stay as they are. New tabs in 
 
 To go on with the saved tabs, close this window with its own × and open the context from the list.
 
-To keep this window instead, park it. This replaces the saved tabs with the tabs in this window, with the pages they show here.
+To keep this window instead, park it. The context then has the tabs of this window, with the pages they show here. Newer pages in these tabs are replaced, and Context Tree doesn't ask about them. If saved tabs would be lost, it asks first.
 
 ### “… saved tabs aren't open in this window”
 
-This question comes when **Park context**, **Switch** or **Archive context…** would remove saved tabs that you didn't close: in an older window, or when Firefox didn't bring back every tab after a crash. It names them, also with **Ask before parking a context** turned off.
+Context Tree asks this when you park, switch or archive, and saved tabs would be lost that you didn't close. This happens in an older window, or when Firefox didn't bring back every tab after a crash. The question names the first five of them.
 
-- **Open these tabs** brings them back into this window, and nothing is parked.
+- **Open these tabs** (or **Open this tab**) opens them in this window. Nothing is parked, so you can look at them first. After a crash, choose this if you are not sure. If the sidebar says that this window is older, choose **Cancel** instead, close the window with its own × and open the context from the list. That keeps the newer pages too.
 - **Cancel** changes nothing.
-- **Park context** removes them from the context. You can't undo this.
+- **Park context**, **Switch** or **Archive** goes on without these tabs. They are removed from the context, and you can't undo this.
+
+The question also comes when you turned off **Ask before parking a context**. In a window that isn't older, it doesn't come for tabs that you closed yourself.
 
 ## What a parked context keeps
 
@@ -276,7 +280,7 @@ Firefox's own pages, such as its settings, and files from your computer can't be
 
 **When a context doesn't close or can't be parked**
 
-- **A page asks whether to leave.** The tabs are saved already. Choose **Leave page**, and the window closes. If you stay, the window stays open and the sidebar tells you so.
+- **A page asks whether to leave.** The tabs are saved already. Choose **Leave page**, and the window closes. If you stay, the window stays open and the sidebar tells you so. If you were archiving, nothing is archived yet.
 - **A tab hasn't loaded yet.** Context Tree doesn't know its address, so it waits two seconds and then stops with a message that names the tab. Nothing is closed. Wait for the page or close the tab, then park again.
 - **A page can't be reached.** Its tab keeps the title it had before.
 
@@ -284,10 +288,16 @@ Firefox's own pages, such as its settings, and files from your computer can't be
 
 The archive is for contexts you are done with but may want again some day. An archived context keeps all its tabs. It shows only on the **Archive** page, and tools can't see it.
 
-- **Archive a context:** run **Archive context…** in the palette, or right-click below the tabs in the sidebar. You can add a note about what it was. If it is open, its window closes. If two windows show the same context, both close and their tabs are archived together, with the pages of the newer window. When you restore it, it opens in one window.
+- **Archive a context:** run **Archive context…** in the palette, or right-click below the tabs in the sidebar. You can add a note about what it was. If it is open, its window closes.
 - **Find it again:** run **Search archive** in the palette, or open **Archive** in Settings. You can search for names, notes and tabs, and open a single page without restoring the rest.
 - **Get it back:** **Restore** makes it a parked context again, and **Restore and open** also opens it. If another context has its name now, it gets a number, as in **Trip (2)**.
 - **Delete…** removes it for good.
+
+**When two windows show the same context**
+
+This can happen after Firefox brings back an old window. Archiving then closes both windows and keeps the tabs of both. For a tab that is open in both, it keeps the page of the newer window. The question before archiving says that both will close. When you restore the context, it opens in one window.
+
+If you park only one of the two windows, tabs that only the other one shows stay saved. For a tab that is open in both, the context gets the page of the window you park.
 
 [Image: The Archive page with a search field and two archived contexts, each with its note, its tabs, and buttons to restore or delete it]
 
@@ -422,11 +432,11 @@ While you write, <kbd>Enter</kbd> starts a new line and <kbd>Command+Enter</kbd>
 
 ## Text you didn't save
 
-If the palette or the sidebar closes while you type a name or note, open the same field again: your text is there, marked **Not saved yet**. Save it, or click **Discard** to go back to what was saved. This works after <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux), after a click somewhere else, and when another window comes to the front.
+The palette closes when you press <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) or click somewhere else, also while you type a name or note. Your text isn't lost. Open the same field again, in the palette or the sidebar: your text is there, marked **Not saved yet**. Save it, or click **Discard** to go back to what was saved.
 
-If the name or note was changed in the meantime, you see the new one, and your text is offered below it. Click **Use it** to put it in the field.
+If the name or note has changed since then, you see the new one, with your text below it. Click **Use it** to take your text.
 
-Context Tree keeps such text for a day at most, and only until you quit Firefox. **Cancel** in the sidebar throws it away. The names of new contexts and new groups are not kept.
+Such text is kept for a day at most, and only until you quit Firefox. **Cancel** in the sidebar throws it away. The names of new contexts and new groups are not kept.
 
 ## Tab ages
 
@@ -446,7 +456,7 @@ Context Tree shows Firefox's own tab groups. A group in the sidebar is the same 
 - **Add a tab:** drag it onto the group's name. The whole group lights up when the tab would join it. If only one tab in it lights up, yours would become a child of that tab.
 - **Take a tab out:** drag it out of the group, or choose **Remove from group** in its menu.
 - **Collapse a group:** click its name.
-- **Move a group:** drag its name, also to a place in another window's sidebar. Or right-click the name and choose **Move group to…**.
+- **Move a group:** drag its name to where you want it, also in the sidebar of another window. A line shows where it will go. Or right-click the name and choose **Move group to…**.
 
 Right-click a group's name to rename it, change its color, or add a [note](https://pimlock.github.io/context-tree/guides/names-and-notes.md#notes). There you also find:
 
@@ -486,7 +496,7 @@ You make and edit containers in Firefox: open its settings and search for **Cont
 
 - Firefox's own pages and pages of add-ons can't be reopened in a container.
 - If a page asks whether to leave and you stay, nothing changes. If a tab hasn't loaded yet, wait for it and try again.
-- If you delete a container in Firefox, its saved tabs open without one. The palette tells you how many when you choose the saved context, before it opens, and the sidebar afterwards.
+- If you delete a container in Firefox, its saved tabs open without one. When you highlight a parked context in the palette, the lower part says how many tabs this is about, so you know before you open it. The sidebar says it again afterwards.
 - With a high-contrast theme, containers with the same icon also show the first letter of their name.
 
 # Command palette
@@ -537,11 +547,11 @@ You can change these keys in [**Settings → Search**](https://pimlock.github.io
 
 ## More actions for a result
 
-Press <kbd>Right</kbd> on a context or tab to see what you can do with it, such as moving, renaming or adding a note. <kbd>Left</kbd> goes back to the results.
+Press <kbd>Right</kbd> on a context or tab to see what you can do with it, such as moving, renaming or adding a note. <kbd>Left</kbd> goes back to the results. <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) closes the palette. If you were typing a name or note, it is [offered again](https://pimlock.github.io/context-tree/guides/names-and-notes.md#text-you-didnt-save).
 
 For another **context**, <kbd>Enter</kbd> opens it, and <kbd>Command+Enter</kbd> (macOS) / <kbd>Ctrl+Enter</kbd> (Windows/Linux) on a parked one [switches](https://pimlock.github.io/context-tree/guides/contexts.md#park-open-and-switch) to it. Its other actions include **Copy all tabs as Markdown** and **Move tab here**.
 
-For a **tab**, choose **Move to…** to send it to another context. Tick **Include descendants** to take its child tabs along. If you type a name that no context has, you can make a new one with it.
+For a **tab**, choose **Move to…** to send it to another context. Tick **Include descendants** to take its child tabs along. If you type a name that no context has, you can make a new one with it. If the name only looks like one that is in use, the palette says so.
 
 ## Close, park and delete
 
@@ -861,7 +871,7 @@ Most likely they are all still there. Context Tree saves named windows while you
 1. **Look at what is open.** After a crash, Firefox often opens your windows again by itself, or shows a page that offers to restore them. Accept that.
 2. **Is a window without a name missing?** Only Firefox can bring it back. Open Firefox's menu, choose **History**, then **Restore previous session**. Do this before you open a context from the list, or its tabs can land in that window, and before you close Firefox again. Is the window still missing, or is there no such item? Look under **Recently Closed Windows** in the same menu.
 3. **Is a named window missing?** Click the Context Tree button in the toolbar, or press <kbd>Control+Command+J</kbd> (macOS) / <kbd>Alt+J</kbd> (Windows/Linux). Your contexts are in the list. Pick one, and its tabs open again.
-4. **Is a tab missing in a named window?** Close it with its own × and open the context from the list: Context Tree may have saved tabs that Firefox didn't. If it is your only window, open a new one first. If you park the window instead, Context Tree asks before it drops such tabs, and **Open these tabs** brings them back.
+4. **Is a tab missing in a named window?** Close it with its own × and open the context from the list: Context Tree may have saved tabs that Firefox didn't. If it is your only window, open a new one first. Or, if the sidebar doesn't say that this window is older, run **Park context**: if saved tabs are missing, Context Tree asks before it removes them. Click **Open these tabs** (or **Open this tab**) to get them back.
 
 If the sidebar then says that a window is older than the saved context, nothing is lost. Before you park that window, read [what it means](https://pimlock.github.io/context-tree/guides/contexts.md#this-window-is-older-than-the-saved-context).
 
@@ -879,7 +889,7 @@ Firefox doesn't let add-ons open some pages, such as its own settings or files o
 
 ### The sidebar says that this window is older
 
-Firefox brought back an old window of a context that you have used elsewhere since. [Read what that means](https://pimlock.github.io/context-tree/guides/contexts.md#this-window-is-older-than-the-saved-context) before you park or rename it.
+Firefox brought back an old window of a context that you have used elsewhere since. [Read what that means](https://pimlock.github.io/context-tree/guides/contexts.md#this-window-is-older-than-the-saved-context) before you park it.
 
 ### A keyboard shortcut does something else
 
@@ -895,7 +905,12 @@ See [When it does not work](https://pimlock.github.io/context-tree/integrations/
 
 ### Something else is wrong
 
-[Tell us on GitHub](https://github.com/pimlock/context-tree/issues). You need a free account there. Say what you did, what you expected and what happened, and which Firefox version you have. Leave out private titles and addresses.
+Tell us in one of these ways:
+
+- **On GitHub:** [open an issue](https://github.com/pimlock/context-tree/issues). You need a free account there, and everyone can read what you write.
+- **By email:** [context.tree.support@gmail.com](mailto:context.tree.support@gmail.com).
+
+Say what you did, what you expected and what happened, and which Firefox version you have. Leave out private titles and addresses.
 
 # Privacy
 
@@ -909,10 +924,10 @@ Context Tree saves these things in your Firefox profile, the folder where Firefo
 
 - **Your contexts**, open, parked and archived: their names and notes, and for each tab the title, the full address, your name and note for it, its place in the tree, its group and container, and when you opened and last viewed it. Also when you last used each context.
 - **Tabs you closed lately**, as far as **Undo close branch** and tab groups need them. These can be from windows without a name too.
-- **The notes of tab groups**, also in windows without a name.
+- **The names and notes of tab groups**, also in windows without a name, and of some that you closed.
 - **Your settings**, and which commands you use often, so that they come first.
 - **How often you and your tools did what** on each of the last 30 days, for example how many times tabs were closed. This is what **Action analytics** shows.
-- **The tools you connected**: their names, what they may do, and the last 100 requests of all of them, with the titles and addresses of the tabs and the notes in them.
+- **The tools you connected**: their names, what they may do, and the last 100 requests of all of them, with their results. Requests contain the titles and addresses of the tabs they are about, and the notes in them.
 
 A name or note that you typed but didn't save is not stored in your profile. Context Tree keeps it in memory for a day at most, until you quit Firefox, to offer it again.
 
@@ -938,7 +953,7 @@ When you click a link in Context Tree to this website or to GitHub, you visit it
 
 ## What tools can read
 
-A tool is another program on your computer, such as an AI agent or Alfred. There is none until you install one, turn on the connection in Settings, and approve that tool. Then it can read, in the contexts you chose:
+A tool is another program on your computer, such as an AI agent or Alfred. There is none until you install one, turn on the connection in Settings, and approve that tool. Then it can read, in the contexts you chose and in those it created with your approval:
 
 - the name of the context, and the titles, addresses and times of its tabs, and their order in the tree
 - which tabs are current, pinned, or failed to load
@@ -954,6 +969,8 @@ Addresses are cut off at `?` and `#`, because that part can hold secrets. A tab 
 While **Approve everything automatically** is on, every tool you approved can read all your open and parked contexts with their notes, and change them without asking.
 
 Without asking, a tool can also go to a tab or context it may read, and open it if it is parked. This is so for tools that can only read, too.
+
+A tool that may make changes can find out whether a context name is already in use, also for contexts it can't read.
 
 ### Firefox's permission
 
@@ -990,7 +1007,7 @@ Without Homebrew, delete `~/.local/bin/context-tree` instead of the second line.
 
 Context Tree is open source: the GitHub sign at the top of this page leads to its code. Firefox lists what an add-on may do in the **Add-ons Manager**, under **Permissions and data**.
 
-If you have a question, [ask on GitHub](https://pimlock.github.io/context-tree/help/faq.md#something-else-is-wrong). What you write there is public.
+If you have a question, [ask on GitHub or by email](https://pimlock.github.io/context-tree/help/faq.md#something-else-is-wrong). What you write on GitHub is public.
 
 # Work with an AI agent
 
@@ -1039,7 +1056,7 @@ All your agents and your terminal share this one access, with the name **Command
 
 When the agent proposes something, the Context Tree button in the toolbar shows a number. Click it, or run **Approve action** in the [command palette](https://pimlock.github.io/context-tree/guides/command-palette.md) (<kbd>Control+Command+K</kbd> (macOS) / <kbd>Alt+K</kbd> (Windows/Linux)). Compare the code, look at the list, and click **Approve and run now**. [More about approving](https://pimlock.github.io/context-tree/integrations/actions.md)
 
-An agent can move and close tabs, write notes, change the tree, and create and archive contexts. Without asking, it can go to a tab or context it may read, and open it if it is parked. But it can't open new pages.
+An agent can move and close tabs, write notes, change the tree, and create and archive contexts. Without asking, it can go to a tab or context it may read, and open it if it is parked. But it can't open new pages. Before it creates a context, it asks you, also with **Don’t ask**, until you [allow that too](https://pimlock.github.io/context-tree/integrations/actions.md#for-one-tool).
 
 It sees parked contexts only if you tick **Parked contexts too**. You can change all this at any time in [**Settings → Tools and agents**](https://pimlock.github.io/context-tree/reference/settings.md#what-each-tool-can-do).
 
@@ -1206,7 +1223,7 @@ They still work, but can't change tabs. Settings shows them under **Read-only ac
 
 ## What a tool can read
 
-A tool gets only the contexts you allowed. For each one it gets the name, whether it is open or parked, and its tabs:
+A tool gets only the contexts you allowed, and those it created with your approval. For each one it gets the name, whether it is open or parked, and its tabs:
 
 - the title, or your own name for the tab
 - the address, without what follows a `?` or `#`
@@ -1214,7 +1231,7 @@ A tool gets only the contexts you allowed. For each one it gets the name, whethe
 - when it was opened and last viewed
 - the notes of tabs and of the context, if you ticked **Tab notes**
 
-It never gets unnamed or private windows, archived contexts, tabs that aren't web pages, or addresses with a user name in them. It never gets what is on a page, cookies, passwords or your history.
+It never gets unnamed or private windows, archived contexts, tabs that aren't web pages, or addresses with a user name in them. It never gets what is on a page, cookies, passwords or your history. A tool that may make changes can find out whether a context name is already in use, also for contexts it can't read.
 
 **How it looks as JSON**
 
@@ -1403,7 +1420,7 @@ A request has up to **100 operations**. Each has a `type`:
 - **`reparent`** puts a tab under another one, and Firefox's tab bar follows. `parentId: null` puts it at the top level. A pinned tab can only go under a pinned one, and a tab and its parent must be in the same tab group. Otherwise it fails with `invalid_params`, and the message says why.
 - **`includeDescendants`** takes the child tabs along. It is `false` unless you set it. When a parent closes or leaves without them, they move up to the nearest tab above that stays.
 - **`archive`** saves a context, closes its window (or all of them, if several show it), and puts it in the [archive](https://pimlock.github.io/context-tree/guides/contexts.md#archive). Tools can't see it or bring it back after that, so it must be the last operation on its context. If the window lacks saved tabs that you didn't close, only you can decide to lose them: the request is refused with `conflict`, and nothing in it runs.
-- **`create`** makes an empty context, saved but not open. Later operations in the same request can use its name. The name has up to 80 characters. If a context has it already, also one in the archive or in another waiting request, the request is refused with `conflict`. A name that only looks the same is refused too: in capitals or not, with other spaces, or with characters that don’t show. Such characters are left out of the name. A request can create up to 10 contexts. `move` never creates one: an unknown destination is refused with `not_found`.
+- **`create`** makes an empty context, saved but not open. Later operations in the same request can use its name. The name has up to 80 characters. If the name is in use, the request is refused with `conflict`. This also counts contexts that the tool can’t read, archived ones, and names in other waiting requests. A name that only looks the same counts as in use: with other capitals or spaces, or with characters that don’t show. Such characters are left out of the name. A request can create up to 10 contexts. `move` never creates one: an unknown destination is refused with `not_found`.
 - Changing a parked context needs **Parked contexts too**. Changing notes needs **Tab notes**.
 
 To move tabs into a new context, create it first:
