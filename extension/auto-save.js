@@ -880,7 +880,8 @@ browser.tabs.onDetached.addListener((tabId, info) => {
   if (!info) return;
   const {oldWindowId} = info;
   const id = closingTabNode(tabId)?.id;
-  if (isSource(oldWindowId, id, tabId)) {
+  // Right after the background starts, nobody knows yet where the context has its data from.
+  if (id && (isSource(oldWindowId, id, tabId) || !savedWindows.has(oldWindowId))) {
     if (!movedTabIds.has(oldWindowId)) movedTabIds.set(oldWindowId, new Set());
     const moved = movedTabIds.get(oldWindowId);
     if (!moved.has(id)) {

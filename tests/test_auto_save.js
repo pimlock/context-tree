@@ -3602,8 +3602,15 @@ test("a tab that the user dragged to another context right before a restart is s
     work: {id: "work", name: "Work", tabs: tree()},
     trip: {id: "trip", name: "Trip", tabs: [tab("x", null, {active: true})]},
   };
-  for (const isBack of [false, true]) {
-    const first = await settled(setup({contexts: structuredClone(contexts), live: ["work", "trip"]}));
+  for (const [isBack, isFresh] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
+    let first = await settled(setup({contexts: structuredClone(contexts), live: ["work", "trip"]}));
+    // Nothing has been saved yet since the start.
+    if (isFresh) first = await restart(first);
     const {id, windowId} = native(first, "other");
     const drag = async (from, to) => {
       first.firefox.events.tabs.onDetached.fire(id, {oldWindowId: from, oldPosition: 0});
