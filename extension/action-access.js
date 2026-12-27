@@ -138,23 +138,6 @@ async function parkAgain(contextId, tries = 3) {
   }
 }
 
-// Closes the window if it is still there and has only an untouched blank tab, which Firefox puts there instead of closing
-// it when browser.tabs.closeWindowWithLastTab is false. Returns whether the window is gone.
-async function closeBlankWindow(windowId, waitMs = 1000) {
-  if (!(await openWindows()).some(win => win.id === windowId)) return true;
-  const [tab, ...others] = await browser.tabs.query({windowId});
-  if (others.length) return false;
-  // A new tab loads for a moment, and so does an address that the user has just typed there.
-  if (tab.status === "loading" || awaitsSite(tab)) {
-    if (waitMs <= 0) return false;
-    await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
-    return closeBlankWindow(windowId, waitMs - ADDRESS_POLL_MS);
-  }
-  if (!isBlankTab((await windowTree(windowId))[0])) return false;
-  await browser.windows.remove(windowId);
-  return true;
-}
-
 // The tabs a move or close takes. Only selectable tabs can be named or taken by `all` or with their descendants.
 function actionSelection(operation, tree, selectable) {
   invariant(
@@ -790,7 +773,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
               destinationPlaceholder = (await browser.tabs.query({windowId: window.id}))[0].id;
               await browser.sessions.setWindowValue(window.id, WINDOW_KEY, context.id);
             } catch (error) {
-              await browser.windows.remove(window.id).catch(() => {});
+              await closeOwnWindow(window.id, {blankId: destinationPlaceholder}).catch(() => {});
               throw error;
             }
           } else {
@@ -830,13 +813,13 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
         const saved = contextById(await contexts(), source.id);
         if (!isElsewhere) await save(await contexts(), {...saved, tabs: [], savedAt: new Date().toISOString()});
         // Closing the blank tab closes the window, unless the user has just opened another tab there.
-        await browser.tabs.remove(leftover[0].tabId);
-        const isClosed = await closeBlankWindow(source.windowId);
+        const isGone = await closeOwnBlank(leftover[0].tabId);
+        const isClosed = isGone && (await closeEmptiedWindow(source.windowId));
         if (!isClosed || isElsewhere) {
           if (!isElsewhere) await save(await contexts(), saved);
           // `moveTabs` has taken out the moved tabs, except those that another window of the context has too.
           if ((await actionContext(source.id)).windowId !== null)
-            await saveActionChange(source.id, {removed: leftover});
+            await saveActionChange(source.id, {removed: isGone ? leftover : []});
           else {
             const items = await contexts();
             const tabs = pruneTree(items[source.id].tabs, id => id !== leftover[0].id);
@@ -848,8 +831,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
       if (destinationPlaceholder !== undefined) {
         const live = (await openWindows()).find(w => w.contextId === destination.id);
         if (live) {
-          const tabs = await browser.tabs.query({windowId: live.id});
-          if (tabs.some(tab => tab.id === destinationPlaceholder)) await browser.tabs.remove(destinationPlaceholder);
+          await closeOwnBlank(destinationPlaceholder);
           const remaining = (await openWindows()).find(w => w.contextId === destination.id);
           if (remaining) await saveActionContext(destination.id);
           else

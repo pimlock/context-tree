@@ -614,7 +614,8 @@ async function capture(context, windowId, {isAuto = false} = {}) {
 
 async function closeCapturedWindow(windowId, original, {name}, {isArchive = false} = {}) {
   // Firefox still lists a tab that was already closing when the tabs were saved.
-  const current = (await browser.tabs.query({windowId})).filter(tab => !removedTabIds.has(tab.id));
+  const openTabs = async () => (await browser.tabs.query({windowId})).filter(tab => !removedTabIds.has(tab.id));
+  const current = await openTabs();
   const same =
     current.length === original.length &&
     current.every(
@@ -636,6 +637,13 @@ async function closeCapturedWindow(windowId, original, {name}, {isArchive = fals
     await applyGroups(windowId, original, groups).catch(() => {});
     await forgetClosedGroupTabs(new Set(original.map(tab => tab.id))).catch(() => {});
   };
+  // The groups took a moment, in which the user can have opened a tab. Only that counts: a palette in a tab has just
+  // closed, and the unloaded tab that Firefox then shows has no address at first.
+  const known = new Set(original.map(node => node.tabId));
+  if (!(await openTabs()).every(tab => known.has(tab.id))) {
+    await regroup();
+    throw contextTreeError("tabsChangedWhileSaving");
+  }
   // While a page's leave prompt is open, windows.remove waits for the answer, and after "Stay on page" it never
   // settles. Requests run one at a time, so the wait is bounded. A later "Leave" still closes the window, and the
   // context, already saved, is then parked.
@@ -705,10 +713,11 @@ async function openContext(context, windows, focus = true, keepFocus = false) {
   }
 
   const created = await openBlankWindow(!keepFocus);
+  const opened = [];
+  let placeholder;
   try {
-    const opened = [];
+    [placeholder] = await browser.tabs.query({windowId: created.id});
     if (context.tabs.length) {
-      const [placeholder] = await browser.tabs.query({windowId: created.id});
       let selected;
       const members = [];
       for (const [index, node] of context.tabs.entries()) {
@@ -720,7 +729,7 @@ async function openContext(context, windows, focus = true, keepFocus = false) {
       if (context.groups?.length) await applyGroups(created.id, members, context.groups);
       await forgetClosedGroupTabs(new Set(context.tabs.map(node => node.id)));
       if (selected !== undefined) await browser.tabs.update(selected, {active: true});
-      await browser.tabs.remove(placeholder.id);
+      await closeOwnBlank(placeholder.id);
     }
     if (context.id) {
       await followWindow(created.id, context, opened, {isOpened: true});
@@ -738,7 +747,8 @@ async function openContext(context, windows, focus = true, keepFocus = false) {
     }
     return created.id;
   } catch (error) {
-    await browser.windows.remove(created.id).catch(() => {});
+    const pages = opened.map(({tabId}) => tabId);
+    await closeOwnWindow(created.id, {blankId: placeholder?.id, pages}).catch(() => {});
     throw error;
   }
 }
@@ -784,8 +794,8 @@ async function closeUnusedSpare(windowId) {
   const [tab, ...others] = await browser.tabs.query({windowId});
   if (others.length) return;
   const [node] = await windowTree(windowId);
-  if (node.id !== blankId || !isUntouchedBlank(tab, node) || (await closedTabSessions(windowId)).length) return;
-  await browser.windows.remove(windowId);
+  if (node.id !== blankId || (await closedTabSessions(windowId)).length) return;
+  if (await closeOwnBlank(tab.id)) await closeEmptiedWindow(windowId);
 }
 
 async function forgetContexts(items, removed) {
@@ -856,7 +866,7 @@ async function park(named, window, before, drops) {
     await closeCapturedWindow(window.id, browserTabs, context);
   } catch (error) {
     // The window may still close when the user answers its page's prompt, so keep Firefox's spare window then.
-    if (blank && error.code !== "windowNotClosed") await browser.windows.remove(blank.id).catch(() => {});
+    if (blank && error.code !== "windowNotClosed") await closeUnusedSpare(blank.id).catch(() => {});
     throw error;
   }
   return {id: snapshot.id, ...summary};
@@ -1530,6 +1540,7 @@ async function dispatch({v, method, params = {}} = {}) {
       const items = await contexts();
       const context = {...namedContext(items, {}, params.name), tabs: []};
       const created = await browser.windows.create({focused: true});
+      const [first] = await browser.tabs.query({windowId: created.id});
       try {
         await browser.sessions.setWindowValue(created.id, WINDOW_KEY, context.id);
         const [start, ...others] = await windowTree(created.id);
@@ -1539,7 +1550,7 @@ async function dispatch({v, method, params = {}} = {}) {
         const {snapshot} = await capture(context, created.id);
         await save(items, snapshot);
       } catch (error) {
-        await browser.windows.remove(created.id).catch(() => {});
+        await closeOwnWindow(created.id, {blankId: first?.id}).catch(() => {});
         throw error;
       }
       await rememberContextUse(context.id, Date.now());
