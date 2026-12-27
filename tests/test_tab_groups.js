@@ -1137,6 +1137,42 @@ test("a tab moves to the right place while another one is still closing (#431)",
   }
 });
 
+test("a move says how many tabs closed with the target window, and the others stay (#468)", async () => {
+  // As many tabs have arrived when the window closes.
+  for (const [arrived, code, params] of [
+    [0, "moveTabClosed", []],
+    [1, "moveWindowClosed", ["1"]],
+    [3, "moveWindowClosed", ["3"]],
+    [4, "moveWindowClosed", ["4"]],
+  ]) {
+    const away = {id: "away", name: "Away", tabs: row("u", "v")};
+    const page = setup(row("a", "b", "c", "d"), {contexts: {away}, firefox: {live: ["home", "away"]}});
+    const target = page.contextWindow("away");
+    const {tabs} = page.firefox.browser;
+    const {move} = tabs;
+    const close = async () => {
+      const natives = page.firefox.windowTabs(target).map(({id}) => id);
+      if (natives.length) await tabs.remove(natives);
+    };
+    let count = 0;
+    tabs.move = async (id, options) => {
+      if (count === arrived) await close();
+      if (!page.firefox.windows.has(options.windowId)) throw new Error(`Invalid window ID: ${options.windowId}`);
+      const result = await move(id, options);
+      if (++count === 4 && arrived === 4) await close();
+      return result;
+    };
+    const tabIds = ["a", "b", "c", "d"];
+    const reply = await page.background.request("tab.move", {windowId: page.windowId, tabIds, targetWindowId: target});
+    assert.equal(reply.ok, false);
+    assert.deepEqual([reply.code, structuredClone(reply.params)], [code, params], `${arrived} arrived`);
+    const left = page.nativeStrip().split(" ");
+    if (arrived < 4) assert.deepEqual(left, tabIds.slice(arrived));
+    // The window stays, with a blank tab.
+    else assert.equal(page.firefox.windowTabs(page.windowId).length, 1);
+  }
+});
+
 test("a group goes to the chosen place in another window, never inside a branch, a group or the pinned tabs (#273)", async () => {
   const wanted = {
     'targetId:"a" before': "p g1:G g2:G g3:G a a1 b:One c:One d:Two z",

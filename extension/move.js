@@ -22,7 +22,12 @@ browser.windows.onRemoved.addListener(windowId => {
 // Native ID of each open tab that has changed windows -> the window that it went to last.
 const newWindowIds = new Map();
 browser.tabs.onAttached.addListener((tabId, {newWindowId}) => newWindowIds.set(tabId, newWindowId));
-browser.tabs.onRemoved.addListener(tabId => newWindowIds.delete(tabId));
+// Native ID of each tab that closed with its window -> that window.
+const closedWithWindow = new Map();
+browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
+  newWindowIds.delete(tabId);
+  if (isWindowClosing) closedWithWindow.set(tabId, windowId);
+});
 
 // Whether the tab, which was in the window, has closed or gone to another one.
 function hasLeftWindow({tabId}, windowId) {
@@ -440,7 +445,9 @@ async function moveTabs(
       for (const tab of [selected, destActive]) {
         if (tab) await undoFor(tab, () => browser.tabs.update(tab.tabId, {active: true}));
       }
-      if (placeholder) await browser.tabs.remove(placeholder.id);
+      // Without it, the window would close too if no tab came back.
+      const isNeeded = (await Promise.all(tree.map(tabClosed))).every(Boolean);
+      if (placeholder && !isNeeded) await browser.tabs.remove(placeholder.id);
       // The source window is gone when its last tab closed. Firefox quits without any window, so the new one then stays.
       if (fillsEmpty && (await browser.windows.getAll()).length > 1) {
         await browser.windows.remove(destinationWindowId).catch(() => {});
@@ -448,6 +455,8 @@ async function moveTabs(
     } catch {
       throw contextTreeError("moveRollbackFailed");
     }
+    const closed = transferred.filter(tab => closedWithWindow.get(tab.tabId) === destinationWindowId).length;
+    if (closed) throw contextTreeError("moveWindowClosed", String(closed));
     const missing = error.code === "moveFailed" || /^Invalid (tab|window) ID/.test(error.message);
     if (missing && (await anyClosed([...tree, ...destinationTree]))) throw contextTreeError("moveTabClosed");
     throw error;
