@@ -147,6 +147,38 @@ export default async function moveKeepsFocus(ctx) {
   assert.equal(await sidebar.evaluate(() => window.closedInTime), true, "the window closed before the move ended");
   await expectFocus("move while a third window opens and closes", "source");
 
+  // The third window opens before the new one has given focus back, and closes then or long after the move. Firefox shows
+  // the window below it, which is the new one (#476).
+  for (const [when, code] of [
+    ["at once", "await browser.windows.remove(win.id);"],
+    ["later", "window.closeThird = () => browser.windows.remove(win.id);"],
+  ]) {
+    await sidebar.evaluate(async () => {
+      const background = await browser.runtime.getBackgroundPage();
+      const {returnFocus} = background;
+      const isOpen = new Promise(resolve => {
+        window.goOn = resolve;
+      });
+      background.returnFocus = async (...args) => {
+        background.returnFocus = returnFocus;
+        await isOpen;
+        return returnFocus(...args);
+      };
+    });
+    await onNextWindow(`
+      const win = await browser.windows.create({url: ${JSON.stringify(ctx.pageUrl("On top"))}});
+      await new Promise(resolve => setTimeout(resolve, 150));
+      window.goOn();
+      ${code}`);
+    await parkContext(`On top ${when}`);
+    await moveTab(`On top ${when}`);
+    if (when === "later") {
+      await ctx.settle(800);
+      await sidebar.evaluate(() => window.closeThird());
+    }
+    await expectFocus(`a window on top of the new one closes ${when}`, "source");
+  }
+
   // The moved tab closes as the destination opens, so the move fails.
   await onNextWindow("await browser.tabs.remove(window.movingTab);");
   log("failed move", await moveTab("Broken"));

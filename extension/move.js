@@ -184,12 +184,27 @@ async function openNewContextWindow(context, follow) {
 
 // The windows that had focus, latest first.
 let recentWindowIds = [];
+// ID of a window that opened behind the user's -> the window that had focus before. The user was in a third window when it
+// should have given focus back, and has not gone to it since. When the third window closes, Firefox shows the one below,
+// which can be this one.
+const passedWindows = new Map();
+let hasFrontClosed = false;
 browser.windows.onFocusChanged.addListener(windowId => {
   if (windowId === browser.windows.WINDOW_ID_NONE) return;
+  const [focusedId, isShownByFirefox] = [passedWindows.get(windowId), hasFrontClosed];
+  hasFrontClosed = false;
+  passedWindows.delete(windowId);
+  if (focusedId !== undefined && isShownByFirefox) {
+    const backId = recentWindowIds.find(id => id !== windowId) ?? focusedId;
+    void browser.windows.update(backId, {focused: true}).catch(() => {});
+    return;
+  }
   recentWindowIds = [windowId, ...recentWindowIds.filter(id => id !== windowId)].slice(0, 10);
 });
 
 browser.windows.onRemoved.addListener(windowId => {
+  passedWindows.delete(windowId);
+  hasFrontClosed = recentWindowIds[0] === windowId;
   recentWindowIds = recentWindowIds.filter(id => id !== windowId);
 });
 
@@ -200,11 +215,21 @@ async function focusedWindowId() {
 // If the window `openedId` is in front, brings back the one that was in front last before it: `focusedId`, unless the
 // user has gone to another one since.
 async function returnFocus(focusedId, openedId) {
-  if (focusedId === undefined || (await focusedWindowId()) !== openedId) return;
-  const windowId = recentWindowIds.find(id => id !== openedId) ?? focusedId;
-  await browser.windows.update(windowId, {focused: true}).catch(() => {});
-  // The user may have gone to another window while this one was coming back. Firefox reports that before it answers.
-  await focusedWindowId();
+  if (focusedId === undefined) return;
+  if ((await focusedWindowId()) !== openedId) {
+    passedWindows.set(openedId, focusedId);
+    return;
+  }
+  let windowId;
+  // A window that is closing just then does not come back, so the one before it gets focus. Firefox reports that the user
+  // has gone to another window while this one was coming back before it answers.
+  for (const id of new Set([...recentWindowIds, focusedId])) {
+    if (id === openedId) continue;
+    windowId = id;
+    if (id !== focusedId) passedWindows.set(openedId, focusedId);
+    await browser.windows.update(id, {focused: true}).catch(() => {});
+    if ((await focusedWindowId()) !== openedId) break;
+  }
   const latestId = recentWindowIds.find(id => id !== windowId);
   if (latestId !== openedId && recentWindowIds.includes(openedId)) {
     await browser.windows.update(latestId, {focused: true}).catch(() => {});
