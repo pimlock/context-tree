@@ -1625,6 +1625,14 @@ function newContextDestination() {
   ];
 }
 
+// The context that keeps the typed name from being offered, when it only looks the same.
+function lookAlikeDestination() {
+  return lookAlike(
+    contexts.map(context => context.name),
+    search.value.trim(),
+  );
+}
+
 function moveDestinations() {
   return sortContexts(contexts, uiLanguage)
     .filter(context => context.windowId !== step.sourceWindowId)
@@ -1875,8 +1883,10 @@ function render({keepActive = false, from = null} = {}) {
   results.replaceChildren();
   results.hidden = step?.type === "rename" || step?.type === "tab-name" || step?.type === "note";
   if (hasNoContexts()) results.append(element("li", "empty", t("paletteNoContexts")));
+  const alike = step?.type === "move" ? lookAlikeDestination() : undefined;
+  if (alike !== undefined) results.append(element("li", "empty", t("nameLooksUsed", [search.value.trim(), alike])));
   renderMore(Math.max(active, 0));
-  if (!matches.length && !results.hidden) {
+  if (!matches.length && !results.hidden && alike === undefined) {
     results.append(
       element(
         "li",

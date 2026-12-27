@@ -529,6 +529,7 @@
           "SearchMatch",
           "isEqualName",
           "usedName",
+          "lookAlike",
           "createAccessText",
           "SearchPreferences",
           "SearchShortcuts",

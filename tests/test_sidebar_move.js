@@ -241,6 +241,10 @@ test("typed text that names no context is offered as a new context and moves the
   assert.deepEqual(options(), [], "nor is the current context's name");
   type("cur\u200brent");
   assert.deepEqual(options(), [], "nor what looks like it (#26)");
+  assert.equal(get("move-empty").hidden, false);
+  assert.equal(get("move-empty").textContent, "“cur\u200brent” looks the same as “Current”, which is in use.");
+  type("current");
+  assert.doesNotMatch(get("move-empty").textContent, /looks the same/, "an equal name needs no reason");
   type("  Reading list ");
   assert.deepEqual(options(), ["New context “Reading list”"]);
   assert.equal(highlighted(), "New context “Reading list”");

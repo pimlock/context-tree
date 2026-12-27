@@ -51,6 +51,12 @@ function usedName(names, name) {
   return names.find(other => isEqualName(other, name)) ?? names.find(other => nameKey(other) === key);
 }
 
+// The name that a new `name` only looks like, or undefined. The user can't see why such a name is taken.
+function lookAlike(names, name) {
+  const used = name && usedName(names, name);
+  return used && !isEqualName(used, name) ? used : undefined;
+}
+
 // A name that the user chose, without letters that show nothing.
 function withoutHiddenText(name) {
   return between(name, FLAG, part => part.replace(HIDDEN_LETTER, ""));
@@ -65,4 +71,4 @@ function cleanName(name) {
 }
 
 if (typeof module === "object" && module.exports)
-  module.exports = {nameKey, isEqualName, usedName, withoutHiddenText, cleanName};
+  module.exports = {nameKey, isEqualName, usedName, lookAlike, withoutHiddenText, cleanName};
