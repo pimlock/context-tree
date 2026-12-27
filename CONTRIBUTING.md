@@ -234,7 +234,7 @@ This repository was called `firefox-context-tree` before. Versions released unde
 
 ### Write the release notes first
 
-[`release-notes.md`](release-notes.md) has the notes of the next release, in plain words for the people who use Context Tree. Its first line is the version, such as `# 0.34.0`. The first PR after a release starts it again for the next version, and later PRs add their lines. It can have `##` headings, `-` lists, and paragraphs, each on one line, with **bold**, `code` and `https` links; `tests/test_release.js` fails for anything else, and above addons.mozilla.org's 3000 characters.
+[`release-notes.md`](release-notes.md) has the notes of the next release, in plain words for the people who use Context Tree. Its first line is the version, such as `# 0.34.0`. The first PR after a release starts it again for the next version, and later PRs add their lines. It can have `##` headings, `-` lists, and paragraphs, each on one line, with **bold**, `code` and `https` links; `tests/test_release.js` fails for other kinds of lines, such as numbered or nested lists, and above addons.mozilla.org's 3000 characters. It doesn't notice other Markdown or HTML inside a line, such as `*italic*`, pictures, `http` links, or a link around `code`: Firefox would show those characters as they are, so don't use them.
 
 A release takes its notes from there: for the GitHub release, above GitHub's own list of changes, and for the **Release Notes** tab in Firefox's Add-ons Manager. If the file is for another version than the one to be tagged, the release stops before the tag, so write the version that **Tag release** will pick. People see the tab once they have updated, not after a new installation.
 
@@ -269,7 +269,7 @@ Without `--push`, the script creates the annotated tag locally and prints the pu
 3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, the release notes and GitHub's list of changes, then prepends the version to `updates.json` on `gh-pages`, with the notes in `release-notes/X.Y.Z.html` next to it.
 4. **Release the context-tree binary**: runs after Publish succeeds, in the tag run or in the later `collect_only` run, so the binary and the cask never point at a release whose extension AMO may still reject. It runs `scripts/test.sh rust`, then GoReleaser (`native-rs/.goreleaser.yaml`) builds the binary for macOS and Linux (amd64 and arm64), attaches the archives, `checksums.txt` and `Firefox-Contexts.alfredworkflow` to the same release, and updates the `pimlock/homebrew-tap` cask. `scripts/install.sh` installs from these archives.
 
-If AMO holds a version for human review, the run finishes cleanly without publishing, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours (or on manual dispatch) and re-runs `release.yml` with `collect_only: true` once approved. If AMO rejects a version, cut a new patch release.
+If AMO holds a version for human review, the run finishes cleanly without publishing, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours (or on manual dispatch) and re-runs `release.yml` with `collect_only: true` once approved. If AMO rejects a version, change the version in `release-notes.md` to the next patch, merge that, and cut a new patch release. Without that change, **Tag release** stops.
 
 To retry a failed run, open **Actions → Release → Run workflow** and select the tag under **Use workflow from**.
 
