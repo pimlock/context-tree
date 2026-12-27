@@ -123,6 +123,9 @@ export default async function namedMessages(ctx) {
   await ctx.refocus(sidebar);
 
   // ---- The sidebar
+  // The saved context with this name goes first: one that only looks the same would be refused (#26).
+  const namesake = (await ctx.call(sidebar, "context.list")).find(({name}) => name === HEBREW);
+  await ctx.call(sidebar, "context.rename", {contextId: namesake.id, name: "Old budget"});
   await sidebar.click("#rename");
   await sidebar.$eval("#name", (field, name) => (field.value = name), `${HEBREW}${RLO}`);
   await sidebar.$eval("#name", field => field.dispatchEvent(new Event("input", {bubbles: true})));
