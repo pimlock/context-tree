@@ -184,18 +184,25 @@ async function openNewContextWindow(context, follow) {
 
 // The windows that had focus, latest first.
 let recentWindowIds = [];
-// ID of a window that opened behind the user's -> the window that had focus before. The user was in a third window when it
-// should have given focus back, and has not gone to it since. When the third window closes, Firefox shows the one below,
-// which can be this one.
+// ID of a window that opened behind the user's -> {focusedId, until}: the window that had focus before. The user was in a
+// third window when it should have given focus back. When that one closes, Firefox shows the window below, which can be
+// this one. It then still gives focus back, but only for a short time, and not once the user has gone anywhere.
 const passedWindows = new Map();
-let hasFrontClosed = false;
+const PASSED_MS = 5000;
+// Firefox shows the window below at once. What comes to the front later is the user's choice.
+const SHOWN_BELOW_MS = 500;
+let frontClosedAt = -Infinity;
 browser.windows.onFocusChanged.addListener(windowId => {
-  if (windowId === browser.windows.WINDOW_ID_NONE) return;
-  const [focusedId, isShownByFirefox] = [passedWindows.get(windowId), hasFrontClosed];
-  hasFrontClosed = false;
-  passedWindows.delete(windowId);
-  if (focusedId !== undefined && isShownByFirefox) {
-    const backId = recentWindowIds.find(id => id !== windowId) ?? focusedId;
+  const isShownByFirefox = Date.now() - frontClosedAt < SHOWN_BELOW_MS;
+  if (windowId === browser.windows.WINDOW_ID_NONE) {
+    if (!isShownByFirefox) passedWindows.clear();
+    return;
+  }
+  const passed = passedWindows.get(windowId);
+  passedWindows.clear();
+  frontClosedAt = -Infinity;
+  if (passed && isShownByFirefox && Date.now() < passed.until) {
+    const backId = recentWindowIds.find(id => id !== windowId) ?? passed.focusedId;
     void browser.windows.update(backId, {focused: true}).catch(() => {});
     return;
   }
@@ -204,7 +211,7 @@ browser.windows.onFocusChanged.addListener(windowId => {
 
 browser.windows.onRemoved.addListener(windowId => {
   passedWindows.delete(windowId);
-  hasFrontClosed = recentWindowIds[0] === windowId;
+  if (recentWindowIds[0] === windowId) frontClosedAt = Date.now();
   recentWindowIds = recentWindowIds.filter(id => id !== windowId);
 });
 
@@ -216,20 +223,19 @@ async function focusedWindowId() {
 // user has gone to another one since.
 async function returnFocus(focusedId, openedId) {
   if (focusedId === undefined) return;
-  if ((await focusedWindowId()) !== openedId) {
-    passedWindows.set(openedId, focusedId);
-    return;
-  }
+  const pass = () => passedWindows.set(openedId, {focusedId, until: Date.now() + PASSED_MS});
+  if ((await focusedWindowId()) !== openedId) return void pass();
   let windowId;
-  // A window that is closing just then does not come back, so the one before it gets focus. Firefox reports that the user
-  // has gone to another window while this one was coming back before it answers.
   for (const id of new Set([...recentWindowIds, focusedId])) {
     if (id === openedId) continue;
     windowId = id;
-    if (id !== focusedId) passedWindows.set(openedId, focusedId);
     await browser.windows.update(id, {focused: true}).catch(() => {});
-    if ((await focusedWindowId()) !== openedId) break;
+    // The desktop can take a moment to show it. Only when it has just closed, the one before it gets focus.
+    if (await browser.windows.get(id).catch(() => null)) break;
   }
+  // The user may have gone to another window while this one was coming back. Firefox reports that before it answers.
+  await focusedWindowId();
+  if (windowId !== focusedId) pass();
   const latestId = recentWindowIds.find(id => id !== windowId);
   if (latestId !== openedId && recentWindowIds.includes(openedId)) {
     await browser.windows.update(latestId, {focused: true}).catch(() => {});
@@ -395,8 +401,8 @@ async function moveTabs(
       tabId,
       groupId: (!pinned && joined) || groupId,
     }));
-    const records = members.some(tab => tab.groupId) ? [...groups, ...(await windowGroups(destinationWindowId))] : [];
-    await noteArrivingGroups(destinationWindowId, members, records);
+    const hasGroups = members.some(tab => tab.groupId);
+    if (hasGroups) await noteArrivingGroups(destinationWindowId, members, groups);
     // If the background stops, or Firefox crashes, in the middle, the tabs that arrived are saved only where they are.
     if (source) await noteTabsLeave(windowId, source.id, transferred);
     await moveRows(rowsAcross(transferred, unloaded), destinationWindowId, {
@@ -407,7 +413,7 @@ async function moveTabs(
 
     if ([...tree, ...destinationTree].some(tab => tab.groupId)) {
       await applyGroups(destinationWindowId, members, [...groups, ...(await windowGroups(destinationWindowId))]);
-      if (records.length) await forgetArrivingGroups(destinationWindowId);
+      if (hasGroups) await forgetArrivingGroups(destinationWindowId);
     }
 
     const parentId = placementTarget ? (position === "inside" ? placementTarget.id : placementTarget.parentId) : null;

@@ -85,9 +85,9 @@ async function forOpenTabs(tabs, call) {
 }
 
 // Window session value: the groups that tabs should have which Context Tree is moving to the window, while it does, as
-// {groups, tabs}: records, and the ID of its record by the stable ID of each tab. A move groups its tabs at the end. If the
-// window closes, the background stops or Firefox crashes before that, this still tells the groups of the tabs that had
-// arrived. Firefox stores it with the window's tabs.
+// {groups, tabs, there}: records, the ID of its record by the stable ID of each tab, and the IDs of the groups that the
+// window had before. A move groups its tabs at the end. If the window closes, the background stops or Firefox crashes before
+// that, this still tells the groups of the tabs that had arrived. Firefox stores it with the window's tabs.
 const ARRIVING_GROUPS_KEY = "arrivingGroups";
 // The windows without such a value from before: every window when the background starts, and later those that come back.
 const groupedWindows = new Set();
@@ -95,10 +95,14 @@ browser.windows.onRemoved.addListener(windowId => groupedWindows.delete(windowId
 
 async function noteArrivingGroups(windowId, members, groups) {
   groupedWindows.add(windowId);
-  const used = groupsOf(members, groups);
-  if (!used.length) return;
+  const there = await windowGroups(windowId);
+  const used = groupsOf(members, [...groups, ...there]);
   const tabs = Object.fromEntries(members.filter(tab => tab.groupId).map(tab => [tab.id, tab.groupId]));
-  await browser.sessions.setWindowValue(windowId, ARRIVING_GROUPS_KEY, {groups: used, tabs});
+  await browser.sessions.setWindowValue(windowId, ARRIVING_GROUPS_KEY, {
+    groups: used,
+    tabs,
+    there: there.map(group => group.id),
+  });
 }
 
 async function forgetArrivingGroups(windowId) {
@@ -112,7 +116,9 @@ async function groupArrivedTabs() {
     groupedWindows.add(windowId);
     const arriving = await browser.sessions.getWindowValue(windowId, ARRIVING_GROUPS_KEY).catch(() => null);
     if (!arriving) continue;
-    const tabs = (await windowTree(windowId)).filter(tab => arriving.tabs[tab.id] && !tab.pinned);
+    // Firefox puts a tab that lands in front of a group in that group. Any other group was made since, by the user.
+    const isFree = ({groupId}) => !groupId || arriving.there.includes(groupId);
+    const tabs = (await windowTree(windowId)).filter(tab => arriving.tabs[tab.id] && !tab.pinned && isFree(tab));
     const members = tabs.map(({tabId, id}) => ({tabId, groupId: arriving.tabs[id]}));
     await applyGroups(windowId, members, arriving.groups).catch(() => {});
     await forgetArrivingGroups(windowId);

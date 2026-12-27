@@ -1229,6 +1229,45 @@ for (const moment of ["the target window closes", "the background stops", "nothi
   });
 }
 
+test("after a cut-off move, tabs leave a group that they only landed in, but not one that the user made (#473)", async () => {
+  for (const isUserGroup of [false, true]) {
+    const away = {id: "away", name: "Away", tabs: row("u", "v")};
+    const page = setup(row("a", "g0", "g1", "g2", "z"), {contexts: {away}, firefox: {live: ["home", "away"]}});
+    const {firefox} = page;
+    const target = page.contextWindow("away");
+    const groupId = await page.group("Trip", ["g0", "g1", "g2"]);
+    const {id: there} = await page.request("group.create", {windowId: target, tabIds: ["v"], title: "There"});
+    const {tabs} = firefox.browser;
+    const {move} = tabs;
+    let calls = 0;
+    await new Promise(resolve => {
+      tabs.move = async (...args) => {
+        const result = await move(...args);
+        if (++calls < 2) return result;
+        resolve();
+        return new Promise(() => {});
+      };
+      const place = {targetGroupId: there, position: "before"};
+      void page.background.request("group.move", {windowId: page.windowId, groupId, targetWindowId: target, ...place});
+    });
+    tabs.move = move;
+    const arrived = firefox.windowTabs(target).filter(({metadata}) => /^g/.test(metadata.id));
+    assert.equal(arrived.length, 2);
+    // Firefox puts a tab that lands in front of a group in that group.
+    if (isUserGroup) {
+      const own = await tabs.group({createProperties: {windowId: target}, tabIds: arrived.map(({id}) => id)});
+      await firefox.browser.tabGroups.update(own, {title: "Mine"});
+    } else await tabs.group({groupId: there, tabIds: arrived.map(({id}) => id)});
+    const background = loadBackground(firefox);
+    await background.idle();
+    const {result: groups} = await background.request("group.list", {windowId: target});
+    const {result: tree} = await background.request("tree.get", {windowId: target});
+    const titles = Object.fromEntries(tree.map(tab => [tab.id, groups.find(({id}) => id === tab.groupId)?.title]));
+    const title = isUserGroup ? "Mine" : "Trip";
+    assert.deepEqual(titles, {u: undefined, v: "There", g0: title, g1: title});
+  }
+});
+
 test("a move says how many tabs closed with the target window, and the others stay (#468)", async () => {
   // As many tabs have arrived when the window closes.
   for (const [arrived, code, params] of [

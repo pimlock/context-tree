@@ -2680,6 +2680,55 @@ for (const [name, destination] of [
     }
   });
 
+  test(`the user can go to the new window after ${name} opened, whatever closed before (#476)`, async () => {
+    const none = -1;
+    for (const [what, steps] of [
+      ["another program came to the front", [none, "close", 3000, "new"]],
+      ["the window on top closed while another program was in front", ["close", none, 3000, "new"]],
+      ["the user had gone to the source window", ["source", "third", "close", "new"]],
+      ["the window on top closed long after the move", [20000, "close", none, "new"]],
+    ]) {
+      const h = focusSetup();
+      await h.focus(h.source);
+      let opened;
+      h.onCreate(async created => {
+        opened = created.id;
+        await h.focus(created.id);
+        await h.focus(h.third);
+      });
+      assert.equal((await h.move(destination)).ok, true);
+      assert.equal(h.focused(), h.third, what);
+      for (const step of steps) {
+        if (step === none) h.firefox.events.windows.onFocusChanged.fire(none);
+        else if (typeof step === "number") h.firefox.clock.advance(step);
+        else if (step === "close") {
+          await h.firefox.browser.windows.remove(h.third);
+          h.firefox.events.windows.onRemoved.fire(h.third);
+        } else await h.focus({new: opened, source: h.source, third: h.third}[step]);
+        await new Promise(setImmediate);
+      }
+      assert.equal(h.focused(), opened, what);
+    }
+  });
+
+  test(`a desktop that is slow to show the user's window while ${name} opens still shows that one (#476)`, async () => {
+    const h = focusSetup();
+    await h.focus(h.source);
+    const {windows} = h.firefox.browser;
+    const {update} = windows;
+    const asked = [];
+    h.onCreate(async created => {
+      for (const id of [created.id, h.third, created.id]) await h.focus(id);
+      windows.update = async (id, options) => {
+        asked.push(id);
+        // It comes to the front only later.
+        return id === h.third ? undefined : update(id, options);
+      };
+    });
+    assert.equal((await h.move(destination)).ok, true);
+    assert.deepEqual(asked, [h.third]);
+  });
+
   test(`a third window that closes just as ${name} gives it the focus leaves the source window in front (#476)`, async () => {
     const h = focusSetup();
     await h.focus(h.source);
