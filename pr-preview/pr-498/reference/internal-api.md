@@ -19,12 +19,12 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `context.create` | `name` — opens a new focused window saved as a context with that name |
 | `context.rename` | `contextId`, `name` — renames an open or saved context without changing its tabs |
 | `tree.get` | `windowId` |
-| `context.save` | `windowId`, optional `drops` (see `context.park`) |
+| `context.save` | `windowId`, optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `context.delete` | `contextId`, `expectedTabs` (saved tab count; context must be closed) |
-| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. `context.list` lists them all as `drops`, and for a context with several windows, those that archiving would remove as `archive.drops` |
+| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. Optional `replaces`: IDs of tabs whose newer saved pages may be replaced; without them it fails with `savedPagesNewer`. `keeps: true` keeps all of these instead. `context.list` lists them all as `drops` and `newerPages`, with `mayReplacePages` when other pages could be newer too, and for a context with several windows, those for archiving in `archive` |
 | `context.open-missing` | `windowId`. Opens those tabs in the window |
 | `context.open` | `contextId` |
-| `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops` |
+| `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `palette.tabs` | `windowId`, optional `all`, `recent`, `includeNotes`, `includeUnnamed` |
 | `tab.closed.list` | None |
 | `tab.closed.restore` | `sessionId` from `tab.closed.list`, or `latest: true` and `windowId` for the last tab closed in that window |

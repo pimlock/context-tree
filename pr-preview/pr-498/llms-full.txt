@@ -251,7 +251,7 @@ While you only use the old window, the saved tabs stay as they are. New tabs in 
 
 To go on with the saved tabs, close this window with its own × and open the context from the list.
 
-To keep this window instead, park it. The context then has the tabs of this window, with the pages they show here. Newer pages in these tabs are replaced, and Context Tree doesn't ask about them. If saved tabs would be lost, it asks first.
+To keep this window instead, park it. The context then has the tabs of this window. Of the names and notes, it has the ones you changed last, wherever that was. If saved tabs or newer pages would be lost, Context Tree asks first, and can keep the newer pages.
 
 ### “… saved tabs aren't open in this window”
 
@@ -262,6 +262,16 @@ Context Tree asks this when you park, switch or archive, and saved tabs would be
 - **Park context**, **Switch** or **Archive** goes on without these tabs. They are removed from the context, and you can't undo this.
 
 The question also comes when you turned off **Ask before parking a context**. In a window that isn't older, it doesn't come for tabs that you closed yourself.
+
+### “The saved pages of … tabs are newer”
+
+Context Tree asks this in an older window when you park, switch or archive, and pages would be replaced that you opened later in another window. The question names the first five of them, also when you turned off **Ask before parking a context**.
+
+- **Keep the newer pages** saves the tabs of this window, but with the newer pages. If saved tabs aren't open here either, the button is **Keep these tabs and pages**, and they stay too.
+- **Park as it is**, **Switch as it is** or **Archive as it is** replaces them with the pages in this window. You can't undo this.
+- **Cancel** changes nothing.
+
+Context Tree asks only when it is sure. If you also went on to another page in that tab here, it takes the page in this window.
 
 ## What a parked context keeps
 
@@ -707,7 +717,7 @@ What happens when you open, move and [park](https://pimlock.github.io/context-tr
 | Setting | What it does | Default | Palette command |
 | --- | --- | --- | --- |
 | **Open new tabs** | Where Firefox's new tab button and shortcut place a tab: **At the end of the window**, **As a child of the current tab**, or **Below the current tab**. | At the end of the window | **Choose where new tabs open…** |
-| **Ask before parking a context** | Asks you to confirm before parking closes the window. When off, unsaved text is lost without a reminder, except in pages that warn you themselves. Context Tree still asks when parking would remove saved tabs that you didn't close. | On | **Don’t ask before parking** / **Ask before parking** |
+| **Ask before parking a context** | Asks you to confirm before parking closes the window. When off, unsaved text is lost without a reminder, except in pages that warn you themselves. Context Tree still asks when parking would remove saved tabs that you didn't close, or replace newer pages. | On | **Don’t ask before parking** / **Ask before parking** |
 | **Switch to the destination after moving tabs** | Brings the other window to the front when you move tabs there. When off, you stay where you are. | Off | **Switch to the destination after moving tabs** / **Don’t switch to the destination after moving tabs** |
 
 ### A file with your contexts
@@ -1526,7 +1536,7 @@ A request has up to **100 operations**. Each has a `type`:
 - **`note`** replaces the whole note, up to 10,000 characters. `""` removes it. Without `tabId`, and with `archive`, it is the note of the context.
 - **`reparent`** puts a tab under another one, and Firefox's tab bar follows. `parentId: null` puts it at the top level. A pinned tab can only go under a pinned one, and a tab and its parent must be in the same tab group. Otherwise it fails with `invalid_params`, and the message says why.
 - **`includeDescendants`** takes the child tabs along. It is `false` unless you set it. When a parent closes or leaves without them, they move up to the nearest tab above that stays.
-- **`archive`** saves a context, closes its window (or all of them, if several show it), and puts it in the [archive](https://pimlock.github.io/context-tree/pr-preview/pr-498/guides/contexts.md#archive). Tools can't see it or bring it back after that, so it must be the last operation on its context. If the window lacks saved tabs that you didn't close, only you can decide to lose them: the request is refused with `conflict`, and nothing in it runs.
+- **`archive`** saves a context, closes its window (or all of them, if several show it), and puts it in the [archive](https://pimlock.github.io/context-tree/pr-preview/pr-498/guides/contexts.md#archive). Tools can't see it or bring it back after that, so it must be the last operation on its context. If the window lacks saved tabs that you didn't close, or shows older pages than the saved ones, only you can decide to lose them: the request is refused with `conflict`, and nothing in it runs.
 - **`create`** makes an empty context, saved but not open. Later operations in the same request can use its name. The name has up to 80 characters. If the name is in use, the request is refused with `conflict`. This also counts contexts that the tool can’t read, archived ones, and names in other waiting requests. A name that only looks the same counts as in use: with other capitals or spaces, or with characters that don’t show. Such characters are left out of the name. A request can create up to 10 contexts. `move` never creates one: an unknown destination is refused with `not_found`.
 - Changing a parked context needs **Parked contexts too**. Changing notes needs **Tab notes**.
 
@@ -1778,7 +1788,7 @@ An error has `code`, `message`, `retryable`, and sometimes `details`. `retryable
 | `unauthorized` | The token is missing, unknown, revoked, or its pairing is still pending |
 | `forbidden` | The client is paired but its scopes do not allow this (for example notes, parked contexts, or writes), or Firefox's permission to share tabs with tools is missing |
 | `not_found` | No such context, tab, or action for this client |
-| `conflict` | Another request is in the way, such as this client's pending batch or too many pairing requests, or only the user can decide, as when archiving would remove saved tabs that the user didn't close, or the name of a new context is in use |
+| `conflict` | Another request is in the way, such as this client's pending batch or too many pairing requests, or only the user can decide, as when archiving would remove saved tabs that the user didn't close or replace newer pages, or the name of a new context is in use |
 | `stale_snapshot` | Tabs a batch touches changed since it was submitted. `details.contexts` lists the changed contexts and their new revisions. |
 | `unavailable` | Firefox, the extension, or the host is not connected, or the request timed out |
 | `internal` | Something failed inside the host or the extension |
@@ -1892,12 +1902,12 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `context.create` | `name` — opens a new focused window saved as a context with that name |
 | `context.rename` | `contextId`, `name` — renames an open or saved context without changing its tabs |
 | `tree.get` | `windowId` |
-| `context.save` | `windowId`, optional `drops` (see `context.park`) |
+| `context.save` | `windowId`, optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `context.delete` | `contextId`, `expectedTabs` (saved tab count; context must be closed) |
-| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. `context.list` lists them all as `drops`, and for a context with several windows, those that archiving would remove as `archive.drops` |
+| `context.park` | `windowId`, optional `name`, optional `drops`: IDs of saved tabs that may go. If others that the user didn't close would go, nothing happens and it fails with `savedTabsNotOpen`. Optional `replaces`: IDs of tabs whose newer saved pages may be replaced; without them it fails with `savedPagesNewer`. `keeps: true` keeps all of these instead. `context.list` lists them all as `drops` and `newerPages`, with `mayReplacePages` when other pages could be newer too, and for a context with several windows, those for archiving in `archive` |
 | `context.open-missing` | `windowId`. Opens those tabs in the window |
 | `context.open` | `contextId` |
-| `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops` |
+| `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `palette.tabs` | `windowId`, optional `all`, `recent`, `includeNotes`, `includeUnnamed` |
 | `tab.closed.list` | None |
 | `tab.closed.restore` | `sessionId` from `tab.closed.list`, or `latest: true` and `windowId` for the last tab closed in that window |
