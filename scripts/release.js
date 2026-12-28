@@ -7,12 +7,13 @@
 //   node scripts/release.js verify-tag vX.Y.Z        # valid, and newer than every other release tag
 //   node scripts/release.js tag-version vX.Y.Z       # print X.Y.Z, or fail if the tag is not a release tag
 //   node scripts/release.js stamp vX.Y.Z             # write the tag's version into extension/manifest.json
-//   node scripts/release.js listed-manifest [vX.Y.Z]  # print the manifest for addons.mozilla.org's own listing
 //   TAGS=... RELEASED=... node scripts/release.js unreleased-tags
 //                                                    # newline lists in, release tags newer than every
 //                                                    # GitHub Release out, oldest first
 //   node scripts/release.js notes [--amo] [vX.Y.Z]   # print release-notes.md for GitHub, or in the Markdown that
 //                                                    # addons.mozilla.org knows; fail if it is for another version
+//   node scripts/release.js amo-metadata vX.Y.Z      # print what addons.mozilla.org gets with the version: its
+//                                                    # release notes, and scripts/reviewer-notes.txt
 //   node scripts/release.js add-update FILE X.Y.Z URL SHA256
 //                                                    # prepend an entry to a Firefox updates.json, and write its
 //                                                    # release notes next to it, as release-notes/X.Y.Z.html
@@ -27,10 +28,14 @@ const {dirname, join} = require("node:path");
 const ROOT = join(__dirname, "..");
 const MANIFEST = join(ROOT, "extension", "manifest.json");
 const NOTES = join(ROOT, "release-notes.md");
+const REVIEWER_NOTES = join(ROOT, "scripts", "reviewer-notes.txt");
 // What addons.mozilla.org accepts as the notes of a version.
 const AMO_NOTES_LIMIT = 3000;
 const ADDON_ID = "context-tree@pimlock.github.io";
 const PLACEHOLDER_VERSION = "0.0.0";
+// Versions uploaded to addons.mozilla.org by hand, which have no tag. It takes a number only once, and a listed version
+// only above the last one it approved, so releases go on after these.
+const uploadedByHand = ["v0.34.100", "v0.34.101"];
 const VERSION_PATTERN = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 
 function parseVersion(version) {
@@ -87,18 +92,6 @@ function setManifestVersion(text, version) {
   if (!pattern.test(text)) throw new Error('manifest.json has no top-level "version" field.');
   const updated = text.replace(pattern, `$1"${version}"`);
   if (JSON.parse(updated).version !== version) throw new Error("Could not update the manifest version.");
-  return updated;
-}
-
-// The manifest of a build that addons.mozilla.org lists and updates itself. It refuses one with an update_url
-// (MANIFEST_UPDATE_URL), and Firefox asks it for updates only when there is none.
-function listedManifest(text) {
-  const updated = text.replace(/^ {6}"update_url": "[^"]*",\n/m, "");
-  const manifest = JSON.parse(text);
-  delete manifest.browser_specific_settings.gecko.update_url;
-  if (updated === text || JSON.stringify(JSON.parse(updated)) !== JSON.stringify(manifest)) {
-    throw new Error("Could not remove update_url from the manifest.");
-  }
   return updated;
 }
 
@@ -197,6 +190,18 @@ function amoNotes(notes) {
   return result;
 }
 
+// What goes to addons.mozilla.org with a version, for web-ext's --amo-metadata. It keeps neither kind of notes from the
+// version before. Context Tree is not for Firefox for Android.
+function amoMetadata(notes, reviewerNotes) {
+  return {
+    version: {
+      compatibility: ["firefox"],
+      release_notes: {"en-US": amoNotes(notes)},
+      approval_notes: reviewerNotes.trim(),
+    },
+  };
+}
+
 // The site of updates.json, which the docs share.
 function notesUrl(version) {
   return new URL(`release-notes/${version}.html`, JSON.parse(readFileSync(MANIFEST, "utf8")).homepage_url).href;
@@ -276,7 +281,7 @@ function resolveNext(bump) {
   const latest = latestReleased(gitTags());
   const commits = commitsSince(latest === null ? null : `v${latest}`);
   if (latest !== null && commits.length === 0) throw new Error(`No commits since v${latest}.`);
-  const current = latest ?? PLACEHOLDER_VERSION;
+  const current = latestReleased([...gitTags(), ...uploadedByHand]);
   return nextVersion(current, bump === "auto" ? bumpFromCommits(commits, current) : bump);
 }
 
@@ -286,6 +291,7 @@ function main([command, ...args]) {
       const [tag] = args;
       const version = versionFromTag(tag);
       checkNewer(version, gitTags(), {except: tag});
+      checkNewer(version, uploadedByHand);
       console.log(version);
       return;
     }
@@ -300,12 +306,6 @@ function main([command, ...args]) {
       console.log(version);
       return;
     }
-    case "listed-manifest": {
-      const [tag] = args;
-      const text = listedManifest(readFileSync(MANIFEST, "utf8"));
-      process.stdout.write(tag === undefined ? text : setManifestVersion(text, versionFromTag(tag)));
-      return;
-    }
     case "notes": {
       const isAmo = args[0] === "--amo";
       const [tag] = isAmo ? args.slice(1) : args;
@@ -313,6 +313,11 @@ function main([command, ...args]) {
       // Both forms are checked, so that a release does not stop later at the one it needs.
       const amo = amoNotes(notes);
       process.stdout.write(isAmo ? amo : `${notes}\n`);
+      return;
+    }
+    case "amo-metadata": {
+      const notes = releaseNotes(readFileSync(NOTES, "utf8"), versionFromTag(args[0]));
+      console.log(JSON.stringify(amoMetadata(notes, readFileSync(REVIEWER_NOTES, "utf8")), null, 2));
       return;
     }
     case "add-update": {
@@ -345,7 +350,7 @@ function main([command, ...args]) {
     }
     default:
       throw new Error(
-        "Usage: release.js next-version [auto|patch|minor|major] | verify-tag vX.Y.Z | tag-version vX.Y.Z | stamp vX.Y.Z | listed-manifest [vX.Y.Z] | unreleased-tags | notes [--amo] [vX.Y.Z] | add-update FILE X.Y.Z URL SHA256",
+        "Usage: release.js next-version [auto|patch|minor|major] | verify-tag vX.Y.Z | tag-version vX.Y.Z | stamp vX.Y.Z | unreleased-tags | notes [--amo] [vX.Y.Z] | amo-metadata vX.Y.Z | add-update FILE X.Y.Z URL SHA256",
       );
   }
 }
@@ -362,12 +367,12 @@ if (require.main === module) {
 module.exports = {
   PLACEHOLDER_VERSION,
   addUpdate,
+  amoMetadata,
   amoNotes,
   bumpFromCommits,
   checkNewer,
   compareVersions,
   latestReleased,
-  listedManifest,
   nextVersion,
   notesPage,
   parseVersion,

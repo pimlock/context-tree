@@ -135,11 +135,14 @@ test("a release publishes its notes with updates.json, and publishing the docs k
   assert.match(read("docs.yml"), /! -name release-notes \\\n/);
 });
 
-test("the manifest keeps its update_url so signed builds keep updating", () => {
+test("the manifest has no update_url, so Firefox updates the add-on from addons.mozilla.org", () => {
   const manifest = JSON.parse(readFileSync(join(ROOT, "extension", "manifest.json"), "utf8"));
+  const {gecko} = manifest.browser_specific_settings;
+  assert.equal(gecko.update_url, undefined);
   assert.equal(
-    manifest.browser_specific_settings.gecko.update_url,
-    "https://pimlock.github.io/context-tree/updates.json",
+    gecko.id,
+    "context-tree@pimlock.github.io",
+    "the same add-on, so storage and the native host carry over",
   );
 });
 
@@ -154,44 +157,33 @@ test("the add-on takes the docs address from the manifest's homepage_url alone",
   assert.deepEqual(others, []);
 });
 
-test("a listed build differs from the signed one only in update_url, which AMO refuses", () => {
-  const text = readFileSync(join(ROOT, "extension", "manifest.json"), "utf8");
-  const listed = release.listedManifest(text);
-  const removed = text.split("\n").filter(line => !listed.split("\n").includes(line));
-  assert.equal(removed.length, 1);
-  assert.match(removed[0], /^ {6}"update_url": /);
-  assert.equal(listed.split("\n").length, text.split("\n").length - 1);
-  const {gecko} = JSON.parse(listed).browser_specific_settings;
-  assert.equal(
-    gecko.id,
-    "context-tree@pimlock.github.io",
-    "the same add-on, so storage and the native host carry over",
-  );
-  // Without one there is nothing to remove, which means the manifest changed shape.
-  assert.throws(() => release.listedManifest(listed), /Could not remove update_url/);
-});
-
-test("the listed manifest is printed with the tag's version, and the checkout stays as it is", () => {
-  const manifest = join(ROOT, "extension", "manifest.json");
-  const before = readFileSync(manifest, "utf8");
-  const run = (...args) =>
-    execFileSync(process.execPath, [join(ROOT, "scripts", "release.js"), "listed-manifest", ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  assert.equal(JSON.parse(run("v9.8.7")).version, "9.8.7");
-  assert.equal(run(), release.listedManifest(before));
-  assert.throws(() => run("9.8.7"));
-  assert.equal(readFileSync(manifest, "utf8"), before);
-});
-
-test("nothing in the release path makes or uploads a listed build", () => {
+test("a release goes to the store with its release notes and the notes for the reviewer", () => {
   const sign = readFileSync(join(ROOT, "scripts", "sign.sh"), "utf8");
-  assert.match(sign, /--channel unlisted/);
-  const workflow = readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8");
-  for (const text of [sign, workflow]) assert.doesNotMatch(text, /build-listed|listed-manifest|--channel listed/);
-  const build = readFileSync(join(ROOT, "scripts", "build-listed.sh"), "utf8");
-  assert.doesNotMatch(build, /web-ext sign|WEB_EXT_API|lint .*--self-hosted/);
+  assert.match(sign, /--channel listed \\\n {2}--amo-metadata "\$metadata"/);
+  assert.doesNotMatch(sign, /self-hosted|upload-source-code/);
+  const reviewer = readFileSync(join(ROOT, "scripts", "reviewer-notes.txt"), "utf8");
+  const {version} = release.amoMetadata("Nothing to do.\n\n## New\n- One", reviewer);
+  assert.deepEqual(version.release_notes, {"en-US": "Nothing to do.\n\n**New**\n\n- One\n"});
+  assert.equal(version.approval_notes, reviewer.trim());
+  assert.deepEqual(version.compatibility, ["firefox"]);
+  // What addons.mozilla.org takes. A form there counts each line break as two characters.
+  assert.ok(reviewer.trim().replaceAll("\n", "\r\n").length <= 3000);
+});
+
+test("no file of the package is generated, so addons.mozilla.org needs no source code with it", () => {
+  const files = execFileSync("git", ["ls-files", "extension"], {cwd: ROOT, encoding: "utf8"}).trim().split("\n");
+  const generated = files.filter(file =>
+    /generated (from|by)|do not edit/i.test(readFileSync(join(ROOT, file), "utf8")),
+  );
+  assert.deepEqual(generated, []);
+});
+
+test("releases go on after the versions that were uploaded to the store by hand", () => {
+  const run = (...args) =>
+    execFileSync(process.execPath, [join(ROOT, "scripts", "release.js"), ...args], {encoding: "utf8", stdio: "pipe"});
+  assert.throws(() => run("verify-tag", "v0.34.101"), /must be newer than the last release/);
+  const next = run("next-version", "patch").trim();
+  assert.equal(release.compareVersions(next, "0.34.101"), 1);
 });
 
 test("the release workflow keeps AMO secrets and write access in separate jobs", () => {

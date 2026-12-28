@@ -1,0 +1,38 @@
+Context Tree shows tabs as a tree, names windows, and saves and reopens them. Data stays in the Firefox profile, unless the user saves windows to a file (Settings > Tabs and contexts; a Blob download; tools can't do it). No remote code, analytics service or network requests. No minified code, libraries or build step: the package is the repository's extension/ folder with the version filled in. Source: https://github.com/pimlock/context-tree
+
+OPTIONAL NATIVE PROGRAM
+"context-tree" (macOS, Linux; source in native-rs/) lets a terminal, AI agent or Alfred read tabs and ask to change them. The add-on starts it only after the user turns on "Let tools on this computer use Context Tree". The user pairs each tool by comparing a code, and chooses the windows it may read. It can propose changes, also new windows, which it may then read. The user approves each, or turns that off. Without asking, it can show a tab or open a window it may read. "Approve everything automatically" (off by default) gives every paired tool all named windows, open and parked, with notes; never archived ones.
+
+DATA
+browsingActivity (tab addresses without query or fragment, no tabs with a login in the address, and times) and websiteContent (tab titles, and the user's notes) are optional. Firefox asks when the user approves the first tool. Until then the program gets only the add-on's version, and a tool only its own pairing's status. Data goes to programs on the user's computer, never to us.
+
+PERMISSIONS
+tabs: titles and addresses for the tree, search and saved windows
+sessions: keeps each tab's place across restarts; reopens closed tabs
+storage: saved windows, notes, settings
+cookies: only for tab.cookieStoreId (containers); no browser.cookies
+contextualIdentities: container names and colors; opens tabs in them
+tabGroups: shows and changes tab groups
+clipboardWrite: copies links and commands
+nativeMessaging: the program above
+bookmarks (optional): bookmark search
+
+analytics.js counts actions for 30 days in storage.local, never sent.
+Site icons: only embedded ones (data:).
+
+TEST WITHOUT THE PROGRAM
+1. Open the Context Tree sidebar. Click the pencil and name the window.
+2. Ctrl+click links on a page: the tabs appear under it.
+3. Press Alt+K (Mac: Control+Command+K), run "Park context" and confirm.
+4. In another window press Alt+J (Mac: Control+Command+J) and open it again.
+
+TEST WITH IT (macOS, Linux)
+1. curl -fsSL https://pimlock.github.io/context-tree/install.sh | sh
+2. Settings > Tools and agents: turn on the first switch.
+3. Run ~/.local/bin/context-tree pair
+4. In Settings, tick "All contexts, now and later" and click Approve. Firefox asks for the data permission: Allow.
+5. ~/.local/bin/context-tree contexts lists the named windows.
+6. Take the permission back in the Add-ons Manager: step 5 fails.
+To remove: ~/.local/bin/context-tree setup --remove; rm -r ~/.local/bin/context-tree ~/.context-tree
+
+No Android support (sidebar_action).

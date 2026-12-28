@@ -4,9 +4,12 @@ name: Release
 # publish a GitHub Release with the signed .xpi, and list it in updates.json on gh-pages.
 # The tag is the version: the sign job writes it into its checkout of extension/manifest.json (0.0.0 on main).
 #
-# AMO usually approves unlisted versions within minutes, so the sign job uploads and waits up to 10 minutes.
-# If AMO holds the version for review, the run ends successfully without publishing, and
-# .github/workflows/collect.yml re-runs this workflow with collect_only until AMO approves or rejects it.
+# AMO lists the version in Firefox's add-on store, and Firefox updates it from there. updates.json is for people who still
+# have a version from before the store: it leads them to the store's file, which has no update_url.
+#
+# AMO can approve a version within minutes, or take hours or days. The sign job uploads and waits up to 10 minutes. After
+# that the run ends successfully without publishing anything, and .github/workflows/collect.yml re-runs this workflow with
+# collect_only until AMO approves or rejects the version. A newer upload cancels a version that still waits.
 # To retry a failed release, run this workflow manually and pick the tag under "Use workflow from".
 #
 # After publish, the bridge job builds the context-tree binary for macOS and Linux with GoReleaser

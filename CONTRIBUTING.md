@@ -80,7 +80,7 @@ Or run individual checks by name, e.g. `scripts/test.sh js python`:
 | `jslint` | `biome check --error-on-warnings` | biome |
 | `python` | `PYTHONPATH=bridge:tests uv run --locked python -m unittest discover -s tests` | Python, uv |
 | `pylint` | `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` | Python, uv |
-| `lint` | `web-ext lint --self-hosted --source-dir extension`, then `scripts/build-listed.sh --check` | web-ext, Node.js |
+| `lint` | `web-ext lint --source-dir extension`, as addons.mozilla.org does it for a listed add-on | web-ext, Node.js |
 | `rust` (opt-in) | `cargo fmt --check`, `cargo clippy`, `cargo test` and `cargo build --release` in `native-rs/`, then the Python contract, MCP, Alfred and install-script tests against the release binary | Rust, Python, uv |
 
 All of them come from `mise.toml`.
@@ -225,7 +225,7 @@ A page that uses a component or JSX expression without a Markdown conversion fai
 
 Releases are cut from annotated `vX.Y.Z` tags. `extension/manifest.json` on `main` keeps the placeholder version `0.0.0`; the release workflow stamps the tag's version into its own checkout before signing, so releases never commit back to `main`.
 
-Every signed build must keep `browser_specific_settings.gecko.update_url` in `extension/manifest.json` (verified by `tests/test_release.js`).
+Releases go to Firefox's add-on store at addons.mozilla.org (AMO), and Firefox updates Context Tree from there. The manifest therefore has no `update_url`, which AMO refuses for a listed add-on. Versions from before the store still look for updates at `https://pimlock.github.io/context-tree/updates.json`. The release workflow lists the store's own file there, so they get it as a normal update and follow the store from then on. Keep that address, and at least one of those entries with its file.
 
 This repository was called `firefox-context-tree` before. Versions released under that name look for updates at `https://pimlock.github.io/firefox-context-tree/updates.json`, and nothing can change that in an installed copy. The folder `firefox-context-tree/` in the repository [`pimlock/pimlock.github.io`](https://github.com/pimlock/pimlock.github.io) serves that address, with the install script and redirects for the docs. Keep it alive for good, and keep the release that its `updates.json` lists first:
 
@@ -239,7 +239,7 @@ This repository was called `firefox-context-tree` before. Versions released unde
 
 A release takes its notes from there: for the GitHub release, above GitHub's own list of changes, and for the **Release Notes** tab in Firefox's Add-ons Manager. If the file is for another version than the one to be tagged, the release stops before the tag, so write the version that **Tag release** will pick. People see the tab once they have updated, not after a new installation.
 
-For a version in the add-on store, `node scripts/release.js notes --amo` prints the same notes for the **Version Notes** field.
+The store gets the same notes with the version. It also gets [`scripts/reviewer-notes.txt`](scripts/reviewer-notes.txt), which tells Mozilla's reviewers what each permission is for and how to test. Update that file when a permission, or what tools can read, changes. AMO keeps neither from the version before.
 
 ### Tag via GitHub Actions (recommended)
 
@@ -266,24 +266,19 @@ Without `--push`, the script creates the annotated tag locally and prints the pu
 ### Release pipeline (`.github/workflows/release.yml`)
 
 1. **Checks**: Verifies that the tag is newer than earlier tags and has release notes, and runs `scripts/test.sh`.
-2. **Sign on AMO**: Runs in the `release` environment (`WEB_EXT_API_KEY`, `WEB_EXT_API_SECRET`) with read-only repo access. Stamps the version, runs `scripts/sign.sh` (linting without secrets), waits up to 10 minutes for AMO approval, downloads the signed `.xpi` via `scripts/amo.js`, and verifies AMO's SHA-256. Re-runs collect an already-uploaded version instead of re-uploading.
+2. **Sign on AMO**: Runs in the `release` environment (`WEB_EXT_API_KEY`, `WEB_EXT_API_SECRET`) with read-only repo access. Stamps the version, runs `scripts/sign.sh` (linting without secrets), uploads the version to the store with its notes, waits up to 10 minutes for AMO's approval, downloads the signed `.xpi` via `scripts/amo.js`, and verifies AMO's SHA-256. Re-runs collect an already-uploaded version instead of re-uploading.
 3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, the release notes and GitHub's list of changes, then prepends the version to `updates.json` on `gh-pages`, with the notes in `release-notes/X.Y.Z.html` next to it.
 4. **Release the context-tree binary**: runs after Publish succeeds, in the tag run or in the later `collect_only` run, so the binary and the cask never point at a release whose extension AMO may still reject. It runs `scripts/test.sh rust`, then GoReleaser (`native-rs/.goreleaser.yaml`) builds the binary for macOS and Linux (amd64 and arm64), attaches the archives, `checksums.txt` and `Firefox-Contexts.alfredworkflow` to the same release, and updates the `pimlock/homebrew-tap` cask. `scripts/install.sh` installs from these archives.
 
-If AMO holds a version for human review, the run finishes cleanly without publishing, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours (or on manual dispatch) and re-runs `release.yml` with `collect_only: true` once approved. If AMO rejects a version, change the version in `release-notes.md` to the next patch, merge that, and cut a new patch release. Without that change, **Tag release** stops.
+**While Mozilla reviews a version,** which can take hours or days, nothing is published: no GitHub Release, no entry in `updates.json`, no `context-tree` binary. Everyone keeps the version they have. The run ends without an error, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours, or when you start it by hand, and publishes the release after the approval. Don't release another version meanwhile unless you want to replace the waiting one: AMO then cancels it, and **Collect signed release** warns about its tag until the newer one is out.
+
+**If Mozilla rejects a version,** the next check fails and says so, and nothing is published. Fix it, change the version in `release-notes.md` to the next patch, merge that, and release it. If Mozilla rejects a version only after it was approved and published, do the same soon: `updates.json` still offers it to people who come from an older version.
 
 To retry a failed run, open **Actions → Release → Run workflow** and select the tag under **Use workflow from**.
 
-### Build for the add-on store
+### What the store gets
 
-Releases are signed as *unlisted*: they carry `update_url` and update from GitHub Pages. A build that addons.mozilla.org lists and updates itself may not have `update_url`. This makes one from the checked-out release, without changing the checkout, and lints it by the rules for listed add-ons. AMO takes a version number once over both channels, so give the build a number that no release has. With 100 at the end, **Tag release** won't pick the same one later:
-
-```sh
-git switch --detach v0.32.0          # the code of this release
-scripts/build-listed.sh v0.32.100    # dist/context_tree-0.32.100-listed.zip
-```
-
-It stops when files in `extension/` have uncommitted changes. It uploads nothing, and the release workflow does not use it.
+The package is `extension/` as it is in git, with the version filled in. **No file in it may be generated, minified or bundled.** Otherwise AMO wants the source code with every version, and instructions to build it; a test looks for such files. If a version is ever uploaded by hand, add its number to `uploadedByHand` in `scripts/release.js`, as AMO takes each number only once.
 
 ### One-time repository setup
 
@@ -304,7 +299,7 @@ scripts/sign.sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
 ```
 
-Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z.html` next to it:
+This puts the version in the store. Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z.html` next to it:
 
 ```sh
 node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>

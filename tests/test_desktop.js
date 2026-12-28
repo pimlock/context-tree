@@ -31,8 +31,7 @@ test("session names become valid container names", async () => {
 });
 
 test("Firefox may not replace the build under test with the published release", () => {
-  const {id, update_url: updateUrl} = manifest.browser_specific_settings.gecko;
-  assert.ok(updateUrl, "the manifest offers updates, so the desktop has to refuse them");
+  const {id} = manifest.browser_specific_settings.gecko;
   assert.equal(policies.ExtensionSettings[id].updates_disabled, true);
 });
 
