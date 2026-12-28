@@ -38,7 +38,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 - **The version goes up only when an older Context Tree would misread the file.** It then refuses the file and asks for an update. Every later Context Tree reads all earlier versions.
 - **A field that has nothing to say is left out**, such as `note` without a note, or `pinned` for a tab that isn't.
 - **IDs are whole numbers from 1.** They only connect things: those of tabs and groups within one context, those of containers in the whole file. What is loaded gets new IDs.
-- **Times** are written as `2026-08-01T09:30:00.000Z`.
+- **Times** are written as `2026-08-01T09:30:00.000Z`. When a name or note was last changed is not in the file: what is loaded has no older state to compare it with.
 - **Texts** can have up to 10,000 characters, and addresses up to 2 million. A file can have up to 50 MB, 5,000 contexts and 50,000 tabs.
 
 ## The file
