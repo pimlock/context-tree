@@ -15,7 +15,7 @@ You don't need the store then: Firefox updates your Context Tree by itself. **Do
 
 **Install it from a file instead**
 
-Each [version on GitHub](https://github.com/pimlock/context-tree/releases/latest) has the same file as the store: under **Assets**, it ends in `.xpi`. Click it in Firefox. Firefox updates it from the store too.
+Open the [latest version on GitHub](https://github.com/pimlock/context-tree/releases/latest) in Firefox. Under **Assets**, click the file that ends in `.xpi`. Firefox keeps it up to date too.
 
 If Firefox saves the file instead of asking, open the **Add-ons Manager**: type `about:addons` in the address bar and press <kbd>Enter</kbd>. Click the gear, choose **Install Add-on From File…**, and pick the file you downloaded.
 
