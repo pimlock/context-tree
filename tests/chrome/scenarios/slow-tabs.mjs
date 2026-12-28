@@ -61,6 +61,7 @@ export default async function slowTabs(ctx) {
     windowId,
     site("second"),
   );
+  // Chrome sends no event for that, so it is saved with the next change in the window.
   await add(site("another"));
   const all = [start, site("second"), site("link"), site("another")];
   await until("the page that the user went to", id, all);
@@ -82,23 +83,19 @@ export default async function slowTabs(ctx) {
   const own = await page.evaluate(async url => (await browser.windows.create({url})).id, start);
   await ctx.settle(500);
   const bound = await ctx.call(page, "context.bind", {windowId: own, name: "Typed and downloaded"});
-  await page.evaluate(
-    async (open, url) => {
-      const {id: tabId} = await browser.tabs.create({windowId: open, active: false});
-      await new Promise(done => setTimeout(done, 800));
-      await browser.tabs.update(tabId, {url});
-    },
-    own,
-    site("typed"),
-  );
-  await until("a page opened from the new tab page", bound.id, [start, site("typed")]);
+  const typed = await page.evaluate(async open => (await browser.tabs.create({windowId: open, active: false})).id, own);
+  await until("the new tab", bound.id, [start, "chrome://newtab/"]);
+  await page.evaluate((tabId, url) => browser.tabs.update(tabId, {url}).then(() => {}), typed, site("typed"));
+  const beside = ctx.pageUrl("Beside");
+  await add(beside, own);
+  await until("a page opened from the new tab page", bound.id, [start, site("typed"), beside]);
 
   // A click on a download, and parking right after it.
   await add(site("file-slow"), own, true);
   await ctx.settle(200);
   await ctx.call(page, "context.park", {windowId: own});
   assert.deepEqual(downloads, [["/file-slow", true]], "the download was not cut off");
-  assert.deepEqual(await urls(bound.id), [start, site("typed")], "its address is not saved");
+  assert.deepEqual(await urls(bound.id), [start, site("typed"), beside], "its address is not saved");
 
   // A context saved with such an address.
   for (const [name, isSelected] of [
