@@ -11,7 +11,13 @@ export default async function newTab(ctx) {
   const newTabs = [];
   const tree = async () => {
     const rows = await ctx.call(sidebar, "tree.get", {windowId});
-    for (const row of rows) if (/newtab|new-tab/.test(row.url) && !newTabs.includes(row.id)) newTabs.push(row.id);
+    // The page of a new tab can load for seconds, as Chrome asks the network for it first. Until then it has no address.
+    const native = await sidebar.evaluate(id => browser.tabs.query({windowId: id}), windowId);
+    const pending = new Map(native.map(tab => [tab.id, tab.pendingUrl ?? ""]));
+    for (const row of rows) {
+      const url = row.url || pending.get(row.tabId);
+      if (/newtab|new-tab/.test(url) && !newTabs.includes(row.id)) newTabs.push(row.id);
+    }
     const name = row => {
       const index = newTabs.indexOf(row.id);
       return index < 0 ? (URL.parse(row.url)?.searchParams.get("title") ?? row.url) : `New ${index + 1}`;

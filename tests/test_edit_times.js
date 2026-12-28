@@ -79,4 +79,7 @@ test("a text saved without a time by an earlier version is newer than changes fr
   assert.equal(timesSince({savedAt: first, window: {savedAt: first}}), Date.parse(first), "0.33.0 saved it");
   assert.equal(timesSince({savedAt: second, window: {savedAt: first, timesSince: 7}}), Date.parse(second));
   assert.equal(timesSince({savedAt: second}), Date.parse(second));
+  const later = new Date(NOW + 9e8).toISOString();
+  assert.equal(timesSince({savedAt: later}), 0, "from before the clock was changed, which tells nothing");
+  assert.equal(timesSince({savedAt: later, window: {savedAt: later, timesSince: NOW + 9e8}}), 0);
 });

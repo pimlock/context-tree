@@ -55,10 +55,12 @@ function newerEdits(saved, live, {prefers, since = 0, keepsText = false, isSameT
 }
 
 // Until when changes of a context were saved without their times: by an earlier version, also after going back to one. Such
-// a version makes the context's `window` anew with each save, and so leaves out this value.
+// a version makes the context's `window` anew with each save, and so leaves out this value. A time in the future is from
+// before the clock was changed, and tells nothing.
 function timesSince({window, savedAt}) {
   const isLast = window?.savedAt === savedAt && window?.timesSince !== undefined;
-  return isLast ? window.timesSince : Date.parse(savedAt) || 0;
+  const time = isLast ? window.timesSince : Date.parse(savedAt) || 0;
+  return isAhead(time) ? 0 : time;
 }
 
 if (typeof module === "object" && module.exports) module.exports = {editTimes, newerEdits, timesSince};

@@ -1095,8 +1095,21 @@ for (const isLoading of [false, true]) {
 
 for (const [what, change] of Object.entries({
   "a note": (h, windowId) => ask(h, "tab.note.set", {windowId, tabId: "a", note: "Honey"}),
+  "a deleted note": (h, windowId) => ask(h, "tab.note.set", {windowId, tabId: "a", note: ""}),
   "a name": (h, windowId) => ask(h, "tab.name.set", {windowId, tabId: "a", name: "Bee"}),
   folding: (h, windowId) => ask(h, "tab.fold", {windowId, tabId: "a", folded: false}),
+})) {
+  test(`after a crash right behind a move, a window is current and gets ${what} from later that its context has (#488)`, async () => {
+    const {h, work, before} = await crashBehindMove(change);
+    assert.equal(await isOlder(h, work, "work"), false);
+    assert.deepEqual(stored(h).tabs.map(comparable), before.work.tabs.map(comparable));
+    // "b" is closed there.
+    assert.deepEqual(await shownTexts(h, work), texts(before.work.tabs.filter(({id}) => id !== "b")));
+    await isFollowed(h, work);
+  });
+}
+
+for (const [what, change] of Object.entries({
   "a parent": (h, windowId) => ask(h, "tab.reparent", {windowId, tabId: "a1", parentId: "root"}),
   "a pin": (h, windowId) => ask(h, "tab.pin", {windowId, tabIds: ["root"], pinned: true}),
   "a group": (h, windowId) => ask(h, "group.create", {windowId, tabIds: ["a"], title: "Trip"}),
@@ -1119,7 +1132,7 @@ test("after a crash behind two moves, a window that has the tab of the second on
   for (const id of before.home.tabs.map(node => node.id)) assert.ok(ids(h, "home").includes(id));
 });
 
-// The names, notes and folding that a context has, and those that its window shows, by the stable ID of the tab.
+// The names, notes and folding of tabs, and those that a window shows, by the stable ID of the tab.
 const texts = tabs =>
   Object.fromEntries(tabs.map(({id, label, note, folded}) => [id, [label ?? null, note ?? "", folded === true]]));
 const shownTexts = async (h, windowId) => texts(await ask(h, "tree.get", {windowId}));

@@ -541,7 +541,11 @@ async function isSavedAsItIs(windowId, context) {
   };
   let isLoading = false;
   for (const [index, node] of storedTabs(live.tabs, context.tabs).entries()) {
-    if (state(node, live.groups) !== state(known[index], context.groups)) return false;
+    // The current window gets newer names, notes and folding from its context (`keepNewerEdits`), so those don't count. The
+    // times of these changes don't either.
+    const options = {prefers: "live", keepsText: true, isSameTab: true, since: timesSince(context)};
+    const repaired = {...node, ...newerEdits(known[index], node, options)};
+    if (state(repaired, live.groups) !== state(known[index], context.groups)) return false;
     if (node.url === known[index].url) continue;
     if (node.url !== "about:blank") return false;
     isLoading = true;
