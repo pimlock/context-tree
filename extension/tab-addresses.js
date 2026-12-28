@@ -31,13 +31,14 @@ function forgetReplacedAddress({id, url, title}) {
 }
 
 function knownAddress({id, url}, addresses = openedAddresses) {
-  return BLANK_URL.test(url) ? addresses.get(id) : undefined;
+  return !url || BLANK_URL.test(url) ? addresses.get(id) : undefined;
 }
 
 // Whether the tab has an address that Firefox does not report. Just after a tab opens, Firefox 140 still calls it
-// complete, so its title counts too. By its title, a link's tab that was stopped or unloaded before its site answered still
+// complete, so its title counts too. Chrome gives it an empty URL, and tells where it goes as `pendingUrl`. By its title, a link's tab that was stopped or unloaded before its site answered still
 // waits: it loads when it is reloaded or selected.
 function awaitsSite({url, status, title}) {
+  if (url === "") return status === "loading";
   return BLANK_URL.test(url) && (status === "loading" || ADDRESS_TITLE.test(title ?? ""));
 }
 
@@ -53,8 +54,8 @@ function withKnownAddresses(nodes, addresses) {
 
 // The first tabs' titles, for a message.
 function tabNames(tabs) {
-  const names = tabs.slice(0, 3).map(({title, url}) => {
-    const name = title || url;
+  const names = tabs.slice(0, 3).map(({title, url, pendingUrl}) => {
+    const name = title || pendingUrl || url;
     return name.length > 60 ? `${name.slice(0, 60)}…` : name;
   });
   return names.join(", ") + (tabs.length > names.length ? ", …" : "");

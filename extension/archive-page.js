@@ -190,7 +190,7 @@ const reload = () =>
   refresh().catch(error => {
     $("archive-status").textContent = error.message;
   });
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes["archivedContexts.v1"] && !busy) void reload();
 });
 void reload();

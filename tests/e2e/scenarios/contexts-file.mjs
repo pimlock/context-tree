@@ -260,6 +260,36 @@ export default async function contextsFile(ctx) {
   await until("undo", async () => (await statusText()) === undone);
   assert.equal((await identities()).includes("Bank"), false, "the new container is gone too");
 
+  // ---- Loaded without its container, it is recognized. A page of another add-on from elsewhere is a saved page.
+  const addon = "moz-extension://6b1c6f0a-6c0e-4b7e-9d0f-2f4c1f0b7a11/reader.html#page";
+  const travel = {
+    ...DAMAGED,
+    contexts: [
+      {
+        name: "Reading later",
+        tabs: [
+          {id: 1, title: "Good page", url: ctx.pageUrl("Good page"), container: 1},
+          {id: 2, title: "Reader", url: addon, selected: true},
+        ],
+      },
+    ],
+  };
+  await choose("travel.json", JSON.stringify(travel));
+  await until("the file", async () => (await rows())[0]?.[0] === "Reading later" && (await rows())[0][2]);
+  await page.click("#contexts-file-panel button.primary");
+  await page.waitForSelector("#contexts-file-panel .actions button:only-child");
+  await choose("travel.json", JSON.stringify(travel));
+  await until("it is here", async () => (await rows())[0]?.[2] === false);
+  assert.ok((await rows())[0][1].includes(here));
+  await ctx.shot(page, "loaded-before");
+  const later = await ctx.call(page, "context.open", {contextId: (await byName("Reading later")).id});
+  const addressOf = () =>
+    page.evaluate(async open => (await browser.tabs.query({windowId: open, active: true}))[0].url, later.windowId);
+  await until("the saved page", async () => (await addressOf()).includes("placeholder.html#"));
+  assert.equal(new URLSearchParams((await addressOf()).split("#")[1]).get("url"), addon);
+  assert.equal((await ctx.call(page, "tree.get", {windowId: later.windowId}))[1].url, addon);
+  await ctx.refocus(page);
+
   // ---- A file can't start the background a second time, which would do everything twice
   const generated = "context-tree:/_generated_background_page.html";
   const trip = {

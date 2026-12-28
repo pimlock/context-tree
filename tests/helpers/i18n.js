@@ -57,12 +57,14 @@ function fakeI18n(locale = DEFAULT_LOCALE, edit = messages => messages) {
   };
 }
 
-// Gives a page sandbox browser.i18n and loads extension/i18n.js, as every page does first.
+// Gives a page sandbox browser.i18n and loads extension/i18n.js, as every page does first, and storage-changes.js.
 function loadI18n(sandbox, locale = DEFAULT_LOCALE) {
   sandbox.browser ??= {};
   sandbox.browser.i18n ??= fakeI18n(locale);
   sandbox.Intl ??= Intl;
-  vm.runInContext(readFileSync(join(EXTENSION, "i18n.js"), "utf8"), sandbox, {filename: "i18n.js"});
+  for (const file of ["i18n.js", "storage-changes.js"]) {
+    vm.runInContext(readFileSync(join(EXTENSION, file), "utf8"), sandbox, {filename: file});
+  }
   return sandbox;
 }
 

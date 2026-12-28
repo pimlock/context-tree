@@ -15,7 +15,7 @@ const Drafts = {
   items: new Map(),
 
   async load() {
-    browser.storage.onChanged.addListener((changes, area) => {
+    watchStorage((changes, area) => {
       if (area !== "session") return;
       for (const [key, {newValue}] of Object.entries(changes)) {
         if (!key.startsWith(DRAFT_PREFIX)) continue;

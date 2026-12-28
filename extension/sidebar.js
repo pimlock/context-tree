@@ -3104,7 +3104,7 @@ async function applyTabAgePreference() {
 }
 const showTabAgeError = error => console.error("Context Tree: could not read the tab age setting", error);
 applyTabAgePreference().catch(showTabAgeError);
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes[TabAgePreference.key]) applyTabAgePreference().catch(showTabAgeError);
 });
 // Another width or text size wraps notes into more or fewer lines. The buttons wait for the next frame, because they
@@ -3128,7 +3128,7 @@ async function applyNotesPreference() {
 }
 const showNotesError = error => console.error("Context Tree: could not read the notes setting", error);
 const notesReady = applyNotesPreference().catch(showNotesError);
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes[AlwaysShowNotesPreference.key]) applyNotesPreference().catch(showNotesError);
 });
 async function applyAppearancePreferences() {
@@ -3143,7 +3143,7 @@ async function applyAppearancePreferences() {
 }
 const showAppearanceError = error => console.error("Context Tree: could not read the sidebar appearance", error);
 const appearanceReady = applyAppearancePreferences().catch(showAppearanceError);
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area !== "local") return;
   if ([SidebarDensityPreference, TabDividersPreference, FoldButtonPreference].some(({key}) => changes[key])) {
     applyAppearancePreferences().catch(showAppearanceError);
@@ -3155,11 +3155,11 @@ async function applyClickFoldsPreference() {
 }
 const showClickFoldsError = error => console.error("Context Tree: could not read the click setting", error);
 applyClickFoldsPreference().catch(showClickFoldsError);
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes[ClickFoldsPreference.key]) applyClickFoldsPreference().catch(showClickFoldsError);
 });
 // Saving the context in another window makes this one older, without a change in this window's tabs.
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   const {oldValue, newValue} = (area === "local" && changes["contexts.v1"]) || {};
   if (oldValue?.[savedContextId]?.window?.name !== newValue?.[savedContextId]?.window?.name) scheduleRender();
 });
@@ -3179,7 +3179,7 @@ for (const event of [
   event.addListener(scheduleRender);
 }
 // storage.session has only drafts, which change with every typed letter.
-browser.storage.onChanged.addListener((_changes, area) => {
+watchStorage((_changes, area) => {
   if (area !== "session") scheduleRender();
 });
 // Events from other windows cannot change this window's tree.

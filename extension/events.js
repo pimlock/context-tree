@@ -149,7 +149,7 @@ function refreshEvents() {
   });
 }
 
-browser.storage.onChanged.addListener(changes => {
+watchStorage(changes => {
   if (changes["actionAccess.v1"] || changes["actionReceipts.v1"] || changes["apiActions.v1"]) refreshEvents();
 });
 refreshEvents();

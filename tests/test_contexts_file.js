@@ -53,7 +53,7 @@ async function setup({contexts = {}, archive = {}, usage = {}, live = [], contai
 const fileOf = (contexts, more = {}) =>
   JSON.stringify({format: "context-tree-contexts", version: 1, contexts, ...more});
 const page = (id, more = {}) => ({id, title: `Page ${id}`, url: `https://example.com/${id}`, ...more});
-const withoutDate = text => ({...JSON.parse(text), savedAt: undefined});
+const withoutDate = text => ({...JSON.parse(text), savedAt: undefined, profile: undefined});
 
 const TRIP = {
   id: "trip",
@@ -680,7 +680,7 @@ test("a tab that still loads is waited for, and named if its address stays unkno
   assert.equal(archived[0].tabs.length, 1);
 });
 
-test("a tab that Chrome gives no address yet is named by where it is going", async () => {
+test("a tab that Chrome gives no address yet is waited for, and named by where it is going", async () => {
   const s = await setup({
     contexts: {work: {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]}},
     live: ["work"],
@@ -688,9 +688,17 @@ test("a tab that Chrome gives no address yet is named by where it is going", asy
   const [windowId] = s.firefox.windows.keys();
   const loading = {url: "", title: "", status: "loading", pendingUrl: "https://example.com/never"};
   await s.firefox.browser.tabs.create({windowId, ...loading});
+  const slow = await s.firefox.browser.tabs.create({windowId, ...loading, pendingUrl: "https://example.com/slow"});
+  setTimeout(() => {
+    const answered = {url: "https://example.com/slow", title: "Slow page", status: "complete", pendingUrl: undefined};
+    Object.assign(s.firefox.tabs.get(slow.id), answered);
+  }, 300);
   const {text, problems} = await s.save();
   assert.deepEqual(problems.list, [{kind: "loading", title: "https://example.com/never", context: "Work"}]);
-  assert.equal(JSON.parse(text).contexts[0].tabs.length, 1);
+  assert.deepEqual(
+    JSON.parse(text).contexts[0].tabs.map(({url}) => url),
+    ["https://example.com/w1", "https://example.com/slow"],
+  );
 });
 
 test("saving counts the windows without a name that have something in them", async () => {
@@ -794,6 +802,86 @@ test("5,000 contexts load without comparing all names for each", async () => {
   await s.load(text);
   assert.equal(new Set(s.contexts().map(({name}) => name)).size, 5000);
   assert.ok(s.h.run("keys") < 100000, `${s.h.run("keys")} names compared`);
+});
+
+test("a file that was loaded without its missing containers is recognized", async () => {
+  const s = await setup();
+  await s.load(FIXTURE);
+  const {contexts, archive} = await s.read(FIXTURE);
+  assert.ok([...contexts, ...archive].every(({here}) => here));
+  assert.deepEqual(contexts[1].missing, {0: 1}, "the user can still load it with its container");
+  s.firefox.storage[DATA][s.context("Lisbon in May ✈️").id].tabs[1].note = "changed";
+  assert.equal((await s.read(FIXTURE)).contexts[1].here, undefined);
+});
+
+const OTHER = "moz-extension://0f3c/page.html#a";
+const otherAddon = () => ({id: "o", name: "Other", tabs: [tab("a"), tab("b", "a", {url: OTHER, title: "Its page"})]});
+
+test("a page of another add-on opens in its own profile, and is a saved page in any other, also after parking", async () => {
+  const s = await setup({contexts: {o: otherAddon()}});
+  const {text} = await s.save();
+  assert.match(JSON.parse(text).profile, /^[0-9a-f]{16}$/);
+  await s.ok("context.delete", {contextId: "o", expectedTabs: 2});
+  const {undo} = await s.load(text);
+  const openTab = async (h, name) => {
+    const {windowId} = await h.ok("context.open", {contextId: h.context(name).id});
+    await h.h.idle();
+    return {windowId, url: h.firefox.windowTabs(windowId)[1].url};
+  };
+  assert.equal((await openTab(s, "Other")).url, OTHER);
+  assert.ok(undo);
+
+  const other = await setup();
+  other.firefox.browser.runtime.getURL = path => `moz-extension://another/${path}`;
+  await other.load(text);
+  assert.ok((await other.read(text)).contexts[0].here);
+  for (const round of [1, 2]) {
+    const {windowId, url} = await openTab(other, "Other");
+    const target = new URLSearchParams(url.split("#").slice(1).join("#"));
+    assert.match(url, /^moz-extension:\/\/another\/placeholder\.html#/, `round ${round}`);
+    assert.deepEqual([target.get("url"), target.get("title")], [OTHER, "Its page"]);
+    assert.equal((await other.ok("tree.get", {windowId}))[1].url, OTHER);
+    await other.ok("context.park", {windowId});
+  }
+  // Saved there and loaded there again, the mark of the file is right, but the page is still from elsewhere.
+  const again = await other.save();
+  await other.ok("context.delete", {contextId: other.context("Other").id, expectedTabs: 2});
+  await other.load(again.text);
+  assert.match((await openTab(other, "Other")).url, /placeholder\.html#/);
+});
+
+test("without the profile's mark, a page of another add-on opens if that add-on has a tab here", async () => {
+  const s = await setup({contexts: {o: otherAddon()}});
+  const {profile: _, ...file} = JSON.parse((await s.save()).text);
+  const text = JSON.stringify(file);
+  await s.load(text, {all: true});
+  assert.equal(s.context("Other (2)").tabs[1].elsewhere, undefined);
+  const other = await setup();
+  await other.load(text);
+  assert.equal(other.context("Other").tabs[1].elsewhere, true);
+  const open = await setup();
+  open.firefox.openWindow([{url: "moz-extension://0f3c/other.html", active: true}]);
+  await open.load(text);
+  assert.equal(open.context("Other").tabs[1].elsewhere, undefined);
+});
+
+test("whatever could be loaded is saved so that it can be loaded again, without spaces if it is large", async () => {
+  const s = await setup();
+  const note = "ż".repeat(1000);
+  const tabs = Array.from({length: 24500}, (_, index) => page(index + 1, {note, parent: index % 9 || undefined}));
+  const text = fileOf([{name: "Large", tabs}]);
+  const {size} = new Blob([text]);
+  assert.ok(size > 48 * 2 ** 20 && size < 50 * 2 ** 20, `${size}`);
+  await s.load(text);
+  const saved = await s.save();
+  assert.equal(saved.isTooLarge, false);
+  assert.ok(new Blob([saved.text]).size < 50 * 2 ** 20);
+  assert.equal((await s.read(saved.text)).contexts[0].here, "contexts");
+  assert.match(
+    (await (await setup({contexts: {trip: TRIP}})).save()).text,
+    /\n {2}"contexts"/,
+    "a usual file is easy to read",
+  );
 });
 
 // ---------- Random contexts and files ----------

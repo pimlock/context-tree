@@ -80,7 +80,7 @@ window.addEventListener("hashchange", () => {
 // The user can also change the permission in Firefox's Add-ons Manager.
 browser.permissions.onAdded.addListener(refreshDataConsent);
 browser.permissions.onRemoved.addListener(refreshDataConsent);
-browser.storage.onChanged.addListener(changes => {
+watchStorage(changes => {
   if ([DataConsent.key, "apiClients.v1", "reviewAccess.v1"].some(key => changes[key])) refreshDataConsent();
 });
 refreshDataConsent();

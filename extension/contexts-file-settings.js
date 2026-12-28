@@ -286,7 +286,7 @@
       const lacking = count(contexts, "missing");
       missing.hidden = !lacking.tabs;
       if (!lacking.tabs) return;
-      const isTooMany = lacking.names.length > CONTEXTS_FILE.maxNewContainers;
+      const isTooMany = canCreateContainers && lacking.names.length > CONTEXTS_FILE.maxNewContainers;
       checkbox.disabled = isTooMany;
       if (isTooMany) checkbox.checked = false;
       showContainers(title, tp("fileCreateContainers", lacking.names.length, ["{0}"]), lacking.names);

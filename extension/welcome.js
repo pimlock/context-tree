@@ -259,7 +259,7 @@ byId("welcome-hide").onclick = async () => {
 byId("welcome-show").onclick = async () => {
   if (await changeWelcome({shown: true})) (welcomeCurrent?.summary ?? byId("welcome-title")).focus();
 };
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes[WELCOME_STATE]) showWelcome(changes[WELCOME_STATE].newValue);
 });
 // The user can change the keys in another tab.

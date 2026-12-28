@@ -22,11 +22,7 @@ async function waitingTabs(open) {
   await Promise.all(open.map(({id}) => waitForAddresses(id).catch(() => {})));
   const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
   const tabs = (await browser.tabs.query({})).filter(
-    tab =>
-      contextIds.has(tab.windowId) &&
-      !removedTabIds.has(tab.id) &&
-      // Chrome gives such a tab no address, but tells where it is going.
-      (tab.url === "" || (awaitsSite(tab) && !knownAddress(tab))),
+    tab => contextIds.has(tab.windowId) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
   );
   const nodes = await readTabNodes(tabs);
   return tabs.map((tab, index) => ({
@@ -44,6 +40,26 @@ async function unnamedWindows(windows) {
     ({windowId, url}) => unnamed.has(windowId) && !NEW_TAB_URLS.has(url) && !url.startsWith(own),
   );
   return new Set(used.map(tab => tab.windowId)).size;
+}
+
+// Tells a file of this browser profile from others. Firefox makes a new address for the extension in each one, and when it
+// is installed again. Nobody can tell the address from the mark.
+async function profileMark() {
+  return (await tokenDigest(browser.runtime.getURL(""))).slice(0, 16);
+}
+
+// Marks the pages of other add-ons that are from another profile. Those of add-ons that have a page here stay as they are:
+// the extension was installed again since, or the file is from 0.34, which had no mark.
+async function markElsewhere(file, {items, archived}) {
+  if (file.profile === (await profileMark())) return;
+  const host = url => new URL(url).hostname;
+  const open = await browser.tabs.query({});
+  const saved = [...Object.values(items), ...Object.values(archived)].flatMap(({tabs}) => tabs);
+  const here = [...open, ...saved.filter(node => !node.elsewhere)].filter(({url}) => isOtherAddonPage(url));
+  const hosts = new Set(here.map(({url}) => host(url)));
+  for (const node of [...file.contexts, ...file.archive].flatMap(({tabs}) => tabs)) {
+    if (isOtherAddonPage(node.url) && !hosts.has(host(node.url))) node.elsewhere = true;
+  }
 }
 
 async function createContextsFile() {
@@ -64,8 +80,12 @@ async function createContextsFile() {
     containers,
     waiting: waitingIds,
     version: browser.runtime.getManifest().version,
+    profile: await profileMark(),
   });
-  const text = `${JSON.stringify(file, null, 2)}\n`;
+  let text = `${JSON.stringify(file, null, 2)}\n`;
+  if (text.length > CONTEXTS_FILE.readableBytes || new Blob([text]).size > CONTEXTS_FILE.readableBytes) {
+    text = JSON.stringify(file);
+  }
   // Read again as if it was to be loaded, so that the user learns now if something of it would be missing then.
   let problems = {count: 0, list: []};
   let isTooLarge = false;
@@ -159,13 +179,13 @@ async function previewContextsFile({text}) {
   const file = await readContextsFile(parseContextsFile(text));
   const saved = await savedContexts();
   const [here, matches] = [await contextsHere(saved), matchContainers(file.containers, saved.containers)];
+  // Without the containers that are missing here: loaded before, the tabs went into none.
+  const known = file.containers.filter(({id}) => matches.has(id));
   const places = new Map(file.containers.map(({id}, index) => [id, index]));
   const newNames = freeNames(Object.values(saved.items).map(({name}) => name));
   const row = (context, isArchive) => {
     const {name, tabs} = context;
-    const same = here
-      .get(contextFingerprint(context, file.containers))
-      ?.filter(other => isNameOrNumbered(other.name, name));
+    const same = here.get(contextFingerprint(context, known))?.filter(other => isNameOrNumbered(other.name, name));
     const place = isArchive ? "archive" : "contexts";
     // As if what is ticked at first was loaded.
     const newName = isArchive || same?.length ? name : newNames(name);
@@ -254,7 +274,9 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   const [chosen, chosenArchive] = [choose(file.contexts, places), choose(file.archive, archivePlaces)];
   const all = [...chosen, ...chosenArchive];
   invariant(all.length, "fileNothingChosen");
-  const {items, archived, usage, containers} = await savedContexts();
+  const saved = await savedContexts();
+  const {items, archived, usage, containers} = saved;
+  await markElsewhere(file, saved);
   const matches = matchContainers(file.containers, containers);
   const created = createContainers === true ? await createMissingContainers(file, all, matches) : [];
   const [next, nextArchive, nextUsage] = [{...items}, {...archived}, {...usage}];

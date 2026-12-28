@@ -421,6 +421,7 @@ async function readWindowTree(windowId, appearance, persist) {
       title: nodes[index].label || pageTitle || url,
       pageTitle,
       url,
+      ...(placeholder && isOtherAddonPage(url) && {elsewhere: true}),
       pinned: tab.pinned,
       ...(appearance && {
         favIconUrl: tab.favIconUrl ?? null,
@@ -550,10 +551,18 @@ function placeholderPage() {
   return browser.runtime.getURL("placeholder.html");
 }
 
+// Whether an address is a page of another add-on in Firefox, which has a random part that each browser profile makes anew.
+function isOtherAddonPage(url) {
+  if (!url?.startsWith("moz-extension:") || !URL.canParse(url)) return false;
+  return new URL(url).hostname !== new URL(placeholderPage()).hostname;
+}
+
 // Firefox refuses to open privileged pages such as about:preferences or file:// URLs from an
-// extension, so those tabs reopen as a placeholder page that carries the original URL and title.
+// extension, so those tabs reopen as a placeholder page that carries the original URL and title. So does
+// a page of another add-on that is from another browser profile (`elsewhere`), where its address meant something.
 function openableUrl(node) {
-  if (canReopen(node.url)) return ownPageUrl(node.url);
+  const isElsewhere = node.elsewhere && isOtherAddonPage(node.url);
+  if (canReopen(node.url) && !isElsewhere) return ownPageUrl(node.url);
   return `${placeholderPage()}#${new URLSearchParams({url: node.url ?? "", title: savedPageTitle(node) ?? ""})}`;
 }
 
