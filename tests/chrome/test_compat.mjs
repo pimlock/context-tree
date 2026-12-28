@@ -489,3 +489,19 @@ test("a native host Chrome cannot start fails with Firefox's one message for it;
     assert.equal(port.error.message, expected, "the port the extension holds has it too");
   }
 });
+
+test("a tab that goes from the new-tab page to a site has no address until the site answers", async () => {
+  const newTab = "chrome://newtab/";
+  const list = [
+    {id: 1, url: newTab, pendingUrl: "https://example.com/slow"},
+    {id: 2, url: newTab},
+    {id: 3, url: newTab, pendingUrl: newTab},
+    {id: 4, url: "https://example.com/", pendingUrl: "https://example.com/next"},
+  ];
+  const tabs = await loadCompat(fakeChrome({tabs: {query: async () => list}})).tabs.query({});
+  assert.deepEqual(
+    tabs.map(({url}) => url),
+    ["", newTab, newTab, "https://example.com/"],
+  );
+  assert.equal(tabs[0].pendingUrl, "https://example.com/slow");
+});

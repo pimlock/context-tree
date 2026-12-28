@@ -100,7 +100,6 @@ const CONTEXTS_FILE_SCHEMA = {
         container: FILE_ID,
         openedAt: FILE_TIME,
         lastViewedAt: FILE_TIME,
-        savedPage: {type: "boolean"},
       },
     },
   },
@@ -177,7 +176,6 @@ function fileContext(saved, containerIds, {lastUsedAt, waiting = new Set()} = {}
         container: containerIds.get(node.cookieStoreId),
         openedAt: fileTime(node.openedAt),
         lastViewedAt: fileTime(node.lastUsedAt),
-        savedPage: node.elsewhere,
       }),
     ),
   });
@@ -408,7 +406,6 @@ function readTab(tab, url, groups, containerIds) {
     openedAt: readTime(tab.openedAt),
     lastUsedAt: readTime(tab.lastViewedAt),
     container: containerIds.has(tab.container) ? tab.container : null,
-    ...(tab.savedPage === true && isOtherAddonPage(url) && {elsewhere: true}),
     ...(tab.pinned !== true && groups.has(tab.group) && {groupId: tab.group}),
   };
 }

@@ -680,25 +680,21 @@ test("a tab that still loads is waited for, and named if its address stays unkno
   assert.equal(archived[0].tabs.length, 1);
 });
 
-test("a tab that Chrome gives no address yet is waited for, and named by where it is going", async () => {
-  const s = await setup({
-    contexts: {work: {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]}},
-    live: ["work"],
-  });
+test("Chrome says where a tab is going that has no address yet, and that is saved", async () => {
+  const work = {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]};
+  const s = await setup({contexts: {work}, live: ["work"]});
   const [windowId] = s.firefox.windows.keys();
-  const loading = {url: "", title: "", status: "loading", pendingUrl: "https://example.com/never"};
-  await s.firefox.browser.tabs.create({windowId, ...loading});
-  const slow = await s.firefox.browser.tabs.create({windowId, ...loading, pendingUrl: "https://example.com/slow"});
-  setTimeout(() => {
-    const answered = {url: "https://example.com/slow", title: "Slow page", status: "complete", pendingUrl: undefined};
-    Object.assign(s.firefox.tabs.get(slow.id), answered);
-  }, 300);
+  const loading = {url: "", title: "", status: "loading"};
+  await s.firefox.browser.tabs.create({windowId, ...loading, pendingUrl: "https://example.com/never"});
+  // Neither is a web page that the user would miss.
+  await s.firefox.browser.tabs.create({windowId, ...loading, pendingUrl: "chrome://newtab/"});
   const {text, problems} = await s.save();
-  assert.deepEqual(problems.list, [{kind: "loading", title: "https://example.com/never", context: "Work"}]);
+  assert.deepEqual(problems.list, [{kind: "loading", title: "chrome://newtab/", context: "Work"}]);
   assert.deepEqual(
     JSON.parse(text).contexts[0].tabs.map(({url}) => url),
-    ["https://example.com/w1", "https://example.com/slow"],
+    ["https://example.com/w1", "https://example.com/never"],
   );
+  assert.equal(s.context("Work").tabs[1].url, "https://example.com/never", "also in the context itself");
 });
 
 test("saving counts the windows without a name that have something in them", async () => {
@@ -854,8 +850,22 @@ test("a page of another add-on opens in its own profile, and is a saved page in 
   // Saved there and loaded there again, the page is still from elsewhere.
   const again = await other.save();
   await other.ok("context.delete", {contextId: other.context("Other").id, expectedTabs: 2});
+  assert.doesNotMatch(again.text, /savedPage|elsewhere/);
   await other.load(again.text);
   assert.match((await openTab(other, "Other")).url, /placeholder\.html#/);
+});
+
+test("a file that went to another profile and back opens another add-on's page again at home (#504)", async () => {
+  const home = await setup({contexts: {o: otherAddon()}});
+  const other = await setup();
+  await other.load((await home.save()).text);
+  assert.equal(other.context("Other").tabs[1].elsewhere, true);
+  const back = (await other.save()).text;
+  await home.ok("context.delete", {contextId: "o", expectedTabs: 2});
+  await home.load(back);
+  assert.equal(home.context("Other").tabs[1].elsewhere, undefined);
+  await other.load(back, {all: true});
+  assert.equal(other.context("Other (2)").tabs[1].elsewhere, true);
 });
 
 test("nothing in a file tells which browser it is from, and only the add-ons' addresses are kept here", async () => {
@@ -922,7 +932,7 @@ test("a page of another add-on: its background page never opens, and capitals in
   for (const index of [0, 1, 2, 4]) assert.match(opened[index], /\/placeholder\.html#/);
 });
 
-test("in Chrome, a tab that went elsewhere before its first page answered does not get the first address", async () => {
+test("in Chrome, a tab that went elsewhere before its first page answered gets the address it went to", async () => {
   const s = await setup({
     contexts: {trip: {id: "trip", name: "Trip", tabs: [tab("a", null, {active: true}), tab("b")]}},
   });
@@ -941,12 +951,14 @@ test("in Chrome, a tab that went elsewhere before its first page answered does n
   s.h.run(`openedAddresses.set(${second.id}, "http://example.com/b")`);
   assert.deepEqual((await s.save()).problems.list, []);
   waiting.pendingUrl = "https://example.com/else";
-  const reply = await s.h.request("context.park", {windowId});
-  assert.equal(reply.code, "tabsNotLoaded");
-  assert.match(reply.error, /example\.com\/else/);
   const {text, problems} = await s.save();
-  assert.deepEqual(problems.list, [{kind: "loading", title: "https://example.com/else", context: "Trip"}]);
-  assert.equal(JSON.parse(text).contexts[0].tabs.length, 1, "nor is the old address in a file");
+  assert.deepEqual(problems.list, []);
+  assert.equal(JSON.parse(text).contexts[0].tabs[1].url, "https://example.com/else");
+  // The user stops the page. Where it was going stays known.
+  delete waiting.pendingUrl;
+  waiting.status = "complete";
+  await s.ok("context.park", {windowId});
+  assert.equal(s.context("Trip").tabs[1].url, "https://example.com/else");
 });
 
 test("whatever could be loaded is saved so that it can be loaded again, without spaces if it is large", async () => {

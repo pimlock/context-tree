@@ -346,15 +346,20 @@ export default async function contextsFile(ctx) {
   await ctx.refocus(page);
   const files = await page.evaluate(() => window.saved.length);
   await page.click("#save-contexts");
-  await until("the file without it", () => page.evaluate(count => window.saved.length > count, files));
+  await until("the next file", () => page.evaluate(count => window.saved.length > count, files));
   await page.waitForSelector("#contexts-file-panel li");
   log("still loading", await ctx.text(page, "#contexts-file-panel"));
   await looks("still-loading");
-  assert.match(await ctx.text(page, "#contexts-file-panel"), /127\.0\.0\.1:\d+\/never/);
+  // Chrome says where the tab is going, so its file has the address.
+  assert.equal((await ctx.text(page, "#contexts-file-panel")).includes(site.url.replace("http://", "")), !inChrome);
   const kitchen = JSON.parse(await page.evaluate(() => window.saved.at(-1))).contexts.find(
     ({name}) => name === "Kitchen",
   );
   assert.ok(!kitchen.tabs.some(({url}) => url === "about:blank"));
+  assert.equal(
+    kitchen.tabs.some(({url}) => url === site.url),
+    inChrome,
+  );
   site.close();
 
   // ---- Files that can't be loaded at all

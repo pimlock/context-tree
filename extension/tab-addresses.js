@@ -23,10 +23,10 @@ function forgetAddress(tabId) {
 }
 
 // While a tab waits, Firefox titles it with the address that it loads. Another address than the known one means that the
-// user went elsewhere in the tab, and only the site's answer tells where exactly.
+// user went elsewhere in the tab, and only the site's answer tells where exactly. Chrome tells that at once.
 function forgetReplacedAddress({id, url, title, pendingUrl}) {
-  const address = knownAddress({id, url});
-  if (address && pendingUrl && !isSameAddress(pendingUrl, address)) return forgetAddress(id);
+  const address = knownAddress({id, url, pendingUrl});
+  if (pendingUrl) return rememberAddress(id, address);
   if (!address || !ADDRESS_TITLE.test(title ?? "") || isAddressTitle(title, address)) return;
   if (title !== pageTitles.get(id)?.title) forgetAddress(id);
 }
@@ -37,15 +37,18 @@ function isSameAddress(one, other) {
   return isUrlTitle(secure(one), secure(other));
 }
 
-// Chrome tells where the tab is going. Another address there means that the user went elsewhere since.
+// The address of a tab that the browser gives none for yet. Chrome says where such a tab is going, as `pendingUrl`: that
+// is later than where Context Tree sent it. Without that, only a web page counts, as an empty tab has one too.
 function knownAddress({id, url, pendingUrl}, addresses = openedAddresses) {
-  const address = !url || BLANK_URL.test(url) ? addresses.get(id) : undefined;
-  return address && pendingUrl && !isSameAddress(pendingUrl, address) ? undefined : address;
+  if (url && !BLANK_URL.test(url)) return undefined;
+  const address = addresses.get(id);
+  const isLater = address ? pendingUrl && !isSameAddress(pendingUrl, address) : /^https?:/.test(pendingUrl ?? "");
+  return isLater ? pendingUrl : address;
 }
 
 // Whether the tab has an address that Firefox does not report. Just after a tab opens, Firefox 140 still calls it
-// complete, so its title counts too. Chrome gives it an empty URL, and tells where it goes as `pendingUrl`. By its title, a link's tab that was stopped or unloaded before its site answered still
-// waits: it loads when it is reloaded or selected.
+// complete, so its title counts too. Chrome gives it an empty URL. By its title, a link's tab that was stopped or unloaded
+// before its site answered still waits: it loads when it is reloaded or selected.
 function awaitsSite({url, status, title}) {
   if (url === "") return status === "loading";
   return BLANK_URL.test(url) && (status === "loading" || ADDRESS_TITLE.test(title ?? ""));
@@ -71,14 +74,16 @@ function tabNames(tabs) {
 }
 
 // Before the window's tabs are saved and closed: gives waiting tabs a moment, then fails if an address is still unknown,
-// because closing the tab would lose it. `tabIds` limits it to these native tabs. `beforeWait` runs once, if it has to wait.
+// because closing the tab would lose it. In Chrome it is known, but the tab can still turn out to be a download, which ends
+// when the tab closes, so that one gets the moment too. `tabIds` limits it to these native tabs. `beforeWait` runs once, if it has to wait.
 async function waitForAddresses(windowId, tabIds, beforeWait) {
   for (let waited = 0; ; waited += ADDRESS_POLL_MS) {
-    const waiting = (await browser.tabs.query({windowId})).filter(
-      tab => (!tabIds || tabIds.has(tab.id)) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
+    const loading = (await browser.tabs.query({windowId})).filter(
+      tab => (!tabIds || tabIds.has(tab.id)) && !removedTabIds.has(tab.id) && awaitsSite(tab),
     );
-    if (!waiting.length) return;
-    invariant(waited < ADDRESS_WAIT_MS, "tabsNotLoaded", tabNames(waiting));
+    const unknown = loading.filter(tab => !knownAddress(tab));
+    if (!unknown.length && (waited >= ADDRESS_WAIT_MS || !loading.some(({url}) => url === ""))) return;
+    invariant(waited < ADDRESS_WAIT_MS, "tabsNotLoaded", tabNames(unknown));
     if (!waited) {
       browser.runtime.sendMessage({waitingForTabs: windowId}).catch(() => {});
       await beforeWait?.();
