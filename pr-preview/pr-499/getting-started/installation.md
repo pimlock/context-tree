@@ -21,7 +21,7 @@ If Firefox saves the file instead of asking, open the **Add-ons Manager**: type 
 
 **How it stays up to date**
 
-Firefox updates its add-ons by itself. To check, open the **Add-ons Manager** (`about:addons`), click the gear, and look at **Update Add-ons Automatically**. While a page of Context Tree is open in a tab, such as Settings, an update waits until you start Firefox again.
+Firefox updates its add-ons by itself. To check, open the **Add-ons Manager** (`about:addons`), click the gear, and look at **Update Add-ons Automatically**. While a page of Context Tree is open in a tab, such as Settings, an update waits until you close it or start Firefox again. It also waits while a name or note that you typed [isn't saved yet](https://pimlock.github.io/context-tree/pr-preview/pr-499/guides/names-and-notes.md#text-you-didnt-save), for a day at most.
 
 ## Quick start
 
