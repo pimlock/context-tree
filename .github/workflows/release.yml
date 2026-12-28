@@ -212,6 +212,11 @@ jobs:
     needs: publish
     if: always() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
+    # One at a time and in order, so that an older version does not write the Homebrew cask after a newer one. Without
+    # queue: max, GitHub would cancel all but the last one that waits, and its release would have no binary.
+    concurrency:
+      group: release-binary
+      queue: max
     # Holds HOMEBREW_TAP_TOKEN and the optional MACOS_* signing secrets.
     environment: release
     permissions:
@@ -230,8 +235,9 @@ jobs:
           cache: false
       - name: Rust targets for the four release builds
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-      - name: Check the tag against earlier releases
-        run: node scripts/release.js verify-tag "$TAG"
+      # Whether it is newer than earlier tags was checked before the upload. By now a newer tag can exist, when AMO took long.
+      - name: Check the tag
+        run: node scripts/release.js tag-version "$TAG"
       - run: scripts/test.sh rust
       - name: GoReleaser
         working-directory: native-rs
