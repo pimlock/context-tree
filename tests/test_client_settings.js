@@ -998,6 +998,8 @@ test("palette commands lead to client management and automatic approvals, and di
   vm.runInContext("dataBlocked = true", sandbox);
   assert.match(vm.runInContext(`${allow}.detail`, sandbox), /Firefox needs your permission/);
   await run("allow-tool-data");
+  await run("save-contexts");
+  await run("load-contexts");
   for (const id of ["your-tabs", "allow-tool-data"]) {
     vm.runInContext(`commandUsage = {${JSON.stringify(id)}: {count: 3, lastUsedAt: 1}}`, sandbox);
     const [first, second] = vm.runInContext("commandEntries().map(entry => entry.id)", sandbox);
@@ -1008,8 +1010,11 @@ test("palette commands lead to client management and automatic approvals, and di
     "moz-extension://test/options.html#clients-heading",
     "moz-extension://test/options.html#approve-everything",
     "moz-extension://test/options.html#data-consent-allow",
+    "moz-extension://test/options.html#save-contexts",
+    "moz-extension://test/options.html#load-contexts",
   ]);
-  assert.deepEqual(notes, ["approve-everything", "data-consent-allow"], "Settings may focus these, once");
+  const focused = ["approve-everything", "data-consent-allow", "save-contexts", "load-contexts"];
+  assert.deepEqual(notes, focused, "Settings may focus these, once");
 });
 
 test("approval step rendering describes a context note without a tab list and shows current and replacement notes", async () => {

@@ -59,6 +59,7 @@ Open **Context Tree** from Firefox's sidebar menu and verify:
 17. Right-click a tab → **New tab in container…** → **Work** and confirm that the new tab has Work's icon in the sidebar and Work's color in Firefox's tab bar. Give a tab a note and a child, choose **Reopen in container…**, and confirm that it keeps its place, note, and child. Create a container in Firefox, park a context with a tab in it, delete the container, reopen the context, and confirm that the tab opens without a container and the sidebar says so.
 18. In a new profile, install a signed build, or an `.xpi` in Developer Edition with `xpinstall.signatures.required` off. Confirm that **Getting started** opens once, that naming the window, opening a link in a new tab, dragging a tab and parking check their steps, and that a restart of Firefox does not open the page again. A temporary add-on (`web-ext run`, `about:debugging`) never opens it: use **Settings → Getting started → Show the steps**.
 19. In a new profile, pair a tool (`context-tree pair test`) and click **Approve**. Confirm that Firefox asks about browsing activity and website content, that **Deny** leaves the request waiting and says why, and that **Allow** pairs the tool. Then turn both off under **Permissions and data** in Firefox's Add-ons Manager, and confirm that `context-tree contexts --client test` fails with an error that names Settings, and that **Allow in Firefox…** there makes it work again.
+20. In **Settings → Tabs and contexts**, click **Save file** and confirm that a file named `context-tree-` with today's date is in the downloads, also with Firefox's **Always ask you where to save files** on. Click **Choose file…**, pick it, and confirm that everything is **already here**. Pick it in a new profile, tick **Create the missing container** if it is there, click **Load**, and confirm that the contexts are parked, open with their groups, notes and containers, and that **Undo** right after loading takes them away again.
 
 > **Command palette rule:** When adding or changing any user-facing action in a menu, button, or other control, add or update an equivalent command in the command palette using the same underlying operation (see [`AGENTS.md`](AGENTS.md)).
 
@@ -232,6 +233,14 @@ This repository was called `firefox-context-tree` before. Versions released unde
 - Never delete that repository or the folder.
 - Never create another repository called `firefox-context-tree`: GitHub's redirects from the old name would stop, and a site in it would replace the old address.
 
+### Write the release notes first
+
+[`release-notes.md`](release-notes.md) has the notes of the next release, in plain words for the people who use Context Tree. Its first line is the version, such as `# 0.34.0`. The first PR after a release starts it again for the next version, and later PRs add their lines. It can have `##` headings, `-` lists, and paragraphs, each on one line, with **bold**, `code` and `https` links; `tests/test_release.js` fails for other kinds of lines, such as numbered or nested lists, and above addons.mozilla.org's 3000 characters. It doesn't notice other Markdown or HTML inside a line, such as `*italic*`, pictures, `http` links, or a link around `code`: Firefox would show those characters as they are, so don't use them.
+
+A release takes its notes from there: for the GitHub release, above GitHub's own list of changes, and for the **Release Notes** tab in Firefox's Add-ons Manager. If the file is for another version than the one to be tagged, the release stops before the tag, so write the version that **Tag release** will pick. People see the tab once they have updated, not after a new installation.
+
+For a version in the add-on store, `node scripts/release.js notes --amo` prints the same notes for the **Version Notes** field.
+
 ### Tag via GitHub Actions (recommended)
 
 Run **Actions → Tag release → Run workflow** on `main`:
@@ -256,12 +265,12 @@ Without `--push`, the script creates the annotated tag locally and prints the pu
 
 ### Release pipeline (`.github/workflows/release.yml`)
 
-1. **Checks**: Verifies the tag is newer than earlier tags and runs `scripts/test.sh`.
+1. **Checks**: Verifies that the tag is newer than earlier tags and has release notes, and runs `scripts/test.sh`.
 2. **Sign on AMO**: Runs in the `release` environment (`WEB_EXT_API_KEY`, `WEB_EXT_API_SECRET`) with read-only repo access. Stamps the version, runs `scripts/sign.sh` (linting without secrets), waits up to 10 minutes for AMO approval, downloads the signed `.xpi` via `scripts/amo.js`, and verifies AMO's SHA-256. Re-runs collect an already-uploaded version instead of re-uploading.
-3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, and generated notes, then prepends the version to `updates.json` on `gh-pages`.
+3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, the release notes and GitHub's list of changes, then prepends the version to `updates.json` on `gh-pages`, with the notes in `release-notes/X.Y.Z.html` next to it.
 4. **Release the context-tree binary**: runs after Publish succeeds, in the tag run or in the later `collect_only` run, so the binary and the cask never point at a release whose extension AMO may still reject. It runs `scripts/test.sh rust`, then GoReleaser (`native-rs/.goreleaser.yaml`) builds the binary for macOS and Linux (amd64 and arm64), attaches the archives, `checksums.txt` and `Firefox-Contexts.alfredworkflow` to the same release, and updates the `pimlock/homebrew-tap` cask. `scripts/install.sh` installs from these archives.
 
-If AMO holds a version for human review, the run finishes cleanly without publishing, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours (or on manual dispatch) and re-runs `release.yml` with `collect_only: true` once approved. If AMO rejects a version, cut a new patch release.
+If AMO holds a version for human review, the run finishes cleanly without publishing, and `.github/workflows/collect.yml` (**Collect signed release**) checks every 6 hours (or on manual dispatch) and re-runs `release.yml` with `collect_only: true` once approved. If AMO rejects a version, change the version in `release-notes.md` to the next patch, merge that, and cut a new patch release. Without that change, **Tag release** stops.
 
 To retry a failed run, open **Actions → Release → Run workflow** and select the tag under **Use workflow from**.
 
@@ -295,7 +304,7 @@ scripts/sign.sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
 ```
 
-Then update `updates.json` on `gh-pages`:
+Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z.html` next to it:
 
 ```sh
 node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>

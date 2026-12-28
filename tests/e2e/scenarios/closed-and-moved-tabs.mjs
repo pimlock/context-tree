@@ -1,8 +1,9 @@
 // Closed and moved tabs in real Firefox. Tabs that Firefox closed go back to their order whichever command reopens each
 // (#260), a tab that was in no group stays out of the group beside it (#262), a closed tab finds its group after the
 // group's window was closed (#272), a tab gets its children back when the one that replaced it is closed (#292), a tab
-// dragged out of a returned context and closed is no longer saved (#255), and a tab moved into an open empty context
-// closes its blank tab (#231).
+// dragged out of a returned context and closed is no longer saved (#255), a saved tab that was dragged away and has a
+// context of its own now is no longer saved in the first one, unless the user changed it there (#481), and a tab moved into
+// an open empty context closes its blank tab (#231).
 export default async function closedAndMovedTabs(ctx) {
   const {assert, log} = ctx;
   const page = await ctx.openExtensionPage("sidebar.html", {width: 360, height: 700});
@@ -238,6 +239,48 @@ export default async function closedAndMovedTabs(ctx) {
     await page.evaluate(win => browser.windows.remove(win), windowId);
   });
   await ctx.refocus(page);
+
+  for (const change of ["nothing", "a note", "another page"]) {
+    await soft(`#481: a saved tab dragged away, its window closed, then ${change}`, async () => {
+      const own = await page.evaluate(async url => (await browser.windows.create({url})).id, ctx.pageUrl("one"));
+      const {two} = await open(["two"], own);
+      const first = `First, ${change}`;
+      const {id} = await call("context.bind", {windowId: own, name: first});
+      await inWindow(`win.gBrowser.replaceTabWithWindow(tabTracker.getTab(${two.tabId}));`, own);
+      const windowOf = tabId => page.evaluate(async tab => (await browser.tabs.get(tab)).windowId, tabId);
+      await until("in a window of its own", true, async () => (await windowOf(two.tabId)) !== own);
+      const other = await windowOf(two.tabId);
+      await ctx.settle(1500);
+      await page.evaluate(win => browser.windows.remove(win), own);
+      await until("closed", null, async () => (await contextOf(first)).windowId ?? null);
+      await ctx.settle(1000);
+      assert.equal(await savedTitles(id), "one two", "nothing else has it");
+      if (change === "a note")
+        await call("tab.note.set", {windowId: undefined, contextId: id, tabId: two.id, note: "Late"});
+      if (change === "another page") {
+        await ctx.refocus(page);
+        const {windowId} = await call("context.open", {contextId: id});
+        await until("open again", "one two", () => strip(windowId));
+        const tab = (await native(windowId)).find(item => titleOf(item) === "two");
+        await page.evaluate(
+          (tabId, url) => browser.tabs.update(tabId, {url}).then(() => {}),
+          tab.id,
+          ctx.pageUrl("newer"),
+        );
+        await until("the other page", "one newer", () => savedTitles(id));
+        await call("context.park", {windowId});
+      }
+      const second = await call("context.bind", {windowId: other, name: `Second, ${change}`});
+      await ctx.settle(5000);
+      const saved = {nothing: "one", "a note": "one two", "another page": "one newer"}[change];
+      await until("the first context", saved, () => savedTitles(id));
+      assert.equal(await savedTitles(second.id), "two");
+      const notes = (await call("context.get", {contextId: id})).tabs.map(tab => tab.note).filter(Boolean);
+      assert.deepEqual(notes, change === "a note" ? ["Late"] : []);
+      await page.evaluate(win => browser.windows.remove(win), other);
+    });
+    await ctx.refocus(page);
+  }
 
   await soft("#231: a tab moved into an open empty context", async () => {
     for (const [name, isDragged, isGrouped] of [

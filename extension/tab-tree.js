@@ -27,7 +27,14 @@ function withoutLoops(tree) {
     for (const seen of path) checked.add(seen);
   }
   if (!loops.length) return tree;
-  const roots = new Set(loops.map(loop => tree.find(tab => loop.has(tab.id)).id));
+  const loopOf = new Map(loops.flatMap(loop => [...loop].map(id => [id, loop])));
+  const roots = new Set();
+  for (const {id} of tree) {
+    const loop = loopOf.get(id);
+    if (!loop?.size) continue;
+    roots.add(id);
+    loop.clear();
+  }
   return tree.map(tab => (roots.has(tab.id) ? {...tab, parentId: null} : tab));
 }
 

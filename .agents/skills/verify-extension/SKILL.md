@@ -160,6 +160,9 @@ git ignores. Commit a scenario under
   around it. Don't call `goto` on extension URLs yourself.
 - `ctx.browser.pages()` can miss an extension page that the extension opened itself: Firefox sometimes sends no
   `browsingContext.contextCreated` for it. It also keeps extension pages that are already closed. Use `ctx.openedPage(url)`.
+- A file for an `<input type=file>` needs no dialog: put a `File` into a `DataTransfer` in the page, set `input.files` and
+  dispatch `change`. A file that a page saves can be read by wrapping `URL.createObjectURL`. See `contexts-file.mjs`. The
+  real download and dialog are in `tests/desktop/contexts-file.mjs`.
 - Navigation to extension pages needs `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`; `launch()` sets it.
 - The real toolbar popup opens with `--pref extensions.openPopupWithoutUserGesture.enabled=true`: focus the
   window, call `browser.browserAction.openPopup({windowId})` from an extension page, then use

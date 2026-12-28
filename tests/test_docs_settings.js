@@ -108,7 +108,7 @@ test("the docs' Settings page has the defaults", async () => {
   };
   const files = html.querySelectorAll("script").map(({attributes}) => attributes.src);
   const skipped =
-    /^(i18n|settings-pages|consent-settings|review-settings|action-settings|client-settings|welcome)\.js$/;
+    /^(i18n|settings-pages|consent-settings|review-settings|action-settings|client-settings|contexts-file-settings|welcome)\.js$/;
   loadScript(
     files.filter(file => !skipped.test(file) && !file.startsWith("tab-counts")),
     {document, browser, navigator: {platform: "Linux"}},
