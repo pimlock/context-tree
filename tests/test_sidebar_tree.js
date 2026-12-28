@@ -319,6 +319,7 @@ function sidebar({
     },
     windows: {
       onRemoved: events.onRemoved,
+      onFocusChanged: events.onFocusChanged,
       getCurrent: () => (currentWindow ? Promise.resolve(currentWindow) : new Promise(() => {})),
     },
     i18n: fakeI18n(),

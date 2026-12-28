@@ -116,6 +116,7 @@ function sidebar({platform = "Linux", session = {}} = {}) {
     runtime: events,
     windows: {
       onRemoved: events.onRemoved,
+      onFocusChanged: events.onFocusChanged,
       getCurrent: () => new Promise(() => {}),
     },
   };
