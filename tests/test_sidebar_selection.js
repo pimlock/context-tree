@@ -21,6 +21,7 @@ function sidebar() {
     runtime: events,
     windows: {
       onRemoved: events.onRemoved,
+      onFocusChanged: events.onFocusChanged,
       getCurrent: () => new Promise(() => {}),
     },
   };

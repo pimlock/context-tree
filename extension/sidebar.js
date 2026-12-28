@@ -647,6 +647,8 @@ async function saveNote() {
 
 // Asks for the note and archives this window's context, which closes the window.
 let archiveDraft;
+// What the open question says that would go. The sidebar can learn of more meanwhile, which the user has not agreed to.
+let archiveLoss;
 const archiveKey = $("archive-key");
 function showArchiveDialog() {
   showNamed($("archive-title"), t("archiveTitle", "{0}"), savedContextName);
@@ -655,6 +657,7 @@ function showArchiveDialog() {
   const plan = archivePlan();
   $("archive-hint").textContent = archiveHint(savedContextArchive?.windows);
   const loss = parkLoss(plan);
+  archiveLoss = loss;
   showParkLoss($("archive-loss"), loss, () => openMissingTabs($("archive-dialog"), plan.windowId));
   const confirm = $("archive-confirm");
   showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")]);
@@ -676,7 +679,7 @@ async function archiveThisContext(keeps = false) {
   const params = {
     contextId: savedContextId,
     note: $("archive-note").value,
-    ...parkLossParams(parkLoss(archivePlan()), keeps),
+    ...parkLossParams(archiveLoss, keeps),
   };
   let isStale = false;
   $("archive-dialog").close();
@@ -2760,6 +2763,10 @@ async function render() {
 let refreshDeadline;
 // A failed refresh says so until a later refresh works.
 let renderError;
+// The window with the focus, once Firefox has told.
+let focusedWindowId;
+// Something happened in another window since the last refresh.
+let othersChanged = false;
 function scheduleRender() {
   clearTimeout(refreshTimer);
   const now = Date.now();
@@ -2767,13 +2774,42 @@ function scheduleRender() {
   refreshTimer = setTimeout(
     () => {
       refreshDeadline = undefined;
+      othersChanged = false;
       render().catch(error => {
+        othersChanged = true;
         showStatus(error.message, "notice");
         renderError = error.message;
       });
     },
     Math.max(0, Math.min(80, refreshDeadline - now)),
   );
+}
+
+// For changes in other windows. This one shows little of them, such as the number of tabs in "Move to" and what parking
+// would lose, and only to a user who works in it. All sidebars wait in the background's one queue, so with many windows, a refresh in each of them held
+// up the window with the focus. The others refresh when they get it.
+function scheduleOthersRender() {
+  othersChanged = true;
+  if (focusedWindowId === undefined || focusedWindowId === windowId) scheduleRender();
+}
+
+// What the background stores when tabs close or come back, a context is saved or a window gets the focus.
+const CONTEXT_KEYS = ["contexts.v1", "contextUsage.v1"];
+const OTHERS_KEYS = new Set([
+  ...CONTEXT_KEYS,
+  "actionAnalytics.v1",
+  "branchUndo.v1",
+  "closedGroups.v1",
+  "closedTabParents.v1",
+  "emptiedContexts.v1",
+]);
+
+// Whether what was stored is about this window. A window without a context can have got one of those that changed.
+function isAboutThisWindow(changes) {
+  if (Object.keys(changes).some(key => !OTHERS_KEYS.has(key))) return true;
+  if (!savedContextId) return CONTEXT_KEYS.some(key => changes[key]);
+  const {oldValue, newValue} = changes["contexts.v1"] ?? {};
+  return JSON.stringify(oldValue?.[savedContextId]) !== JSON.stringify(newValue?.[savedContextId]);
 }
 
 let shownContextNote = "";
@@ -2943,13 +2979,13 @@ function showContainers() {
   renderTree(lastTree);
 }
 
-// Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. Resolves to "park",
-// "keep" or "" for no.
-function confirmPark(name, explains) {
+// Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. `loss`: what goes.
+// Resolves to "park", "keep" or "" for no.
+function confirmPark(name, explains, loss) {
   const dialog = $("park-dialog");
   showNamed($("park-title"), t("paletteParkTitle", "{0}"), name);
-  showParkLoss($("park-loss"), savedContextLoss, () => openMissingTabs(dialog));
-  showParkChoices($("park-confirm"), $("park-keep"), savedContextLoss, [t("parkContext"), t("parkAsItIs")]);
+  showParkLoss($("park-loss"), loss, () => openMissingTabs(dialog));
+  showParkChoices($("park-confirm"), $("park-keep"), loss, [t("parkContext"), t("parkAsItIs")]);
   $("park-description").hidden = !explains;
   dialog.returnValue = "";
   return new Promise(resolve => {
@@ -2974,8 +3010,10 @@ async function saveContext(closing) {
   }
   savingContext = true;
   const ask = closing && (await ParkConfirmPreference.load().catch(() => true));
-  const asks = ask || (closing && hasParkLoss(savedContextLoss));
-  const answer = asks ? await confirmPark(name, ask) : "park";
+  // The answer is about what the question says. When more would go by then, the background refuses, and it is asked again.
+  const loss = savedContextLoss;
+  const asks = ask || (closing && hasParkLoss(loss));
+  const answer = asks ? await confirmPark(name, ask, loss) : "park";
   if (!answer) {
     savingContext = false;
     updateSaveButtons();
@@ -2987,7 +3025,7 @@ async function saveContext(closing) {
   let isStale = false;
   await action(async () => {
     try {
-      const agreed = closing ? parkLossParams(savedContextLoss, answer === "keep") : {};
+      const agreed = closing ? parkLossParams(loss, answer === "keep") : {};
       const save = async () => {
         if (closing || !savedContextId) return await call(closing ? "context.park" : "context.bind", {name, ...agreed});
         await call("context.rename", {contextId: savedContextId, name});
@@ -3158,11 +3196,6 @@ applyClickFoldsPreference().catch(showClickFoldsError);
 watchStorage((changes, area) => {
   if (area === "local" && changes[ClickFoldsPreference.key]) applyClickFoldsPreference().catch(showClickFoldsError);
 });
-// Saving the context in another window makes this one older, without a change in this window's tabs.
-watchStorage((changes, area) => {
-  const {oldValue, newValue} = (area === "local" && changes["contexts.v1"]) || {};
-  if (oldValue?.[savedContextId]?.window?.name !== newValue?.[savedContextId]?.window?.name) scheduleRender();
-});
 // The background announces every write of a tab's metadata (name, note, parent, folding), whichever page made it.
 browser.runtime.onMessage.addListener(message => {
   if (lastTree.some(tab => tab.tabId === message?.tabNodeChanged)) scheduleRender();
@@ -3170,17 +3203,20 @@ browser.runtime.onMessage.addListener(message => {
   if (savingContext && message?.waitingForTabs === windowId) showStatus(t("waitingForTabs"));
   if (windowId !== undefined && message?.containersLost === windowId) showLostContainers().catch(showContainerError);
 });
-for (const event of [
-  browser.tabs.onRemoved,
-  browser.tabs.onAttached,
-  browser.tabs.onDetached,
-  browser.windows.onRemoved,
-]) {
-  event.addListener(scheduleRender);
-}
+const renderFor = changedId => (changedId === windowId ? scheduleRender() : scheduleOthersRender());
+browser.tabs.onRemoved.addListener((_tabId, info) => renderFor(info.windowId));
+browser.tabs.onAttached.addListener((_tabId, info) => renderFor(info.newWindowId));
+browser.tabs.onDetached.addListener((_tabId, info) => renderFor(info.oldWindowId));
+browser.windows.onRemoved.addListener(renderFor);
+browser.windows.onFocusChanged.addListener(focusedId => {
+  focusedWindowId = focusedId;
+  if (focusedId === windowId && othersChanged) scheduleRender();
+});
 // storage.session has only drafts, which change with every typed letter.
-watchStorage((_changes, area) => {
-  if (area !== "session") scheduleRender();
+watchStorage((changes, area) => {
+  if (area === "session") return;
+  if (isAboutThisWindow(changes)) scheduleRender();
+  else scheduleOthersRender();
 });
 // Events from other windows cannot change this window's tree.
 browser.tabs.onCreated.addListener(tab => {
@@ -3209,6 +3245,7 @@ browser.windows.getCurrent().then(async win => {
   // They change the height of the rows, and the list opens at the current tab.
   await Promise.all([notesReady, appearanceReady]);
   windowId = win.id;
+  focusedWindowId ??= win.focused ? win.id : browser.windows.WINDOW_ID_NONE;
   $("new-tab").disabled = false;
   scheduleRender();
   showLostContainers().catch(showContainerError);
