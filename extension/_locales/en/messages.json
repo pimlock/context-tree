@@ -2194,7 +2194,7 @@
     "message": "Open these tabs"
   },
   "parkReplacesPages": {
-    "message": "Pages opened later in its other tabs are replaced too."
+    "message": "Any pages opened later in its other tabs are replaced too."
   },
   "openedMissingTabs_one": {
     "message": "Opened $COUNT$ saved tab.",

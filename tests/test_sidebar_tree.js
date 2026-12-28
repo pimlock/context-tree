@@ -2201,7 +2201,7 @@ test("the park question says what goes: tabs, newer pages, or both, and can keep
 });
 
 test("a question says that pages of unknown age are replaced too, also when others are known (#486)", async () => {
-  const sentence = /Pages opened later in its other tabs are replaced too\./;
+  const sentence = /Any pages opened later in its other tabs are replaced too\./;
   for (const [loss, isThere] of [
     [{drops: lostTabs(1), mayReplacePages: true}, true],
     [{drops: lostTabs(1), mayReplacePages: false}, false],
