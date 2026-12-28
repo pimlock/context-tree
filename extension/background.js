@@ -2471,13 +2471,29 @@ void browser.tabs
   .catch(() => {});
 
 // When Firefox replaces the running extension, it closes the tabs that show the extension's pages, such as group pages
-// and Settings. So an update waits for the next start of Firefox, which brings them back, while one is open. Any other
-// one is installed at once, but not in the middle of a request or a save, which wait in the same queue.
+// and Settings, and clears storage.session. So an update waits while one is open, or while a name or note is typed but not
+// saved, which is no draft any more after a day. The next start of Firefox installs it too, and brings the pages back. Any
+// other update is installed at once, but not in the middle of a request or a save, which wait in the same queue. Firefox
+// offers a version only once, so this looks again by itself.
 const UPDATE_INSTALL_MS = 2000;
+const UPDATE_RETRY_MS = 60000;
+let updateRetry;
+
+function offerUpdate() {
+  clearTimeout(updateRetry);
+  void serialize(installUpdate).catch(() => {});
+}
+
+async function mustUpdateWait() {
+  const own = browser.runtime.getURL("");
+  return (await browser.tabs.query({})).some(({url}) => url?.startsWith(own)) || (await Drafts.exist());
+}
 
 async function installUpdate() {
-  const own = browser.runtime.getURL("");
-  if ((await browser.tabs.query({})).some(({url}) => url?.startsWith(own))) return;
+  if (await mustUpdateWait().catch(() => true)) {
+    updateRetry = setTimeout(offerUpdate, UPDATE_RETRY_MS);
+    return;
+  }
   browser.runtime.reload();
   // Nothing else starts until Firefox stops this version.
   await new Promise(resolve => setTimeout(resolve, UPDATE_INSTALL_MS));
@@ -2486,5 +2502,5 @@ async function installUpdate() {
 // Firefox lets the running version decide only when it listens for this. Chrome, which has no getBrowserInfo, updates the
 // extension as before.
 if (browser.runtime.getBrowserInfo) {
-  browser.runtime.onUpdateAvailable.addListener(() => void serialize(installUpdate).catch(() => {}));
+  browser.runtime.onUpdateAvailable.addListener(offerUpdate);
 }
