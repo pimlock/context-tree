@@ -9,3 +9,4 @@ You don't have to do anything for this update.
 - After a crash, Firefox can bring a window back without the last names and notes you gave tabs and tab groups, or with one you deleted. Context Tree now puts your latest ones back.
 - When a context is open in two windows, or you park one that is older, the name or note you changed last is kept.
 - An empty window no longer stays open when your new tabs go to a slow website.
+- In the experimental Chrome build, all text has its proper size: it was a quarter too small in many places.
