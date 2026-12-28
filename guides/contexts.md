@@ -69,7 +69,7 @@ While you only use the old window, the saved tabs stay as they are. New tabs in 
 
 To go on with the saved tabs, close this window with its own × and open the context from the list.
 
-To keep this window instead, park it. The context then has the tabs of this window, with the pages they show here. Newer pages in these tabs are replaced, and Context Tree doesn't ask about them. If saved tabs would be lost, it asks first.
+To keep this window instead, park it. The context then has the tabs of this window. If saved tabs or newer pages would be lost, Context Tree asks first, and can keep the newer pages.
 
 ### “… saved tabs aren't open in this window”
 
@@ -80,6 +80,16 @@ Context Tree asks this when you park, switch or archive, and saved tabs would be
 - **Park context**, **Switch** or **Archive** goes on without these tabs. They are removed from the context, and you can't undo this.
 
 The question also comes when you turned off **Ask before parking a context**. In a window that isn't older, it doesn't come for tabs that you closed yourself.
+
+### “The saved pages of … tabs are newer”
+
+Context Tree asks this in an older window when you park, switch or archive, and pages would be replaced that you opened later in another window. The question names the first five of them, also when you turned off **Ask before parking a context**.
+
+- **Keep the newer pages** saves the tabs of this window, but with the newer pages, and with their names and notes. If saved tabs aren't open here either, the button is **Keep these tabs and pages**, and they stay too.
+- **Park as it is**, **Switch as it is** or **Archive as it is** replaces them with the pages in this window. You can't undo this.
+- **Cancel** changes nothing.
+
+Context Tree asks only when it is sure. If you also went on to another page in that tab here, it takes the page in this window.
 
 ## What a parked context keeps
 

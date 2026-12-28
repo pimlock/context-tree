@@ -112,7 +112,7 @@
 </tr>
 <tr>
 <td><code dir="auto">context.save</code></td>
-<td><code dir="auto">windowId</code>, optional <code dir="auto">drops</code> (see <code dir="auto">context.park</code>)</td>
+<td><code dir="auto">windowId</code>, optional <code dir="auto">drops</code>, <code dir="auto">replaces</code> and <code dir="auto">keeps</code> (see <code dir="auto">context.park</code>)</td>
 </tr>
 <tr>
 <td><code dir="auto">context.delete</code></td>
@@ -120,7 +120,7 @@
 </tr>
 <tr>
 <td><code dir="auto">context.park</code></td>
-<td><code dir="auto">windowId</code>, optional <code dir="auto">name</code>, optional <code dir="auto">drops</code>: IDs of saved tabs that may go. If others that the user didn’t close would go, nothing happens and it fails with <code dir="auto">savedTabsNotOpen</code>. <code dir="auto">context.list</code> lists them all as <code dir="auto">drops</code>, and for a context with several windows, those that archiving would remove as <code dir="auto">archive.drops</code></td>
+<td><code dir="auto">windowId</code>, optional <code dir="auto">name</code>, optional <code dir="auto">drops</code>: IDs of saved tabs that may go. If others that the user didn’t close would go, nothing happens and it fails with <code dir="auto">savedTabsNotOpen</code>. Optional <code dir="auto">replaces</code>: IDs of tabs whose newer saved pages may be replaced; without them it fails with <code dir="auto">savedPagesNewer</code>. <code dir="auto">keeps: true</code> keeps all of these instead. <code dir="auto">context.list</code> lists them all as <code dir="auto">drops</code> and <code dir="auto">newerPages</code>, with <code dir="auto">mayReplacePages</code> when other pages could be newer too, and for a context with several windows, those for archiving in <code dir="auto">archive</code></td>
 </tr>
 <tr>
 <td><code dir="auto">context.open-missing</code></td>
@@ -132,7 +132,7 @@
 </tr>
 <tr>
 <td><code dir="auto">context.switch</code></td>
-<td>Destination <code dir="auto">contextId</code>, optional source <code dir="auto">windowId</code> (defaults to last focused window), optional <code dir="auto">drops</code></td>
+<td>Destination <code dir="auto">contextId</code>, optional source <code dir="auto">windowId</code> (defaults to last focused window), optional <code dir="auto">drops</code>, <code dir="auto">replaces</code> and <code dir="auto">keeps</code> (see <code dir="auto">context.park</code>)</td>
 </tr>
 <tr>
 <td><code dir="auto">palette.tabs</code></td>
