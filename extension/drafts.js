@@ -48,6 +48,12 @@ const Drafts = {
     );
   },
 
+  // Whether there is any, also one that was typed a moment ago in a page that is closed by now.
+  async exist() {
+    const stored = Object.entries(await browser.storage.session.get(null));
+    return stored.some(([key, item]) => key.startsWith(DRAFT_PREFIX) && Date.now() - item.at <= DRAFT_MS);
+  },
+
   get(key) {
     this.dropOld();
     return this.items.get(key);

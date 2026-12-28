@@ -1,7 +1,8 @@
 // Firefox updates the extension while it runs, from a local update server (#421). With a group page open the update waits:
 // the page stays, and a restart of Firefox installs the new version and brings the page back. With no page of the
-// extension open, the next update is installed at once, and the Add-ons Manager shows its release notes. It uses a Firefox of its own, with an installed package and a
-// profile that outlives the restart, as the harness has a temporary add-on, which is never updated.
+// extension open, the next update waits while a note is typed but not saved (#495), and is installed soon after that. The
+// one after it is installed at once. Then the Add-ons Manager shows its release notes. It uses a Firefox of its own, with an installed
+// package and a profile that outlives the restart, as the harness has a temporary add-on, which is never updated.
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {createRequire} from "node:module";
@@ -49,7 +50,7 @@ export default async function extensionUpdate(ctx) {
   const manifest = JSON.parse(readFileSync(join(ctx.extensionDir, "manifest.json"), "utf8"));
   const gecko = manifest.browser_specific_settings.gecko;
   gecko.update_url = `http://127.0.0.1:${server.address().port}/updates.json`;
-  for (const version of ["1.0.0", "1.1.0", "1.2.0"]) {
+  for (const version of ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]) {
     writeFileSync(join(folder, `${version}.json`), J({...manifest, version}));
     await pack(version);
   }
@@ -86,6 +87,17 @@ export default async function extensionUpdate(ctx) {
     if (reply.type === "exception") throw new Error(`In Firefox's chrome scope: ${reply.exceptionDetails.text}`);
     return reply.result.value;
   };
+  // Runs in the tab that shows this page.
+  const inPage = async (url, expression) => {
+    const {connection} = firefox;
+    const {result: tree} = await connection.send("browsingContext.getTree", {maxDepth: 0});
+    const context = tree.contexts.find(item => item.url === url)?.context;
+    if (!context) return "no such page";
+    const target = {context};
+    const {result: reply} = await connection.send("script.evaluate", {expression, target, awaitPromise: true});
+    if (reply.type === "exception") throw new Error(`In ${url}: ${reply.exceptionDetails.text}`);
+    return reply.result.value;
+  };
   const quit = async () => {
     const child = firefox.process();
     const gone = new Promise(done => child.once("exit", done));
@@ -97,9 +109,9 @@ export default async function extensionUpdate(ctx) {
       const extension = WebExtensionPolicy.getByID(${J(ID)})?.extension;
       return extension?.backgroundState === "running" ? extension.version : "none";
     })()`);
-  const until = async (what, done, expected) => {
+  const until = async (what, done, expected, seconds = 15) => {
     let actual;
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < seconds * 10; i++) {
       actual = await done().catch(error => error.message);
       if (actual === expected) return;
       await sleep(100);
@@ -157,8 +169,48 @@ export default async function extensionUpdate(ctx) {
     }
     1`);
     await sleep(2000);
-    log("with no page open", await update("1.2.0"));
-    await until("the update is installed at once", running, "1.2.0");
+
+    // A note that is typed in the palette, which then closes. As the toolbar popup does, it leaves no page behind.
+    const palette = ctx.url("contexts.html#commands");
+    const closePalette = () =>
+      inIt(`gBrowser.removeTab(gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === ${J(palette)})); 1`);
+    const openNote = async () => {
+      await openTab(palette);
+      await until("the palette", () => inPage(palette, "document.body.dataset.step ?? String(contextsLoaded)"), "true");
+      await inPage(palette, `loadTabs().then(() => startNote(tabs.find(tab => tab.title === "Alpha"))); 1`);
+      await until(
+        "the note field",
+        () => inPage(palette, "typeof document.querySelector('#note')?.oninput"),
+        "function",
+      );
+      return inPage(palette, "document.querySelector('#note').value");
+    };
+    assert.equal(await openNote(), "");
+    await inPage(
+      palette,
+      `document.querySelector("#note").value = "Call Ana";
+      document.querySelector("#note").dispatchEvent(new Event("input")); 1`,
+    );
+    await sleep(500);
+    await closePalette();
+    await sleep(1000);
+    log("with a note that is not saved", await update("1.2.0"));
+    const version = await running();
+    const kept = await openNote();
+    log("the version and the note after it", [version, kept]);
+    assert.deepEqual([version, kept], ["1.1.0", "Call Ana"], "the update waits, and the note is still there");
+    await inPage(palette, "document.querySelector('#draft button:last-child').click(); 1");
+    await until(
+      "the note is dropped",
+      () => inPage(palette, "browser.storage.session.get(null).then(items => Object.keys(items).length)"),
+      0,
+    );
+    await closePalette();
+    // Firefox offers a version only once, so the extension installs it by itself, within a minute.
+    await until("the update is installed after that", running, "1.2.0", 80);
+    await sleep(2000);
+    log("with no page open and nothing typed", await update("1.3.0"));
+    await until("the update is installed at once", running, "1.3.0");
     assert.equal(await inIt('gBrowser.tabs.filter(tab => tab.label === "Alpha").length'), 1, "the other tab stays");
 
     await inIt(`BrowserAddonUI.openAddonsMgr(${J(`addons://detail/${encodeURIComponent(ID)}`)}).then(() => 1)`);
