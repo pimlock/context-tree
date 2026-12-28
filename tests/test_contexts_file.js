@@ -143,6 +143,18 @@ test("the file has every context and the archive, and nothing else of the add-on
   assert.deepEqual(file.archive[0].archivedAt, new Date(1760000000000).toISOString());
 });
 
+test("the times of names, notes and groups are not in the file, and it makes no difference to what is here (#488)", async () => {
+  const s = await setup({contexts: {trip: TRIP}});
+  const before = await s.save();
+  await s.h.request("tab.note.set", {contextId: "trip", tabId: "t3", note: "x"});
+  await s.h.request("tab.note.set", {contextId: "trip", tabId: "t3", note: ""});
+  assert.ok(s.context("Trip").tabs.find(({id}) => id === "t3").editedAt.note);
+  const {text} = await s.save();
+  assert.doesNotMatch(text, /editedAt|titledAt|timesSince/);
+  assert.deepEqual(withoutDate(text).contexts[0].tabs, withoutDate(before.text).contexts[0].tabs);
+  assert.ok((await s.read(before.text)).contexts[0].here, "it is told to be here already");
+});
+
 test("an open context is saved as its window is at that moment", async () => {
   const s = await setup({
     contexts: {work: {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]}},

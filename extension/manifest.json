@@ -49,6 +49,7 @@
       "import.js",
       "tab-tree.js",
       "context-order.js",
+      "edit-times.js",
       "tab-node-store.js",
       "page-titles.js",
       "tab-groups.js",

@@ -267,6 +267,8 @@ function noteGroup(group) {
   if (knownGroups.size > CLOSED_GROUP_LIMIT) knownGroups.delete(knownGroups.keys().next().value);
 }
 
+browser.tabGroups.onCreated.addListener(noteGroupTime);
+browser.tabGroups.onUpdated.addListener(noteGroupTime);
 browser.tabGroups.onCreated.addListener(noteGroup);
 browser.tabGroups.onUpdated.addListener(noteGroup);
 void browser.tabGroups
@@ -275,6 +277,71 @@ void browser.tabGroups
     for (const group of groups) if (!knownGroups.has(group.id)) noteGroup(group);
   })
   .catch(() => {});
+
+// Window session value: {group ID: time} of when each group in the window last got its name, or was made. Firefox has the
+// name, and can bring the window back from before that, so what a context has saved of a group has the time too, as
+// `titledAt`. The time is stored with the window, and so is always as old as the name.
+const GROUP_TIMES_KEY = "groupTimes";
+// Window ID -> a promise of those of the window.
+const groupTimes = new Map();
+browser.windows.onRemoved.addListener(windowId => groupTimes.delete(windowId));
+
+function groupTimesOf(windowId) {
+  if (!groupTimes.has(windowId)) {
+    const read = browser.sessions.getWindowValue(windowId, GROUP_TIMES_KEY).catch(() => null);
+    groupTimes.set(
+      windowId,
+      read.then(times => ({...times})),
+    );
+  }
+  return groupTimes.get(windowId);
+}
+
+async function setGroupTime(windowId, groupId, time) {
+  const times = await groupTimesOf(windowId);
+  times[groupId] = time;
+  const open = new Set((await browser.tabGroups.query({windowId})).map(group => group.id));
+  for (const id of Object.keys(times)) if (!open.has(Number(id))) delete times[id];
+  await browser.sessions.setWindowValue(windowId, GROUP_TIMES_KEY, times).catch(() => {});
+}
+
+// Until a save has looked at the window, Firefox can still be bringing its groups back.
+function noteGroupTime({id, windowId, title}) {
+  if (!savedWindows.has(windowId) || knownGroups.get(id)?.title === title) return;
+  const now = Date.now();
+  void groupTimesOf(windowId)
+    .then(times => setGroupTime(windowId, id, Math.max(now, (times[id] ?? 0) + 1)))
+    .catch(() => {});
+}
+
+// The groups as a context saves them.
+async function withGroupTimes(windowId, groups) {
+  const times = await groupTimesOf(windowId);
+  return groups.map(group => (times[group.id] ? {...group, titledAt: times[group.id]} : group));
+}
+
+// Firefox crashed before it stored the last changes in the context's window: gives groups the name back that the context
+// has for them, and makes a group again that the window doesn't know of.
+async function keepNewerGroups(windowId, context, tree) {
+  const saved = (context.groups ?? []).filter(group => group.titledAt);
+  if (!saved.length) return;
+  const times = await groupTimesOf(windowId);
+  const open = new Map((await browser.tabGroups.query({})).map(group => [group.id, group]));
+  const groupOf = new Map(context.tabs.map(node => [node.id, node.groupId]));
+  for (const group of saved) {
+    const live = open.get(group.id);
+    if (live?.windowId === windowId && live.title !== group.title && group.titledAt > (times[group.id] ?? 0)) {
+      await browser.tabGroups.update(group.id, {title: group.title, color: group.color});
+      await setGroupTime(windowId, group.id, group.titledAt);
+    }
+    if (live || times[group.id]) continue;
+    const members = tree.filter(tab => groupOf.get(tab.id) === group.id && !tab.groupId && !tab.pinned);
+    if (members.length) {
+      const made = members.map(({tabId}) => ({tabId, groupId: group.id}));
+      await applyGroups(windowId, made, [group]);
+    }
+  }
+}
 
 // IDs of the groups that are gone because their last tab closed. The user ungrouped the others.
 const closedGroupIds = new Set();

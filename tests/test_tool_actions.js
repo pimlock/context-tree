@@ -310,7 +310,9 @@ test("a tool's change in a window that is older than its context saves only that
     close("Work", "w2"),
   );
   assert.equal((await h.approve(batch)).result.state, "succeeded");
-  assert.deepEqual(work().tabs, [before[0], {...before[2], note: "Tool", parentId: "w1"}]);
+  const [first, {editedAt, ...last}] = work().tabs;
+  assert.deepEqual([first, last], [before[0], {...before[2], note: "Tool", parentId: "w1"}]);
+  assert.deepEqual(Object.keys(editedAt), ["note"]);
 });
 
 test("the event log says how many saved tabs that weren't open a batch removed (#368)", async () => {

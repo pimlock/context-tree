@@ -282,7 +282,9 @@ test("tab.fold requires a boolean and keeps notes and other metadata", async () 
   } = h.firefox.openWindow([{...page("a"), metadata: node("a", null, {note: "n", openedAt: 1})}]);
   assert.equal((await h.request("tab.fold", {windowId, tabId: "a", folded: "yes"})).ok, false);
   assert.equal((await h.request("tab.fold", {windowId, tabId: "a", folded: true})).ok, true);
-  assert.deepEqual(h.firefox.tabs.get(id).metadata, node("a", null, {folded: true, note: "n", openedAt: 1}));
+  const {editedAt, ...metadata} = h.firefox.tabs.get(id).metadata;
+  assert.deepEqual(metadata, node("a", null, {folded: true, note: "n", openedAt: 1}));
+  assert.deepEqual(Object.keys(editedAt), ["folded"]);
 });
 
 test("tab.open links the new tab to its parent and refuses pages Context Tree cannot reopen", async () => {

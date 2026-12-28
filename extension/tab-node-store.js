@@ -58,7 +58,7 @@ function watchTabNodes(watcher) {
   tabNodeWatchers.push(watcher);
 }
 
-function tabMetadata({id, parentId, folded, label, openedAt, lastUsedAt, note}) {
+function tabMetadata({id, parentId, folded, label, openedAt, lastUsedAt, note, editedAt}) {
   return {
     id,
     parentId,
@@ -67,6 +67,7 @@ function tabMetadata({id, parentId, folded, label, openedAt, lastUsedAt, note}) 
     openedAt: openedAt ?? null,
     lastUsedAt: lastUsedAt ?? null,
     note: note ?? "",
+    ...(editedAt && {editedAt}),
   };
 }
 
@@ -172,13 +173,14 @@ function assignedTabId(tabId, taken) {
 
 // Stores tabMetadata(fields) as the tab's session value. Throws, and forgets the tab, if Firefox rejects it.
 async function writeTabNode(tabId, fields) {
-  const value = tabMetadata(fields);
+  let value = tabMetadata(fields);
   let entry = tabNodeCache.get(tabId);
   if (!entry) {
     entry = {version: 0};
     tabNodeCache.set(tabId, entry);
   }
   const previous = entry.value;
+  value = tabMetadata({...value, editedAt: editTimes(previous?.id === value.id ? previous : undefined, value)});
   // Also when a copy gets its own ID in place of the other tab's.
   entry.last = value;
   delete entry.value;

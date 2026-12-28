@@ -172,12 +172,14 @@ async function checkParkingLoss(windowId, context, {drops, replaces = [], keeps 
   return null;
 }
 
-// The window's tabs with the newer pages that the user keeps, with the names and notes that belong to them.
-function withKeptPages(tabs, {pages}, savedTime) {
+// The window's tabs with the newer pages that the user keeps, with the names and notes that belong to them, or
+// that the user changed later here.
+function withKeptPages(tabs, {pages}, context) {
   return tabs.map(node => {
     const saved = pages.get(node.id);
     if (!saved) return node;
-    const {url, title, pageTitle, cookieStoreId, lastUsedAt, label, note} = withUserEdits(saved, node, savedTime);
-    return {...node, url, title, pageTitle, cookieStoreId, lastUsedAt, label, note};
+    const kept = withEdits(saved, olderEdits(saved, node, context));
+    const {url, title, pageTitle, cookieStoreId, lastUsedAt, label, note, folded, editedAt} = kept;
+    return {...node, url, title, pageTitle, cookieStoreId, lastUsedAt, label, note, folded, editedAt};
   });
 }

@@ -35,6 +35,7 @@ async function checkArchiveLoss(contextId, windowId, agreed) {
 async function closeArchivedWindows(contextId, {main, others}, agreed) {
   const windows = [main, ...others];
   for (const {id} of windows) await waitForAddresses(id);
+  const since = timesSince(contextById(await contexts(), contextId));
   // The context gets what the other windows have, also from the last moment.
   await saveOpenContexts(windows.map(win => win.id));
   const items = await contexts();
@@ -47,7 +48,7 @@ async function closeArchivedWindows(contextId, {main, others}, agreed) {
   for (const {id} of others) {
     const tree = await windowTree(id);
     invariant(!tree.some(node => !saved.has(node.id) && !isEmptyTab(node)), "tabsChangedWhileSaving");
-    snapshot.tabs = await withLaterChanges(snapshot.tabs, inMain, tree);
+    snapshot.tabs = await withLaterChanges(snapshot.tabs, inMain, tree, since);
     closing.push([id, tree]);
   }
   const groups = groupsOf(snapshot.tabs, snapshot.groups);
