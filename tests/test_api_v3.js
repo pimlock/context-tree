@@ -649,8 +649,10 @@ function holdQueue(h) {
   h.h.run("void serialize(() => new Promise(resolve => { globalThis.__release = resolve; }))");
   return {
     joined: async count => {
-      for (let turn = 0; h.h.run("__queued") - base < count; turn++) {
-        assert.ok(turn < 1000, `only ${h.h.run("__queued") - base} of ${count} joined the queue`);
+      // A request hashes its token first, which takes real time. How long depends on the computer.
+      const until = Date.now() + 20000;
+      while (h.h.run("__queued") - base < count) {
+        assert.ok(Date.now() < until, `only ${h.h.run("__queued") - base} of ${count} joined the queue`);
         await settle();
       }
     },
