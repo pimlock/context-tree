@@ -11,3 +11,4 @@ You don't have to do anything for this update.
 - An update no longer drops a name or note that you typed but didn't save. It waits until you save or discard it, for a day at most. This helps from the next update on.
 - An update that waits because a page of Context Tree is open, such as Settings, is installed soon after you close the page. Until now it waited until you started Firefox again.
 - An empty window no longer stays open when your new tabs go to a slow website.
+- In the experimental Chrome build, all text has its proper size: it was a quarter too small in many places.
