@@ -227,8 +227,9 @@ jobs:
           cache: false
       - name: Rust targets for the four release builds
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-      - name: Check the tag against earlier releases
-        run: node scripts/release.js verify-tag "$TAG"
+      # Whether it is newer than earlier tags was checked before the upload. By now a newer tag can exist, when AMO took long.
+      - name: Check the tag
+        run: node scripts/release.js tag-version "$TAG"
       - run: scripts/test.sh rust
       - name: GoReleaser
         working-directory: native-rs

@@ -2,7 +2,7 @@ name: Collect signed release
 
 # Publishes releases that AMO held for review. Finds release tags newer than the latest GitHub Release
 # whose last Release run succeeded without publishing (AMO was still reviewing), and re-runs Release on
-# each tag with collect_only. That run downloads the signed file if AMO approved it, and publishes it.
+# the oldest one with collect_only. That run downloads the signed file if AMO approved it, and publishes it.
 # This job never sees the AMO credentials; the dispatched Release run gets them from the tag-only
 # release environment. Runs every 6 hours, or by hand after AMO emails that review is done.
 on:
@@ -50,6 +50,8 @@ jobs:
               "completed success")
                 gh workflow run release.yml --ref "$tag" -f collect_only=true
                 echo "Started Release for $tag to collect the signed file." | tee -a "$GITHUB_STEP_SUMMARY"
+                # One at a time, so that a newer version is never overtaken by an older one, as in the Homebrew cask.
+                break
                 ;;
               "")
                 echo "$tag has no Release run yet. Skipping."
@@ -58,7 +60,8 @@ jobs:
                 echo "::warning::The last Release run for $tag ended with '${last#completed }'. Fix it, then run Release on $tag by hand."
                 ;;
               *)
-                echo "A Release run for $tag is $last. Skipping."
+                echo "A Release run for $tag is $last. Newer tags wait for it."
+                break
                 ;;
             esac
           done

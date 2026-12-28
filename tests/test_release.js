@@ -2,7 +2,8 @@
 
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
-const {readFileSync, readdirSync} = require("node:fs");
+const {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} = require("node:fs");
+const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const {test} = require("node:test");
 
@@ -210,6 +211,9 @@ test("the release workflow keeps AMO secrets and write access in separate jobs",
   assert.match(jobs.bridge, /if: always\(\) && needs\.publish\.result == 'success'/);
   const goreleaser = readFileSync(join(ROOT, "native-rs", ".goreleaser.yaml"), "utf8");
   assert.match(goreleaser, /^ {2}replace_existing_artifacts: true$/m, "a manual re-run replaces the binaries");
+  // A newer tag can exist by the time AMO has approved this one, and its binary is still needed.
+  assert.match(jobs.bridge, /release\.js tag-version "\$TAG"/);
+  assert.doesNotMatch(jobs.bridge, /verify-tag/);
   // The binary release holds the tap and Apple signing secrets, never AMO's.
   assert.match(jobs.bridge, /environment: release/);
   assert.doesNotMatch(jobs.bridge, /AMO_/);
@@ -235,6 +239,36 @@ test("the release workflow keeps AMO secrets and write access in separate jobs",
 test("no file uses the repository's old name, whose links do not reach this repository", () => {
   const files = execFileSync("git", ["grep", "-lIF", "firefox-context-tree"], {cwd: ROOT, encoding: "utf8"});
   assert.deepEqual(files.trim().split("\n"), ["CONTRIBUTING.md", "tests/test_release.js"]);
+});
+
+test("signed releases are collected one at a time, oldest first", () => {
+  const workflow = readFileSync(join(ROOT, ".github", "workflows", "collect.yml"), "utf8");
+  const [, block] = /- name: Find and dispatch\n {8}run: \|\n([\s\S]*)$/.exec(workflow);
+  const folder = mkdtempSync(join(tmpdir(), "collect-"));
+  writeFileSync(
+    join(folder, "gh"),
+    `#!/bin/sh
+case "$1 $2" in
+  "release list") echo v1.0.0 ;;
+  "run list") case "$6" in v1.1.0) echo "$FIRST" ;; *) echo "completed success" ;; esac ;;
+  "workflow run") echo "START $5" ;;
+  *) printf 'v1.2.0\\nv1.1.0\\nv1.0.0\\n' ;;
+esac
+`,
+    {mode: 0o755},
+  );
+  const started = first =>
+    execFileSync("bash", ["-e", "-c", block.replace(/^ {10}/gm, "")], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: {...process.env, PATH: `${folder}:${process.env.PATH}`, FIRST: first, GITHUB_STEP_SUMMARY: "/dev/null"},
+    })
+      .split("\n")
+      .flatMap(line => (line.startsWith("START ") ? [line.slice(6)] : []));
+  assert.deepEqual(started("completed success"), ["v1.1.0"]);
+  assert.deepEqual(started("in_progress "), [], "the newer one waits");
+  assert.deepEqual(started("completed failure"), ["v1.2.0"], "a rejected version does not hold up the next");
+  rmSync(folder, {recursive: true});
 });
 
 test("the next version follows Conventional Commits since the last release", () => {
