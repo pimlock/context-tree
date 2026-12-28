@@ -143,7 +143,8 @@
       <p id="archive-draft" class="draft" hidden></p>
       <div class="controls">
         <button id="cancel-archive" type="button" data-i18n="cancel"></button>
-        <button id="archive-confirm" type="submit" aria-keyshortcuts="Meta+Enter Control+Enter"><span data-i18n="archiveConfirm"></span> <span id="archive-key" class="keys" aria-hidden="true"></span></button>
+        <button id="archive-confirm" type="submit"><span id="archive-label"></span> <span id="archive-key" class="keys" aria-hidden="true"></span></button>
+        <button id="archive-keep" type="submit" value="keep" aria-keyshortcuts="Meta+Enter Control+Enter" hidden></button>
       </div>
     </form>
   </dialog>
@@ -180,7 +181,8 @@
     <p id="park-description" class="dialog-detail" data-i18n="paletteParkDescription"></p>
     <form method="dialog" class="controls">
       <button value="cancel" data-i18n="cancel" autofocus></button>
-      <button id="park-confirm" value="park" data-i18n="parkContext"></button>
+      <button id="park-confirm" value="park"></button>
+      <button id="park-keep" value="keep" hidden></button>
     </form>
   </dialog>
   <div id="tab-menu" role="menu" data-i18n-aria-label="sidebarTabActions" hidden></div>

@@ -749,12 +749,12 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 #park-title, #move-title, #archive-title { overflow-wrap: anywhere; }
 #move-search:focus, #tab-name:focus, #group-name:focus, #tab-note:focus, #archive-note:focus { border-color: var(--brand); }
-#move-submit, #save-note, #archive-confirm, #save-tab-name, #save-group, #park-confirm {
+#move-submit, #save-note, #archive-confirm:not(:has(+ button:not([hidden]))), #archive-keep, #save-tab-name, #save-group, #park-confirm:not(:has(+ button:not([hidden]))), #park-keep {
   background: var(--accent);
   border-color: var(--accent-line);
   font-weight: 550;
 }
-#move-submit:hover:enabled, #save-note:hover:enabled, #archive-confirm:hover:enabled, #save-tab-name:hover:enabled, #save-group:hover:enabled, #park-confirm:hover:enabled {
+#move-submit:hover:enabled, #save-note:hover:enabled, #archive-confirm:not(:has(+ button:not([hidden]))):hover:enabled, #archive-keep:hover:enabled, #save-tab-name:hover:enabled, #save-group:hover:enabled, #park-confirm:not(:has(+ button:not([hidden]))):hover:enabled, #park-keep:hover:enabled {
   background: color-mix(in srgb, var(--brand) 20%, var(--bg));
 }
 .dialog-detail {
@@ -785,6 +785,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .park-loss li { overflow: hidden; padding: 2px 8px; border-inline-start: 2px solid var(--line); text-overflow: ellipsis; white-space: nowrap; }
 #tab-name-dialog .controls, #group-dialog .controls { margin-top: 10px; }
 #park-dialog .controls { justify-content: flex-end; margin-top: 12px; }
+#park-dialog .controls, #archive-dialog .controls { flex-wrap: wrap; }
 #clear-tab-name { display: block; margin-top: 8px; padding: 2px 8px; font-size: 12px; }
 #clear-tab-name[hidden] { display: none; }
 #tab-name-status, #group-status { margin: 6px 0 0; }
@@ -873,7 +874,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   gap: 3px;
 }
 .move-option .keys { margin-inline-start: auto; }
-#save-note, #archive-confirm {
+#save-note, #archive-confirm, #archive-keep:not([hidden]) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1049,10 +1050,12 @@ ul { margin: 0; padding: 0; list-style: none; }
   [aria-selected="true"] > .row .selection-check { forced-color-adjust: none; background: HighlightText; color: Highlight; }
   #move-submit:enabled,
   #save-note:enabled,
-  #archive-confirm:enabled,
+  #archive-confirm:not(:has(+ button:not([hidden]))):enabled,
+  #archive-keep:enabled,
   #save-tab-name:enabled,
   #save-group:enabled,
-  #park-confirm:enabled { border-color: Highlight; }
+  #park-confirm:not(:has(+ button:not([hidden]))):enabled,
+  #park-keep:enabled { border-color: Highlight; }
   #move-context li[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   #move-context li[aria-selected="true"] .move-meta,
   #move-context li[aria-selected="true"] .move-note { color: HighlightText; }

@@ -505,8 +505,9 @@ export default async function closeParentAndWindowBranch(ctx) {
       async ({windowId, url}) => (await browser.tabs.create({windowId, url, active: false, index: 1})).id,
       {windowId: reopened, url: ctx.pageUrl("Zulu")},
     );
+    // A tab that has just opened can say that it is complete while its title is still the page's address.
     await until("Zulu loaded", async () =>
-      (await native(reopened)).some(tab => tab.id === zulu && tab.status === "complete"),
+      (await native(reopened)).some(tab => tab.id === zulu && tab.title === "Zulu" && tab.status === "complete"),
     );
     const before = ["Kilo root", "Zulu", "Kilo child", "Kilo child2"];
     assert.deepEqual(await kiloTitles(), before);

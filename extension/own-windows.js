@@ -28,12 +28,12 @@ async function closeOwnBlank(tabId) {
 
 // Closes a window whose last tab has just closed, if it is still there: when browser.tabs.closeWindowWithLastTab is false,
 // Firefox puts a new tab there instead. `before` holds the native IDs of the tabs that were there until then. Returns
-// whether the window is gone.
-async function closeEmptiedWindow(windowId, before) {
+// whether the window is gone. With `canWait`, it can also close later.
+async function closeEmptiedWindow(windowId, before, canWait = false) {
   const [tab, ...others] = await browser.tabs.query({windowId});
   if (!tab) return true;
   if (others.length) return false;
-  if (!(await isUnusedBlank(tab.id))) return !before.has(tab.id) && closeNewTabPage(windowId, tab.id);
+  if (!(await isUnusedBlank(tab.id))) return !before.has(tab.id) && closeNewTabPage(windowId, tab.id, canWait);
   if ((await browser.tabs.query({windowId})).length > 1) return false;
   await browser.windows.remove(windowId).catch(() => {});
   return true;
@@ -64,7 +64,10 @@ function isNewTabPage(page, samples) {
 // The same for a window whose new tab shows a page that another extension has for new tabs: its own, or a site that it goes
 // on to. The user can also have opened a page there, and nothing tells them apart. So other new tabs open beside it to
 // compare. In doubt the window stays.
-async function closeNewTabPage(windowId, tabId, waitMs = 2000) {
+//
+// A request waits two seconds for the pages. With `canWait`, the comparison goes on after that while they load, for a
+// minute at most, and the window closes then, unless the user has been in it.
+async function closeNewTabPage(windowId, tabId, canWait) {
   const closedBefore = new Set((await browser.sessions.getRecentlyClosed()).map(closedSessionId));
   const opened = [];
   const open = async options => {
@@ -75,20 +78,37 @@ async function closeNewTabPage(windowId, tabId, waitMs = 2000) {
   const look = () => untouchedTabs(windowId, [tabId, ...opened]);
   // A page that still loads can also be an address that the user has typed.
   const isShown = tab => tab.status === "complete" && tab.url !== "about:blank";
-  let page;
-  if (!(await open())) return false;
-  for (let waited = 0; waited < waitMs && page === undefined; waited += ADDRESS_POLL_MS) {
-    const tabs = await look();
-    if (!tabs) break;
-    if (tabs.every(isShown)) {
-      const [url, ...samples] = tabs.map(tab => tab.url);
-      if (isNewTabPage(url, samples)) page = url;
-      // Firefox's own new tab page doesn't go on to another one.
-      else if (samples.some(sample => NEW_TAB_URLS.has(sample))) break;
-      else if (samples.length === 1 && url.split("#")[0] === samples[0].split("#")[0]) await open();
+  // The page that new tabs show, if this one does too.
+  const compare = async (waitMs, pollMs, isUnseen = async () => true) => {
+    for (let waited = 0; waited < waitMs; waited += pollMs) {
+      const tabs = (await isUnseen()) && (await look());
+      if (!tabs) return undefined;
+      if (tabs.every(isShown)) {
+        const [url, ...samples] = tabs.map(tab => tab.url);
+        if (isNewTabPage(url, samples)) return url;
+        // Firefox's own new tab page doesn't go on to another one.
+        if (samples.some(sample => NEW_TAB_URLS.has(sample))) return undefined;
+        if (samples.length === 1 && url.split("#")[0] === samples[0].split("#")[0]) await open();
+      }
+      await new Promise(resolve => setTimeout(resolve, pollMs));
     }
-    if (page === undefined) await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
-  }
+    return undefined;
+  };
+  const close = page => closeComparedTabs(windowId, tabId, {page, opened, open, look, isShown, closedBefore});
+  if (!(await open())) return false;
+  const page = await compare(2000, ADDRESS_POLL_MS);
+  const isLoading = canWait && page === undefined && (await look())?.some(tab => !isShown(tab));
+  if (!isLoading) return close(page);
+  const isUnseen = async () => (await focusedWindowId()) !== windowId;
+  void compare(60000, 500, isUnseen)
+    .then(found => serialize(async () => close((await isUnseen()) ? found : undefined)))
+    .catch(() => {});
+  return false;
+}
+
+// Closes the window if its new tab shows `page`, as the tabs do that were opened to compare, `opened`. Otherwise only
+// those. Returns whether the window is gone.
+async function closeComparedTabs(windowId, tabId, {page, opened, open, look, isShown, closedBefore}) {
   const pages = [...opened];
   if (page !== undefined) {
     // Firefox lists a closed window, and drops its oldest one for that, unless only a blank tab is left in it.

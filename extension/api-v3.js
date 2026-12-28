@@ -64,6 +64,7 @@ const API_ERROR_CODES = new Map([
   ["actionDuplicateTab", "conflict"],
   ["actionSplitTab", "conflict"],
   ["savedTabsNotOpen", "conflict"],
+  ["savedPagesNewer", "conflict"],
   ["policyRestored", "conflict"],
   ["windowExpired", "conflict"],
   ["tabsChangedIn", "stale_snapshot"],
@@ -725,7 +726,7 @@ async function submitAction(client, params, handle = {}) {
   // Only the user can agree to lose saved tabs that an older window doesn't have.
   const created = createdContexts(steps);
   for (const {type, contextId} of normalized) {
-    if (type === "archive" && !created.has(contextId)) await checkArchiveDrops(contextId);
+    if (type === "archive" && !created.has(contextId)) await checkArchiveLoss(contextId);
   }
   const id = apiId();
   const record = {

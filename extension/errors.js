@@ -23,6 +23,8 @@ const ERROR_MESSAGES = Object.freeze({
   windowNotArchived: "Nothing was archived, but everything is saved: the window with “$1” is still open.",
   savedTabsNotOpen:
     "Saved tabs that aren't open in this window would be removed from the context: $1. To decide, park it in the sidebar or the palette.",
+  savedPagesNewer:
+    "Saved pages that are newer than those in this window would be replaced: $1. To decide, park it in the sidebar or the palette.",
   windowNotClosed:
     "The tabs were saved, but the window is still open. If a page asks whether to leave, choose Leave page to park the context.",
   unnamedWindow: "Name this window before saving, parking, or switching it.",
