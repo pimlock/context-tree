@@ -74,14 +74,16 @@ function tabNames(tabs) {
 }
 
 // Before the window's tabs are saved and closed: gives waiting tabs a moment, then fails if an address is still unknown,
-// because closing the tab would lose it. `tabIds` limits it to these native tabs. `beforeWait` runs once, if it has to wait.
+// because closing the tab would lose it. In Chrome it is known, but the tab can still turn out to be a download, which ends
+// when the tab closes, so that one gets the moment too. `tabIds` limits it to these native tabs. `beforeWait` runs once, if it has to wait.
 async function waitForAddresses(windowId, tabIds, beforeWait) {
   for (let waited = 0; ; waited += ADDRESS_POLL_MS) {
-    const waiting = (await browser.tabs.query({windowId})).filter(
-      tab => (!tabIds || tabIds.has(tab.id)) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
+    const loading = (await browser.tabs.query({windowId})).filter(
+      tab => (!tabIds || tabIds.has(tab.id)) && !removedTabIds.has(tab.id) && awaitsSite(tab),
     );
-    if (!waiting.length) return;
-    invariant(waited < ADDRESS_WAIT_MS, "tabsNotLoaded", tabNames(waiting));
+    const unknown = loading.filter(tab => !knownAddress(tab));
+    if (!unknown.length && (waited >= ADDRESS_WAIT_MS || !loading.some(({url}) => url === ""))) return;
+    invariant(waited < ADDRESS_WAIT_MS, "tabsNotLoaded", tabNames(unknown));
     if (!waited) {
       browser.runtime.sendMessage({waitingForTabs: windowId}).catch(() => {});
       await beforeWait?.();

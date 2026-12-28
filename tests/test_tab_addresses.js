@@ -257,3 +257,63 @@ test("a start page that is not loading anything parks at once", async () => {
   Object.assign(h.native("a"), {url: "about:home", status: "complete", title: "New Tab"});
   assert.equal((await h.request("context.park")).ok, true);
 });
+
+// As Chrome reports a tab whose site has not answered.
+const GOING = {url: "", title: "", status: "loading", discarded: false};
+
+test("in Chrome, parking gives a tab that can be a download a moment, and then takes where it is going", async () => {
+  for (const isDownload of [true, false]) {
+    const h = setup([tab("a", null, {active: true}), tab("b")]);
+    const {tabId} = (await h.request("tab.open", {url: "https://example.com/report.zip"})).result;
+    Object.assign(h.firefox.tabs.get(tabId), {...GOING, pendingUrl: "https://example.com/report.zip"});
+    let waits = 0;
+    h.waited.push(count => {
+      waits = count;
+      // Chrome closes the tab once the server has answered with a file.
+      if (isDownload && count === 5) void h.firefox.browser.tabs.remove(tabId);
+    });
+    const reply = await h.request("context.park");
+    assert.equal(reply.ok, true, reply.error);
+    const urls = h.saved().tabs.map(({url}) => url);
+    const kept = ["https://example.com/a", "https://example.com/b"];
+    if (isDownload) assert.deepEqual(urls, kept);
+    else assert.deepEqual(urls.sort(), [...kept, "https://example.com/report.zip"]);
+    assert.ok(isDownload ? waits < 20 : waits >= 40, `${waits} waits`);
+  }
+});
+
+test("a context opens without a tab that closes at once, as a download does, whichever tab it is", async () => {
+  for (const gone of ["x", "y", "z"]) {
+    const tabs = [tab("x", null, {active: true}), tab("y", "x", {groupId: 7}), tab("z", "y", {groupId: 7})];
+    const groups = [{id: 7, title: "G", color: "blue", collapsed: false, note: ""}];
+    const h = setup([tab("a", null, {active: true})], {trip: {id: "trip", name: "Trip", groups, tabs}});
+    const {create} = h.firefox.browser.tabs;
+    h.firefox.browser.tabs.create = async options => {
+      const created = await create(options);
+      if (options.url?.endsWith(`/${gone}`)) await h.firefox.browser.tabs.remove(created.id);
+      return created;
+    };
+    const reply = await h.request("context.open", {contextId: "trip"});
+    assert.equal(reply.ok, true, reply.error);
+    const {windowId} = reply.result;
+    assert.deepEqual(
+      h.firefox.windowTabs(windowId).map(({url}) => url.split("/").at(-1)),
+      ["x", "y", "z"].filter(id => id !== gone),
+    );
+  }
+});
+
+test("a context whose only tab closes at once opens with a blank tab, and keeps what it had", async () => {
+  const trip = {id: "trip", name: "Trip", tabs: [tab("x", null, {active: true})]};
+  const h = setup([tab("a", null, {active: true})], {trip});
+  const {create} = h.firefox.browser.tabs;
+  h.firefox.browser.tabs.create = async options => {
+    const created = await create(options);
+    await h.firefox.browser.tabs.remove(created.id);
+    return created;
+  };
+  const reply = await h.request("context.open", {contextId: "trip"});
+  assert.equal(reply.ok, true, reply.error);
+  assert.equal(h.firefox.windowTabs(reply.result.windowId).length, 1);
+  assert.equal(h.saved("trip").tabs[0].url, "https://example.com/x");
+});

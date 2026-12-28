@@ -358,9 +358,15 @@ const browser = (() => {
     return rest;
   }
 
+  // A tab that goes from the new-tab page to a site keeps that page's address until the site answers. Here it has none
+  // yet, like any other tab that waits, so that the extension takes `pendingUrl`.
+  const leavesNewTabPage = ({url, pendingUrl}) => url === NEW_TAB_PAGE && /^https?:/.test(pendingUrl ?? "");
+  const withoutLeftPage = tab => (leavesNewTabPage(tab) ? {...tab, url: ""} : tab);
+
   const tabs = extend(chrome.tabs, {
     get: async id => asFirefoxNewTab(await chrome.tabs.get(id)),
-    query: async filter => (await chrome.tabs.query(filter)).map(tab => withoutSplit(withoutNewTabOpener(tab))),
+    query: async filter =>
+      (await chrome.tabs.query(filter)).map(tab => withoutLeftPage(withoutSplit(withoutNewTabOpener(tab)))),
     onCreated: createdTabs(chrome.tabs.onCreated),
     create: createTab,
     update: updateTab,

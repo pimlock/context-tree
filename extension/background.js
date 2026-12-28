@@ -737,6 +737,8 @@ async function createContextTab(node, windowId, index) {
     await writeTabNode(tab.id, node);
     return tab;
   } catch (error) {
+    // A tab that turns out to be a download closes at once. It must not keep a whole context from opening.
+    if (await tabClosed({tabId: tab.id})) return tab;
     await browser.tabs.remove(tab.id).catch(() => {});
     throw error;
   }
@@ -767,8 +769,14 @@ async function openContext(context, windows, focus = true, keepFocus = false) {
       }
       if (context.groups?.length) await applyGroups(created.id, members, context.groups);
       await forgetClosedGroupTabs(new Set(context.tabs.map(node => node.id)));
-      if (selected !== undefined) await browser.tabs.update(selected, {active: true});
-      await closeOwnBlank(placeholder.id);
+      if (selected !== undefined) {
+        await browser.tabs.update(selected, {active: true}).catch(async error => {
+          if (!(await tabClosed({tabId: selected}))) throw error;
+        });
+      }
+      // Firefox still lists a tab that is closing.
+      const left = (await browser.tabs.query({windowId: created.id})).filter(tab => !removedTabIds.has(tab.id));
+      if (left.length > 1) await closeOwnBlank(placeholder.id);
     }
     if (context.id) {
       await followWindow(created.id, context, opened, {isOpened: true});

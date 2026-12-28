@@ -1,12 +1,23 @@
 // Tabs whose site doesn't answer: Chrome gives them no address, but says where they are going. An auto-save keeps that, also
-// after the user went to another such page, after the worker stopped, and once the window is closed or parked.
+// after the user went to another such page, after the worker stopped, and once the window is closed or parked. A link that
+// turns out to be a download gets a moment before its window is parked, as closing its tab ends it. A context that has such
+// an address all the same opens without it.
 import {createServer} from "node:http";
 
 export const launchOptions = {attachWorker: false};
 
 export default async function slowTabs(ctx) {
   const {assert} = ctx;
-  const server = createServer(() => {});
+  const downloads = [];
+  const server = createServer((request, response) => {
+    if (!request.url.startsWith("/file")) return;
+    const send = () => {
+      response.writeHead(200, {"content-type": "application/zip", "content-disposition": "attachment"});
+      response.end("not really a zip");
+    };
+    response.on("close", () => downloads.push([request.url, response.writableFinished]));
+    setTimeout(send, request.url === "/file-slow" ? 1200 : 0);
+  });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const site = path => `http://127.0.0.1:${server.address().port}/${path}`;
   await ctx.openTab(ctx.pageUrl("Home page"));
@@ -37,8 +48,8 @@ export default async function slowTabs(ctx) {
   const tabs = [row("Start", start), row("First", site("first"))];
   const {id} = await ctx.call(page, "context.import", {name: "Slow pages", tabs});
   const {windowId} = await ctx.call(page, "context.open", {contextId: id});
-  const add = url =>
-    page.evaluate((open, to) => browser.tabs.create({windowId: open, url: to, active: false}), windowId, url);
+  const add = (url, open = windowId, active = false) =>
+    page.evaluate(options => browser.tabs.create(options).then(() => {}), {windowId: open, url, active});
   await add(site("link"));
   await until("a tab that the user opened", id, [start, site("first"), site("link")]);
 
@@ -66,6 +77,45 @@ export default async function slowTabs(ctx) {
   await ctx.settle(500);
   await ctx.call(page, "context.park", {windowId: again.windowId});
   assert.deepEqual(await urls(id), [...all, site("last")], "after parking");
+
+  // From Chrome's new tab page, whose address the tab keeps until the site answers.
+  const own = await page.evaluate(async url => (await browser.windows.create({url})).id, start);
+  await ctx.settle(500);
+  const bound = await ctx.call(page, "context.bind", {windowId: own, name: "Typed and downloaded"});
+  await page.evaluate(
+    async (open, url) => {
+      const {id: tabId} = await browser.tabs.create({windowId: open, active: false});
+      await new Promise(done => setTimeout(done, 800));
+      await browser.tabs.update(tabId, {url});
+    },
+    own,
+    site("typed"),
+  );
+  await until("a page opened from the new tab page", bound.id, [start, site("typed")]);
+
+  // A click on a download, and parking right after it.
+  await add(site("file-slow"), own, true);
+  await ctx.settle(200);
+  await ctx.call(page, "context.park", {windowId: own});
+  assert.deepEqual(downloads, [["/file-slow", true]], "the download was not cut off");
+  assert.deepEqual(await urls(bound.id), [start, site("typed")], "its address is not saved");
+
+  // A context saved with such an address.
+  for (const [name, isSelected] of [
+    ["Selected", true],
+    ["Not selected", false],
+  ]) {
+    const file = {...row("File", site("file-now")), active: isSelected};
+    const list = [{...row("Page", start), active: !isSelected}, file];
+    const saved = await ctx.call(page, "context.import", {name, tabs: list});
+    const opened = await ctx.call(page, "context.open", {contextId: saved.id});
+    await ctx.settle(800);
+    const shown = await page.evaluate(
+      async open => (await browser.tabs.query({windowId: open})).map(({url}) => url),
+      opened.windowId,
+    );
+    assert.deepEqual(shown, [start], name);
+  }
   assert.deepEqual(ctx.consoleErrors, []);
   server.closeAllConnections();
   server.close();
