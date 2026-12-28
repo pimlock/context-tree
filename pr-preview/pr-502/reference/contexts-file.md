@@ -49,7 +49,6 @@ The file is JSON in UTF-8. This is version 1 of the format:
 | `format` | Yes | Always `context-tree-contexts` |
 | `version` | Yes | `1` |
 | `savedAt`, `savedBy` | No | When the file was made, and by which version |
-| `profile` | No | A mark that is different in each browser profile. It says nothing about you or your computer, and changes when Context Tree is installed again |
 | `contexts` | Yes | Open, parked and empty contexts |
 | `archive` | No | Archived contexts |
 | `containers` | No | The containers of the tabs: `id`, `name`, `color` and `icon`, all needed |
@@ -81,7 +80,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 
 ## Pages of other add-ons
 
-Their addresses, such as `moz-extension://…/page.html`, are different in each browser profile. If `profile` isn't the mark of this one, such a page opens as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-502/guides/contexts.md#what-a-parked-context-keeps), unless a tab here has a page of the same add-on. Files from 0.34 have no `profile`.
+Their addresses, such as `moz-extension://…/page.html`, are different in each browser profile, and nothing in the file says which one it is from. Context Tree keeps a list of the add-ons whose pages it saved to a file, in its own storage. A page of any other add-on opens as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-502/guides/contexts.md#what-a-parked-context-keeps), unless a tab here has a page of the same add-on.
 
 ## What Context Tree puts right
 
