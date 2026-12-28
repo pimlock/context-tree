@@ -123,7 +123,7 @@ native-rs/target/release/context-tree doctor
 
 `setup` points Firefox at the binary it runs from, so run it again with the released binary (`context-tree setup`) to switch back. `tests/bridge_fixture.py` plays a fake extension over native messaging, so the contract tests need no Firefox.
 
-The local API's schema is `api/v3.schema.json`, and `api/README.md` describes the transport. After editing the schema, regenerate the extension's copy and run the schema tests:
+The local API's schema is in `extension/api-schema.js`, and `api/README.md` describes the transport. After editing it, write its copy `api/v3.schema.json` and run the schema tests. The copy is generated, and not the extension's file, so that the add-on has only files written by hand:
 
 ```sh
 node scripts/api-schema.js

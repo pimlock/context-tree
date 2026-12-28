@@ -1,14 +1,16 @@
 # Local API schema
 
-`v3.schema.json` defines protocol 3 of the local socket API: the request and reply envelope, each method's params and result, and the error codes. It is the single source for the extension's validation, the MCP tool schemas and the API docs.
+`v3.schema.json` defines protocol 3 of the local socket API: the request and reply envelope, each method's params and result, and the error codes. The extension's validation, the MCP tool schemas and the API docs all follow it.
 
 ## Files
 
-- `v3.schema.json`: JSON Schema 2020-12, limited to the keywords `extension/schema-check.js` supports (the test fails on any other). `methods` maps each method to its params, result and possible error codes.
+- `extension/api-schema.js`: the schema, written by hand. It is a script because extension scripts cannot import JSON.
+- `v3.schema.json`: a copy of it that `scripts/api-schema.js` writes. JSON Schema 2020-12, limited to the keywords `extension/schema-check.js` supports (the test fails on any other). `methods` maps each method to its params, result and possible error codes.
 - `examples/v3/<Definition>.json`: `valid` values, and `invalid` values with the reason and the exact `{path, keyword}` failures expected. Once protocol 3 ships, only add examples: a released example is a promise to clients, and the future breaking-change check relies on it.
-- `extension/api-schema.js`: generated from the schema, because extension scripts cannot import JSON.
 
 ## After editing the schema
+
+Edit `extension/api-schema.js`, then run:
 
 ```bash
 node scripts/api-schema.js

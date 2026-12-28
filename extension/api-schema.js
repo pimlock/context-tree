@@ -1,6 +1,7 @@
 "use strict";
 
-// Generated from api/v3.schema.json by scripts/api-schema.js. Do not edit.
+// The schema of the local API's protocol 3, written by hand as JSON. scripts/api-schema.js copies it to
+// api/v3.schema.json, for the native host and for people who write clients.
 const API_SCHEMA = JSON.parse(String.raw`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pimlock.github.io/context-tree/api/v3.schema.json",
