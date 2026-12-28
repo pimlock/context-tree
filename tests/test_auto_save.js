@@ -2837,7 +2837,7 @@ async function randomUpdate(seed, count = {}) {
       closed.push(windowId);
       savesAtClose.set(windowId, ++saves);
       for (const other of own()) if (other !== windowId) stale.add(other);
-      await ask(h, "context.park", {windowId, drops: ids(h)});
+      await ask(h, "context.park", {windowId, drops: ids(h), replaces: ids(h)});
     } else if (choice === 10 && !windowId) {
       log.push(`opens as ${await openOld(h)}`);
     } else if (choice === 11 && closed.length) {
@@ -4643,6 +4643,41 @@ test("pages saved by an earlier version may be newer, so a question about lost t
   assert.equal((await listedOf(same.h, same.older)).mayReplacePages, false);
 });
 
+test("a question about lost tabs says that pages can go too when the window itself can't tell their age (#486)", async () => {
+  const change = async (h, windowId) => {
+    await goesOn(h, windowId, "a");
+    await open(h, page("later"), {windowId, title: "Later"});
+    await pass(h, 20000);
+  };
+  // The window is from 0.34.0, and its context went on after the update.
+  const updatedSince = await olderPages(change);
+  delete updatedSince.h.firefox.windows.get(updatedSince.older).values.pageOrigin;
+  // Firefox crashes, and brings the window back from before the user's last save.
+  const crashed = await settled(setup());
+  const windowId = windowOf(crashed);
+  const file = sessionFile(crashed);
+  await change(crashed, windowId);
+  await ask(crashed, "context.bind", {windowId, name: "Work"});
+  await pass(crashed, 700);
+  file();
+  const again = await restart(crashed);
+  for (const [what, h, older] of [
+    ["an update", updatedSince.h, updatedSince.older],
+    ["a crash", again, windowId],
+  ]) {
+    for (const wait of [0, 700, 20000]) {
+      await pass(h, wait);
+      assert.equal(nodeOf(h, "a").url, page("a later"));
+      const listed = await listedOf(h, older);
+      assert.deepEqual(
+        [listed.older, listed.drops.length, listed.newerPages, listed.mayReplacePages],
+        [true, 1, [], true],
+        `after ${what}, ${wait} ms`,
+      );
+    }
+  }
+});
+
 test("nothing is asked about pages while it is open whether a window is older after a crash (#486)", async () => {
   const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
   await pass(h, 700);
@@ -4758,6 +4793,7 @@ async function randomPages(seed) {
     else if (choice === 5) {
       const {older, newerPages = [], drops = []} = open.length === 1 ? await listedOf(h, windowId) : {};
       const saved = new Map(stored(h).tabs.map(({id, url}) => [id, url]));
+      const from = new Map(stored(h).tabs.map(({id, pageFrom}) => [id, pageFrom]));
       const keeps = random() < 0.7;
       const agreed = keeps ? {keeps} : {drops: drops.map(({id}) => id), replaces: newerPages.map(({id}) => id)};
       const reply = await h.request("context.park", {windowId, ...agreed});
@@ -4767,7 +4803,9 @@ async function randomPages(seed) {
       // Nothing that was known to be newer goes when it is kept, nor otherwise without being named.
       for (const {id, url} of stored(h).tabs) {
         const isNamed = !keeps && newerPages.some(node => node.id === id);
-        const isMixed = isMixedUp || changedHere.has(`${windowId} ${id}`);
+        // A page that was saved too late to say where it is from.
+        const isUnknown = isUnsaved && !from.get(id);
+        const isMixed = isUnknown || isMixedUp || changedHere.has(`${windowId} ${id}`);
         if (reply.ok && !isNamed && !isMixed && open.length === 1) {
           assert.ok(numberOf(url) >= numberOf(saved.get(id) ?? ""), `${at(step)}: ${id} went back to ${url}`);
         }

@@ -60,6 +60,12 @@ function isChangedElsewhere({pageFrom}, origin) {
   return id !== origin.id && Number(time) > origin.since;
 }
 
+// Whether the saved page is surely from before this window was last the current one. A window that 0.34.0 parked can't tell,
+// and one that Firefox brought back in an older state after a crash can lack pages that it saved itself.
+function isOlderPage({pageFrom}, origin) {
+  return Boolean(pageFrom && origin) && Number(pageFrom.split(" ")[1]) <= origin.since;
+}
+
 // Stable IDs of the window's tabs that show a page which is newer than the saved one: that one is from before this window was
 // the current one, or nobody changed it and the user went on here. In the current window, that is so for every page that
 // changed.
@@ -133,8 +139,8 @@ async function newerPages(windowId, context) {
     const node = tree.get(saved.id);
     if (!node || elsewhere.has(saved.id)) continue;
     if (await isNewerPage(saved, node, origin)) pages.push(saved);
-    else if (!saved.pageFrom && saved.url !== node.url && !isBlankTab(saved) && node.url !== "about:blank")
-      isUnsure = true;
+    else if (saved.url !== node.url && !isBlankTab(saved) && node.url !== "about:blank")
+      isUnsure ||= !isOlderPage(saved, origin);
   }
   return {pages, isUnsure};
 }
