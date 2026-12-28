@@ -62,6 +62,7 @@
       "returned-windows.js",
       "own-windows.js",
       "auto-save.js",
+      "newer-pages.js",
       "analytics.js",
       "first-run.js",
       "review-access.js",

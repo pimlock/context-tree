@@ -1,3 +1,4 @@
+import {createServer} from "node:http";
 import {mkdtempSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -139,11 +140,19 @@ export default async function ownWindows(ctx) {
   writeFileSync(join(folder, "manifest.json"), JSON.stringify(manifest));
   writeFileSync(join(folder, "new.html"), "<!doctype html><title>New tab</title><script src=new.js></script>");
   // What the page does: nothing, go on to a site, or take another address each time.
+  // A site that takes four seconds, longer than Context Tree waits at once (#482).
+  const slowSite = createServer((_request, response) => {
+    response.writeHead(200, {"content-type": "text/html; charset=utf-8"});
+    response.write("<!doctype html><title>Slow home</title>");
+    setTimeout(() => response.end("<p>Here"), 4000);
+  });
+  await new Promise(done => slowSite.listen(0, "127.0.0.1", done));
   const newTabPages = {
     "Firefox's own page": null,
     "an extension's page": "",
     "a page that goes on to a site": `location.replace(${JSON.stringify(ctx.pageUrl("Home"))});`,
     "a page with another address each time": "location.hash = Math.random();",
+    "a page that goes on to a slow site": `location.replace("http://127.0.0.1:${slowSite.address().port}/");`,
   };
   const script = join(folder, "new.js");
   writeFileSync(script, "");
@@ -200,11 +209,13 @@ export default async function ownWindows(ctx) {
     await ctx.settle(500);
     const before = await listed();
     await ctx.call(control, "context.open", {contextId: keptId});
+    await settled("only one window", async () => (await normal()).length === 1);
     await ctx.settle(1500);
     const left = (await normal()).map(({id, tabs}) => [id, tabs.length]);
     assert.deepEqual(left, [[await inContext(), TABS]], `only the context's window is open, with ${kind}`);
     assert.deepEqual(await listed(), before, `Firefox's list of closed windows is the same, with ${kind}`);
     log(kind, before.length);
   }
+  slowSite.close();
   assert.deepEqual(ctx.consoleErrors, []);
 }

@@ -945,6 +945,37 @@ for (const [name, [method, params, act, label]] of Object.entries(lossWays)) {
   }
 }
 
+for (const [name, [method, params, act]] of Object.entries(lossWays)) {
+  test(`${name} asks before newer pages are replaced, and can keep them (#486)`, async () => {
+    for (const [value, agreed] of [
+      ["park", {replaces: ["p1", "p2"]}],
+      ["keep", {keeps: true}],
+    ]) {
+      const contexts = olderContexts();
+      Object.assign(contexts[0], {drops: [], newerPages: ["p1", "p2"].map(id => ({id, title: `Newer ${id}`}))});
+      const replies = {[method]: () => ({ok: true, result: {saved: true, tabs: 2}})};
+      const h = await palette({contexts, stored: {"askBeforeParking.v1": false}, replies});
+      const dialog = h.get("park-dialog");
+      let opened = 0;
+      dialog.showModal = () => {
+        opened++;
+      };
+      await act(h);
+      await settle();
+      if (name === "Archive") h.run('commitNote("Done")');
+      assert.equal(opened, name === "Archive" ? 2 : 1);
+      assert.match(h.get("park-loss").textContent, /^The saved pages of 2 tabs are newer .*Newer p1Newer p2What/);
+      assert.match(h.get("park-confirm").textContent, / as it is$/);
+      assert.equal(h.get("park-keep").hidden, false);
+      assert.equal(h.get("park-keep").textContent, "Keep the newer pages");
+      dialog.returnValue = value;
+      await dialog.onclose();
+      await settle();
+      assert.deepEqual(h.sent(method), [{windowId: WINDOW, ...params, ...agreed}]);
+    }
+  });
+}
+
 test("the archive step says that every window of the context closes, and asks about its lost tabs (#466)", async () => {
   const lost = [{id: "x2", title: "Lost"}];
   for (const drops of [[], lost]) {

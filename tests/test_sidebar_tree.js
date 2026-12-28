@@ -2153,21 +2153,105 @@ for (const asks of [true, false]) {
   });
 }
 
-test("the park question about one tab, and about an older window", async () => {
-  for (const [older, expected] of [
-    [false, /you cannot undo this\.Later 1Open this tab$/],
-    [true, /you cannot undo this\. Pages opened later in its other tabs are replaced too\.Later 1Open this tab$/],
+const newPages = count => Array.from({length: count}, (_, i) => ({id: `p${i + 1}`, title: `Newer ${i + 1}`}));
+test("the park question says what goes: tabs, newer pages, or both, and can keep the pages (#423, #486)", async () => {
+  const pages =
+    /^The saved pages of 7 tabs are newer than those in this window:Newer 1.*Newer 5\+ 2 moreWhat you don't keep is lost/;
+  const both =
+    /^4 saved tabs aren't open in this window:Later 1Later 2Later 3\+ 1 moreThe saved page of 1 tab is newer than the one in this window:Newer 1What/;
+  const lost = {drops: ["x1", "x2", "x3", "x4"], replaces: ["p1"]};
+  for (const [loss, expected, confirm, keep, agreed] of [
+    [{drops: lostTabs(1)}, /you cannot undo this\.Later 1Open this tab$/, "Park context", null, {drops: ["x1"]}],
+    [
+      {newerPages: newPages(7)},
+      pages,
+      "Park as it is",
+      "Keep the newer pages",
+      {replaces: newPages(7).map(({id}) => id)},
+    ],
+    [{newerPages: newPages(1)}, /^The saved page of 1 tab/, "Park as it is", "Keep the newer page", {replaces: ["p1"]}],
+    [{drops: lostTabs(4), newerPages: newPages(1)}, both, "Park as it is", "Keep these tabs and pages", lost],
   ]) {
-    const page = sidebar({contexts: [{id: "work", windowId: 7, name: "Work", older, drops: lostTabs(1)}]});
+    for (const asks of [true, false]) {
+      const page = sidebar({
+        contexts: [{id: "work", windowId: 7, name: "Work", older: true, ...loss}],
+        stored: {"askBeforeParking.v1": asks},
+        replies: {"context.park": () => ({saved: true})},
+      });
+      const get = id => page.document.getElementById(id);
+      const {dialog, answer} = parkDialog(page);
+      page.run("windowId = 7");
+      await page.run("render()");
+      for (const [value, sent] of [["cancel"], ["park", agreed], ...(keep ? [["keep", {keeps: true}]] : [])]) {
+        const parking = page.run("saveContext(true)");
+        await settle();
+        assert.equal(dialog.open, true);
+        assert.match(get("park-loss").textContent, expected);
+        assert.equal(get("park-confirm").textContent, confirm);
+        assert.equal(get("park-keep").hidden, !keep);
+        if (keep) assert.equal(get("park-keep").textContent, keep);
+        const before = parked(page).length;
+        await answer(value);
+        await parking;
+        const [last] = parked(page).slice(before);
+        assert.deepEqual(last, sent && {windowId: 7, name: "Work", ...sent});
+      }
+    }
+  }
+});
+
+test("a question says that pages of unknown age are replaced too, also when others are known (#486)", async () => {
+  const sentence = /Pages opened later in its other tabs are replaced too\./;
+  for (const [loss, isThere] of [
+    [{drops: lostTabs(1), mayReplacePages: true}, true],
+    [{drops: lostTabs(1), mayReplacePages: false}, false],
+    [{drops: lostTabs(1), newerPages: newPages(1), mayReplacePages: true}, true],
+    [{newerPages: newPages(1), mayReplacePages: true}, true],
+    [{mayReplacePages: true}, false],
+  ]) {
+    const page = sidebar({contexts: [{id: "work", windowId: 7, name: "Work", ...loss}]});
     const {answer} = parkDialog(page);
     page.run("windowId = 7");
     await page.run("render()");
     const parking = page.run("saveContext(true)");
     await settle();
-    assert.match(page.document.getElementById("park-loss").textContent, expected);
+    const {textContent} = page.document.getElementById("park-loss");
+    assert.equal(sentence.test(textContent), isThere, textContent);
     await answer("cancel");
     await parking;
   }
+});
+
+test("the archive question can keep newer pages, and its keys do (#486)", async () => {
+  const page = sidebar({
+    contexts: [{id: "work", windowId: 7, name: "Work", drops: [], newerPages: newPages(2)}],
+    replies: {"context.archive": () => ({id: "work"})},
+  });
+  const get = id => page.document.getElementById(id);
+  Object.assign(get("archive-dialog"), {showModal: () => {}, close: () => {}});
+  page.run("windowId = 7");
+  await page.run("render()");
+  page.run("showArchiveDialog()");
+  assert.match(get("archive-loss").textContent, /^The saved pages of 2 tabs are newer/);
+  assert.equal(get("archive-label").textContent, "Archive as it is");
+  assert.match(get("archive-keep").textContent, /^Keep the newer pages/);
+  const event = {preventDefault() {}};
+  const sent = async act => {
+    act();
+    for (let i = 0; i < 5; i++) await settle();
+    return structuredClone(page.messages.filter(({method}) => method === "context.archive").at(-1).params);
+  };
+  const params = {windowId: 7, contextId: "work", note: ""};
+  const submit = submitter => () => get("archive-form").onsubmit({...event, submitter});
+  assert.deepEqual(await sent(submit(get("archive-confirm"))), {...params, replaces: ["p1", "p2"]});
+  assert.deepEqual(await sent(submit(get("archive-keep"))), {...params, keeps: true});
+  const keys = () => get("archive-form").onkeydown({...event, key: "Enter", ctrlKey: true});
+  assert.deepEqual(await sent(keys), {...params, keeps: true});
+  // Without newer pages it is as before.
+  page.run("savedContextLoss = parkLoss({}); showArchiveDialog()");
+  assert.equal(get("archive-label").textContent, "Archive");
+  assert.equal(get("archive-keep").hidden, true);
+  assert.deepEqual(await sent(keys), params);
 });
 
 test("the Park button asks again when the background finds saved tabs to lose that the sidebar did not know (#423)", async () => {
@@ -2254,7 +2338,7 @@ test("the archive question says that every window of the context closes, and ask
   ]);
 
   // With one window it is as before.
-  page.run("savedContextArchive = null; savedContextDrops = []; showArchiveDialog()");
+  page.run("savedContextArchive = null; savedContextLoss = parkLoss({}); showArchiveDialog()");
   assert.match(get("archive-hint").textContent, /^Saves its tabs and closes the window\./);
   assert.equal(get("archive-loss").hidden, true);
 });

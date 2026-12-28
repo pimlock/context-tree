@@ -414,11 +414,21 @@ export default async function closedAndMovedTabs(ctx) {
       {targetId: tree[0].id, position: "after"},
       {targetGroupId: group.id, position: "inside"},
     ].entries()) {
-      const moving = call("tab.place", {windowId: own, tabId: parent.id, ...params});
+      const place = () => call("tab.place", {windowId: own, tabId: parent.id, ...params});
+      const moving = place().then(
+        () => null,
+        error => error.message,
+      );
       await ctx.settle(60);
       await page.evaluate(id => browser.tabs.remove(id), closing[index].tabId);
-      await moving;
       left--;
+      // On a busy computer the move can start only after the tab has closed. Then it says so and moves nothing.
+      const refusal = await moving;
+      if (refusal !== null) {
+        assert.match(refusal, /A tab is no longer in this window/);
+        assert.equal((await call("tree.get", {windowId: own})).length, left, "nothing moved, and no other tab is gone");
+        await place();
+      }
       await ctx.settle(500);
       const now = await call("tree.get", {windowId: own});
       assert.equal(now.length, left, "no other tab is gone");
@@ -440,8 +450,8 @@ export default async function closedAndMovedTabs(ctx) {
       const back = again.find(tab => tab.id === closing[index].id);
       assert.equal(back?.parentId, parent.id, "it comes back into its branch");
       assert.equal(isIn(back), wanted, "with the branch's group");
-      const place = rest.findIndex(tab => tab.id === back.id);
-      assert.equal(again[again.indexOf(back) - 1].id, rest[place - 1].id, "and at its place");
+      const at = rest.findIndex(tab => tab.id === back.id);
+      assert.equal(again[again.indexOf(back) - 1].id, rest[at - 1].id, "and at its place");
     }
     await page.evaluate(id => browser.windows.remove(id), own);
   });

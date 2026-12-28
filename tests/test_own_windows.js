@@ -27,7 +27,7 @@ async function browserWith({live = ["work"], tool = false} = {}) {
   firefox.browser.tabs.create = options => create({url: "about:newtab", ...options});
   // The waits between two looks at a tab are shorter, as there are so many moments.
   const quickly = (run, ms) => {
-    const timer = setTimeout(run, ms === 50 ? 2 : ms);
+    const timer = setTimeout(run, {50: 2, 500: 5}[ms] ?? ms);
     return ms >= 10000 ? timer.unref() : timer;
   };
   const background = loadBackground(firefox, {globals: {setTimeout: quickly}});
@@ -158,6 +158,11 @@ const failsAt = (object, method, matches, error = "Disk full") => {
     if (matches(...args)) throw new Error(error);
     return call.apply(object, args);
   };
+};
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const until = async check => {
+  for (let round = 0; round < 1000 && !check(); round++) await wait(5);
 };
 
 const SCENARIOS = {
@@ -325,7 +330,7 @@ for (const [name, make] of Object.entries(SCENARIOS)) {
 // Firefox with browser.tabs.closeWindowWithLastTab off: when a window's last tab closes, a new tab comes in its place, which
 // shows the new tab page a moment later.
 const OTHER = "moz-extension://other";
-function keepsEmptiedWindows(h, newTab) {
+function keepsEmptiedWindows(h, newTab, isSlow = false) {
   const {tabs} = h.firefox.browser;
   const pageOf = typeof newTab === "function" ? newTab : () => newTab;
   const {create, remove} = tabs;
@@ -334,7 +339,9 @@ function keepsEmptiedWindows(h, newTab) {
     Object.assign(h.firefox.tabs.get(made.id), {url: "about:blank", status: "loading"});
     setTimeout(() => {
       const item = h.firefox.tabs.get(made.id);
-      if (item?.url === "about:blank") Object.assign(item, {url: pageOf(), status: "complete"});
+      if (item?.url !== "about:blank") return;
+      const url = pageOf();
+      Object.assign(item, {url, status: isSlow && !h.isLoaded ? "loading" : "complete"});
     }, 5);
     return made;
   };
@@ -451,6 +458,8 @@ test("a page of the extension that has the new tab page stays, and so does a new
     };
     await h.run();
     await h.background.idle();
+    // It waits longest for a page that loads.
+    await until(() => h.firefox.windowTabs(spare).length < 2);
     assert.deepEqual(
       h.firefox.windowTabs(spare).map(({id}) => id),
       [used.id],
@@ -487,6 +496,79 @@ for (const [user, kind] of MOMENTS) {
         `${moment}`,
       );
       if (user !== closesWindow) assert.ok(urls.has(MINE), `${moment}: the page is there`);
+      next = Math.max(moment + 1, state.doneAt);
+    }
+  });
+}
+
+// The pages load until `finish`.
+const slowSpare = async () => {
+  const h = await SCENARIOS["opening a context closes the blank window that parking left"]();
+  keepsEmptiedWindows(h, NEW_TAB_PAGES["a page that goes on to a site"], true);
+  const [spare] = h.firefox.windows.keys();
+  const finish = () => {
+    h.isLoaded = true;
+    for (const tab of h.firefox.tabs.values()) tab.status = "complete";
+  };
+  return {h, spare, finish};
+};
+
+test("a spare window whose new tab goes to a slow site closes once the page has loaded (#482)", async () => {
+  const {h, spare, finish} = await slowSpare();
+  assert.equal((await h.run()).ok, true);
+  assert.equal(h.firefox.windows.has(spare), true, "nothing else waits for it");
+  // Another request meanwhile.
+  assert.equal((await h.request("context.open", {contextId: "trip"})).ok, true);
+  finish();
+  await until(() => !h.firefox.windows.has(spare));
+  assert.equal(h.firefox.windows.has(spare), false);
+  assert.equal(h.firefox.windows.size, 2);
+});
+
+test("a spare window that was used while its page loaded stays, without the tabs opened to compare (#482)", async () => {
+  const uses = {
+    "the user goes there": (h, spare) => {
+      for (const win of h.firefox.windows.values()) win.focused = win.id === spare;
+    },
+    "a pin": (_h, _spare, tab) => {
+      tab.pinned = true;
+    },
+    "another page": (_h, _spare, tab) => {
+      tab.url = MINE;
+    },
+    "a page that loads for ever": () => {},
+  };
+  for (const [what, use] of Object.entries(uses)) {
+    const {h, spare, finish} = await slowSpare();
+    await h.run();
+    const [{id}] = h.firefox.windowTabs(spare);
+    use(h, spare, h.firefox.tabs.get(id));
+    if (what !== "a page that loads for ever") finish();
+    const left = () => h.firefox.windowTabs(spare).map(tab => tab.id);
+    await until(() => left().length < 2);
+    await wait(20);
+    assert.deepEqual(left(), [id], what);
+  }
+});
+
+for (const user of [opensPage, goesToPage]) {
+  test(`new tabs go to a slow site, and the user ${user.what}: nothing is lost, whatever the moment (#482)`, async () => {
+    let next;
+    for (let moment = 0; ; moment = next) {
+      const {h, spare, finish} = await slowSpare();
+      const act = async () => {
+        const [first] = h.firefox.windowTabs(spare);
+        if (user !== goesToPage || !first?.url.startsWith("https://home")) return user.act(h);
+        Object.assign(h.firefox.tabs.get(first.id), {url: MINE, title: "Mine", status: "complete"});
+      };
+      const state = watch(h, moment, {...user, act});
+      await h.run();
+      finish();
+      await until(() => h.firefox.windowTabs(spare).length < 2 || state.done);
+      await wait(10);
+      await h.background.idle();
+      if (!state.done) break;
+      assert.ok(places(h).urls.has(MINE), `${moment}: the page is there`);
       next = Math.max(moment + 1, state.doneAt);
     }
   });

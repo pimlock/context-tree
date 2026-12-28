@@ -5510,5 +5510,66 @@
   },
   "error_fileNotStored": {
     "message": "The contexts could not be stored, for example because the disk is full. Nothing was changed."
+  },
+  "error_savedPagesNewer": {
+    "message": "Saved pages that are newer than those in this window would be replaced: $COUNT$. To decide, park it in the sidebar or the palette.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkMissingTabs_one": {
+    "message": "$COUNT$ saved tab isn't open in this window:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkMissingTabs_other": {
+    "message": "$COUNT$ saved tabs aren't open in this window:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkNewerPages_one": {
+    "message": "The saved page of $COUNT$ tab is newer than the one in this window:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "parkNewerPages_other": {
+    "message": "The saved pages of $COUNT$ tabs are newer than those in this window:",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "keepNewerPages_one": {
+    "message": "Keep the newer page"
+  },
+  "keepNewerPages_other": {
+    "message": "Keep the newer pages"
+  },
+  "parkLosesRest": {
+    "message": "What you don't keep is lost, and you cannot undo this."
+  },
+  "keepTabsAndPages": {
+    "message": "Keep these tabs and pages"
+  },
+  "parkAsItIs": {
+    "message": "Park as it is"
+  },
+  "switchAsItIs": {
+    "message": "Switch as it is"
+  },
+  "archiveAsItIs": {
+    "message": "Archive as it is"
   }
 }

@@ -110,7 +110,6 @@ export default async function parkOlderWindow(ctx) {
     return ids.map(id => document.getElementById(id).innerText).join(" ");
   });
   assert.ok(spoken.includes(await lossText(LATER.length)), spoken);
-  assert.ok(spoken.includes(await message("parkReplacesPages")), spoken);
   for (const title of LATER.slice(0, 5)) assert.ok(spoken.includes(title), title);
   assert.ok(!spoken.includes(LATER[5]), "the sixth is only counted");
   assert.match(await ctx.focused(sidebar), /value=cancel|Cancel|Anuluj/);
