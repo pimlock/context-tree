@@ -3,16 +3,21 @@ name: Tag release
 # Tags the head of main with the next version, then starts the Release workflow for it.
 # Nothing is committed to main: the tag is the version.
 # Actions -> Tag release -> Run workflow. "auto" picks the version from Conventional Commits
-# since the last tag: a breaking change (feat!: or BREAKING CHANGE:) is major, or minor before 1.0.0,
-# feat is minor, and anything else is patch.
+# since the last stable tag: a breaking change (feat!: or BREAKING CHANGE:) is major, or minor before 1.0.0,
+# feat is minor, and anything else is patch. "preview" tags a preview, X.Y.Z.N, for the people who installed one.
+# To promote a preview to a stable version, give its tag: the new tag then goes on the same commit instead of the head of main.
 on:
   workflow_dispatch:
     inputs:
       bump:
         description: Version bump
         type: choice
-        options: [auto, patch, minor, major]
+        options: [auto, patch, minor, major, preview]
         default: auto
+      from:
+        description: Promote this preview to a stable version, such as v0.35.0.2 (empty for the head of main)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       actions: write
     env:
       BUMP: ${{ inputs.bump }}
+      FROM: ${{ inputs.from }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,11 +54,12 @@ jobs:
       - name: Tag and push
         id: tag
         run: |
-          version="$(node scripts/release.js next-version "$BUMP")"
+          set -o pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          scripts/release.sh "$version" --push
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          scripts/release.sh "$BUMP" ${FROM:+--from "$FROM"} --push | tee release.log
+          version="$(sed -n 's/^Releasing \([0-9.]*[0-9]\).*/\1/p' release.log)"
+          echo "version=${version:?}" >> "$GITHUB_OUTPUT"
       - name: Start the Release workflow
         env:
           VERSION: ${{ steps.tag.outputs.version }}

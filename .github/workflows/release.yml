@@ -7,6 +7,9 @@ name: Release
 # AMO lists the version in Firefox's add-on store, and Firefox updates it from there. updates.json is for people who still
 # have a version from before the store: it leads them to the store's file, which has no update_url.
 #
+# A vX.Y.Z.N tag is a preview. AMO only signs it, as unlisted. It becomes a pre-release on GitHub, which "latest" leaves out,
+# and goes in updates-preview.json, where only installed previews look. There is no context-tree binary for it.
+#
 # AMO can approve a version within minutes, or take hours or days. The sign job uploads and waits up to 10 minutes. After
 # that the run ends successfully without publishing anything, and .github/workflows/collect.yml re-runs this workflow with
 # collect_only until AMO approves or rejects the version. A newer upload cancels a version that still waits.
@@ -78,6 +81,7 @@ jobs:
     outputs:
       version: ${{ steps.amo.outputs.version }}
       status: ${{ steps.amo.outputs.status }}
+      channel: ${{ steps.amo.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +101,8 @@ jobs:
         run: |
           version="$(node scripts/release.js tag-version "$TAG")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          channel="$(node scripts/release.js channel "$TAG")"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
           out="dist/context_tree-$version.xpi"
           mkdir -p dist
           status="$(node scripts/amo.js collect "$version" "$out")"
@@ -152,9 +158,13 @@ jobs:
     timeout-minutes: 10
     env:
       VERSION: ${{ needs.sign.outputs.version }}
+      CHANNEL: ${{ needs.sign.outputs.channel }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # For the tag before this one.
+          fetch-depth: 0
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.12.5
@@ -174,11 +184,21 @@ jobs:
           else
             # GitHub puts its own list of changes below the notes.
             node scripts/release.js notes "$TAG" > notes.md
-            gh release create "$TAG" "${files[@]}" --verify-tag --title "Context Tree $VERSION" \
-              --notes-file notes.md --generate-notes
+            options=(--title "Context Tree $VERSION")
+            if [ "$CHANNEL" = preview ]; then
+              options=(--title "Context Tree $VERSION (preview)" --prerelease --latest=false)
+            fi
+            # Without it, GitHub lists only the changes since the last preview for a stable version too.
+            previous="$(node scripts/release.js previous-tag "$TAG")"
+            gh release create "$TAG" "${files[@]}" --verify-tag "${options[@]}" \
+              --notes-file notes.md --generate-notes ${previous:+--notes-start-tag "$previous"}
           fi
       - name: Add the version and its release notes to updates.json
         run: |
+          updates=updates.json
+          if [ "$CHANNEL" = preview ]; then
+            updates=updates-preview.json
+          fi
           xpi="context_tree-$VERSION.xpi"
           sha256="$(sha256sum "dist/$xpi" | cut -d' ' -f1)"
           link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$xpi"
@@ -189,10 +209,10 @@ jobs:
             git fetch --quiet origin gh-pages
             git worktree remove --force pages 2>/dev/null || true
             git worktree add --quiet --detach pages origin/gh-pages
-            node scripts/release.js add-update pages/updates.json "$VERSION" "$link" "$sha256"
-            git -C pages add updates.json release-notes
+            node scripts/release.js add-update "pages/$updates" "$VERSION" "$link" "$sha256"
+            git -C pages add "$updates" release-notes
             if git -C pages diff --cached --quiet; then
-              echo "updates.json already lists $VERSION."
+              echo "$updates already lists $VERSION."
               exit 0
             fi
             git -C pages commit --quiet -m "updates: $VERSION"
@@ -202,15 +222,16 @@ jobs:
             echo "gh-pages moved; retrying ($attempt)."
             sleep 5
           done
-          echo "::error::Could not push updates.json."
+          echo "::error::Could not push $updates."
           exit 1
 
   bridge:
     name: Release the context-tree binary
     # Only once the signed extension is published, in the tag run or in the collect_only run after an AMO review,
     # so the binary and the cask never point at a release whose extension AMO may still reject.
-    needs: publish
-    if: always() && needs.publish.result == 'success'
+    # A preview has none: it works with the binary of the last stable version.
+    needs: [sign, publish]
+    if: always() && needs.publish.result == 'success' && needs.sign.outputs.channel == 'stable'
     runs-on: ubuntu-latest
     # One at a time and in order, so that an older version does not write the Homebrew cask after a newer one. Without
     # queue: max, GitHub would cancel all but the last one that waits, and its release would have no binary.
