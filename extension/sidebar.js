@@ -647,6 +647,8 @@ async function saveNote() {
 
 // Asks for the note and archives this window's context, which closes the window.
 let archiveDraft;
+// What the open question says that would go. The sidebar can learn of more meanwhile, which the user has not agreed to.
+let archiveLoss;
 const archiveKey = $("archive-key");
 function showArchiveDialog() {
   showNamed($("archive-title"), t("archiveTitle", "{0}"), savedContextName);
@@ -655,6 +657,7 @@ function showArchiveDialog() {
   const plan = archivePlan();
   $("archive-hint").textContent = archiveHint(savedContextArchive?.windows);
   const loss = parkLoss(plan);
+  archiveLoss = loss;
   showParkLoss($("archive-loss"), loss, () => openMissingTabs($("archive-dialog"), plan.windowId));
   const confirm = $("archive-confirm");
   showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")]);
@@ -676,7 +679,7 @@ async function archiveThisContext(keeps = false) {
   const params = {
     contextId: savedContextId,
     note: $("archive-note").value,
-    ...parkLossParams(parkLoss(archivePlan()), keeps),
+    ...parkLossParams(archiveLoss, keeps),
   };
   let isStale = false;
   $("archive-dialog").close();
@@ -2782,17 +2785,24 @@ function scheduleRender() {
   );
 }
 
-// For changes in other windows. This one shows little of them, such as the number of tabs in "Move to", and only to a user
-// who works in it. All sidebars wait in the background's one queue, so with many windows, a refresh in each of them held
+// For changes in other windows. This one shows little of them, such as the number of tabs in "Move to" and what parking
+// would lose, and only to a user who works in it. All sidebars wait in the background's one queue, so with many windows, a refresh in each of them held
 // up the window with the focus. The others refresh when they get it.
 function scheduleOthersRender() {
   othersChanged = true;
   if (focusedWindowId === undefined || focusedWindowId === windowId) scheduleRender();
 }
 
-// What the background stores when a tab closes, a context is saved or a window gets the focus.
+// What the background stores when tabs close or come back, a context is saved or a window gets the focus.
 const CONTEXT_KEYS = ["contexts.v1", "contextUsage.v1"];
-const OTHERS_KEYS = new Set([...CONTEXT_KEYS, "actionAnalytics.v1", "closedTabParents.v1"]);
+const OTHERS_KEYS = new Set([
+  ...CONTEXT_KEYS,
+  "actionAnalytics.v1",
+  "branchUndo.v1",
+  "closedGroups.v1",
+  "closedTabParents.v1",
+  "emptiedContexts.v1",
+]);
 
 // Whether what was stored is about this window. A window without a context can have got one of those that changed.
 function isAboutThisWindow(changes) {
@@ -2969,13 +2979,13 @@ function showContainers() {
   renderTree(lastTree);
 }
 
-// Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. Resolves to "park",
-// "keep" or "" for no.
-function confirmPark(name, explains) {
+// Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. `loss`: what goes.
+// Resolves to "park", "keep" or "" for no.
+function confirmPark(name, explains, loss) {
   const dialog = $("park-dialog");
   showNamed($("park-title"), t("paletteParkTitle", "{0}"), name);
-  showParkLoss($("park-loss"), savedContextLoss, () => openMissingTabs(dialog));
-  showParkChoices($("park-confirm"), $("park-keep"), savedContextLoss, [t("parkContext"), t("parkAsItIs")]);
+  showParkLoss($("park-loss"), loss, () => openMissingTabs(dialog));
+  showParkChoices($("park-confirm"), $("park-keep"), loss, [t("parkContext"), t("parkAsItIs")]);
   $("park-description").hidden = !explains;
   dialog.returnValue = "";
   return new Promise(resolve => {
@@ -3000,8 +3010,10 @@ async function saveContext(closing) {
   }
   savingContext = true;
   const ask = closing && (await ParkConfirmPreference.load().catch(() => true));
-  const asks = ask || (closing && hasParkLoss(savedContextLoss));
-  const answer = asks ? await confirmPark(name, ask) : "park";
+  // The answer is about what the question says. When more would go by then, the background refuses, and it is asked again.
+  const loss = savedContextLoss;
+  const asks = ask || (closing && hasParkLoss(loss));
+  const answer = asks ? await confirmPark(name, ask, loss) : "park";
   if (!answer) {
     savingContext = false;
     updateSaveButtons();
@@ -3013,7 +3025,7 @@ async function saveContext(closing) {
   let isStale = false;
   await action(async () => {
     try {
-      const agreed = closing ? parkLossParams(savedContextLoss, answer === "keep") : {};
+      const agreed = closing ? parkLossParams(loss, answer === "keep") : {};
       const save = async () => {
         if (closing || !savedContextId) return await call(closing ? "context.park" : "context.bind", {name, ...agreed});
         await call("context.rename", {contextId: savedContextId, name});

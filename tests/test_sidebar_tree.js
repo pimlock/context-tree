@@ -2282,6 +2282,54 @@ test("the Park button asks again when the background finds saved tabs to lose th
   assert.equal(page.document.getElementById("status").textContent, "Parked “Work”.");
 });
 
+for (const kind of ["park", "archive"]) {
+  test(`the ${kind} question answers for the tabs that it names, and is asked again when more would go by then`, async () => {
+    const contexts = [{id: "work", windowId: 7, name: "Work", drops: []}];
+    const method = `context.${kind}`;
+    const page = sidebar({
+      contexts,
+      replies: {
+        [method]: ({drops = []}) => {
+          if (!drops.length) throw Object.assign(new Error("2"), {code: "savedTabsNotOpen", params: ["2"]});
+          return {id: "work", saved: true};
+        },
+      },
+    });
+    const get = id => page.document.getElementById(id);
+    const {answer} = parkDialog(page);
+    let asked = 0;
+    get("archive-dialog").showModal = () => asked++;
+    get("archive-dialog").close = () => {};
+    const sent = () =>
+      structuredClone(page.messages.filter(message => message.method === method).map(({params}) => ({...params})));
+    page.run("windowId = 7");
+    await page.run("render()");
+    const parking = kind === "park" ? page.run("saveContext(true)") : page.run("showArchiveDialog()");
+    await settle();
+    assert.equal(get(`${kind}-loss`).hidden, true);
+
+    // The sidebar learns of the tabs while the question is open, which still doesn't name them.
+    contexts[0].drops = lostTabs(2);
+    await page.run("render()");
+    assert.equal(get(`${kind}-loss`).hidden, true);
+    if (kind === "park") await answer("park");
+    else await page.run("archiveThisContext()");
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(sent().length, 1);
+    assert.equal(sent()[0].drops, undefined, "the user has not agreed to lose any");
+    assert.match(get(`${kind}-loss`).textContent, /^2 saved tabs aren't open in this window\./);
+
+    if (kind === "park") {
+      await answer("park");
+      await parking;
+    } else {
+      assert.equal(asked, 2);
+      await page.run("archiveThisContext()");
+    }
+    assert.deepEqual(sent().at(-1).drops, ["x1", "x2"]);
+  });
+}
+
 test("archiving an older window names the saved tabs that would go (#423)", async () => {
   const page = sidebar({
     contexts: [{id: "work", windowId: 7, name: "Work", note: "Plan", drops: lostTabs(2)}],

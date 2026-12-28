@@ -97,6 +97,9 @@ const elsewhere = {
   "a window closes": ({windows}) => windows.onRemoved.fire(OTHER),
   "the closed tabs' parents are stored": ({store}) => store({"closedTabParents.v1": {newValue: []}}),
   "a window gets the focus": ({store}) => store({"contextUsage.v1": {oldValue: {}, newValue: {other: 1}}}),
+  "a branch closes": ({store}) => store({"branchUndo.v1": {newValue: {}}}),
+  "a tab of a group closes": ({store}) => store({"closedGroups.v1": {newValue: []}}),
+  "a context without pages is saved": ({store}) => store({"emptiedContexts.v1": {newValue: []}}),
   "another context is saved": ({store}) =>
     store({
       [CONTEXTS]: {
