@@ -39,6 +39,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 - **A field that has nothing to say is left out**, such as `note` without a note, or `pinned` for a tab that isn't.
 - **IDs are whole numbers from 1.** They only connect things: those of tabs and groups within one context, those of containers in the whole file. What is loaded gets new IDs.
 - **Times** are written as `2026-08-01T09:30:00.000Z`. When a name or note was last changed is not in the file: what is loaded has no older state to compare it with.
+- **A file over 40 MB** is written without line breaks and spaces.
 - **Texts** can have up to 10,000 characters, and addresses up to 2 million. A file can have up to 50 MB, 5,000 contexts and 50,000 tabs.
 
 ## The file
@@ -73,8 +74,13 @@ The file is JSON in UTF-8. This is version 1 of the format:
 | `name` | No | The name that the user gave the tab |
 | `note` | No | The note of the tab |
 | `pinned`, `collapsed`, `selected` | No | `true` if it is |
+| `savedPage` | No | `true` for a page of another add-on that is from another browser profile. It opens as a **Saved page** |
 | `group`, `container` | No | The `id` of its tab group and container |
 | `openedAt`, `lastViewedAt` | No | Times |
+
+## Pages of other add-ons
+
+Their addresses, such as `moz-extension://…/page.html`, are different in each browser profile, and nothing in the file says which one it is from. Context Tree keeps a list of the add-ons whose pages it saved to a file, in its own storage. A page of any other add-on opens as a [**Saved page**](https://pimlock.github.io/context-tree/guides/contexts.md#what-a-parked-context-keeps), unless a tab here has a page of the same add-on. An add-on's background page always does.
 
 ## What Context Tree puts right
 
