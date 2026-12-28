@@ -209,6 +209,11 @@ jobs:
     needs: publish
     if: always() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
+    # One at a time and in order, so that an older version does not write the Homebrew cask after a newer one. Without
+    # queue: max, GitHub would cancel all but the last one that waits, and its release would have no binary.
+    concurrency:
+      group: release-binary
+      queue: max
     # Holds HOMEBREW_TAP_TOKEN and the optional MACOS_* signing secrets.
     environment: release
     permissions:

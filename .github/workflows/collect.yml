@@ -2,7 +2,7 @@ name: Collect signed release
 
 # Publishes releases that AMO held for review. Finds release tags newer than the latest GitHub Release
 # whose last Release run succeeded without publishing (AMO was still reviewing), and re-runs Release on
-# the oldest one with collect_only. That run downloads the signed file if AMO approved it, and publishes it.
+# one of them, in turns, with collect_only. That run downloads the signed file if AMO approved it, and publishes it.
 # This job never sees the AMO credentials; the dispatched Release run gets them from the tag-only
 # release environment. Runs every 6 hours, or by hand after AMO emails that review is done.
 on:
@@ -43,25 +43,32 @@ jobs:
             echo "No release is awaiting AMO review."
             exit 0
           fi
+          waiting=""
           for tag in $pending; do
-            last="$(gh run list --workflow release.yml --branch "$tag" --limit 1 \
-              --json status,conclusion --jq 'if length == 0 then "" else .[0] | "\(.status) \(.conclusion)" end')"
-            case "$last" in
+            last="$(gh run list --workflow release.yml --branch "$tag" --limit 1 --json status,createdAt,conclusion \
+              --jq 'if length == 0 then "" else .[0] | "\(.status) \(.createdAt) \(.conclusion)" end')"
+            read -r status created conclusion <<< "$last" || true
+            case "$status $conclusion" in
               "completed success")
-                gh workflow run release.yml --ref "$tag" -f collect_only=true
-                echo "Started Release for $tag to collect the signed file." | tee -a "$GITHUB_STEP_SUMMARY"
-                # One at a time, so that a newer version is never overtaken by an older one, as in the Homebrew cask.
-                break
+                waiting+="$created $tag"$'\n'
                 ;;
-              "")
+              " ")
                 echo "$tag has no Release run yet. Skipping."
                 ;;
               "completed "*)
-                echo "::warning::The last Release run for $tag ended with '${last#completed }'. Fix it, then run Release on $tag by hand."
+                echo "::warning::The last Release run for $tag ended with '$conclusion'. Fix it, then run Release on $tag by hand."
                 ;;
               *)
-                echo "A Release run for $tag is $last. Newer tags wait for it."
-                break
+                echo "A Release run for $tag is $status. Nothing is started until it is done."
+                exit 0
                 ;;
             esac
           done
+          if [ -z "$waiting" ]; then
+            exit 0
+          fi
+          # One at a time, so that two versions are not published at once. The one that was looked at longest ago comes first:
+          # they take turns, and one in a long review does not hold up the others.
+          tag="$(sort <<< "${waiting%$'\n'}" | head -n 1 | cut -d' ' -f2)"
+          gh workflow run release.yml --ref "$tag" -f collect_only=true
+          echo "Started Release for $tag to collect the signed file." | tee -a "$GITHUB_STEP_SUMMARY"
