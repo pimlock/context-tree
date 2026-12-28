@@ -24,20 +24,30 @@ function forgetAddress(tabId) {
 
 // While a tab waits, Firefox titles it with the address that it loads. Another address than the known one means that the
 // user went elsewhere in the tab, and only the site's answer tells where exactly.
-function forgetReplacedAddress({id, url, title}) {
+function forgetReplacedAddress({id, url, title, pendingUrl}) {
   const address = knownAddress({id, url});
+  if (address && pendingUrl && !isSameAddress(pendingUrl, address)) return forgetAddress(id);
   if (!address || !ADDRESS_TITLE.test(title ?? "") || isAddressTitle(title, address)) return;
   if (title !== pageTitles.get(id)?.title) forgetAddress(id);
 }
 
-function knownAddress({id, url}, addresses = openedAddresses) {
-  return BLANK_URL.test(url) ? addresses.get(id) : undefined;
+// Whether two addresses are the same, also when Chrome tries a site's secure one first.
+function isSameAddress(one, other) {
+  const secure = url => url.replace(/^http:/, "https:");
+  return isUrlTitle(secure(one), secure(other));
+}
+
+// Chrome tells where the tab is going. Another address there means that the user went elsewhere since.
+function knownAddress({id, url, pendingUrl}, addresses = openedAddresses) {
+  const address = !url || BLANK_URL.test(url) ? addresses.get(id) : undefined;
+  return address && pendingUrl && !isSameAddress(pendingUrl, address) ? undefined : address;
 }
 
 // Whether the tab has an address that Firefox does not report. Just after a tab opens, Firefox 140 still calls it
-// complete, so its title counts too. By its title, a link's tab that was stopped or unloaded before its site answered still
+// complete, so its title counts too. Chrome gives it an empty URL, and tells where it goes as `pendingUrl`. By its title, a link's tab that was stopped or unloaded before its site answered still
 // waits: it loads when it is reloaded or selected.
 function awaitsSite({url, status, title}) {
+  if (url === "") return status === "loading";
   return BLANK_URL.test(url) && (status === "loading" || ADDRESS_TITLE.test(title ?? ""));
 }
 
@@ -53,8 +63,8 @@ function withKnownAddresses(nodes, addresses) {
 
 // The first tabs' titles, for a message.
 function tabNames(tabs) {
-  const names = tabs.slice(0, 3).map(({title, url}) => {
-    const name = title || url;
+  const names = tabs.slice(0, 3).map(({title, url, pendingUrl}) => {
+    const name = title || pendingUrl || url;
     return name.length > 60 ? `${name.slice(0, 60)}…` : name;
   });
   return names.join(", ") + (tabs.length > names.length ? ", …" : "");

@@ -29,7 +29,9 @@ async function page(session = {}) {
       },
     },
   });
-  vm.runInContext(readFileSync(join(__dirname, "../extension/drafts.js"), "utf8"), context);
+  for (const file of ["storage-changes.js", "drafts.js"]) {
+    vm.runInContext(readFileSync(join(__dirname, "../extension", file), "utf8"), context);
+  }
   await vm.runInContext("Drafts.ready", context);
   const open = (...args) => {
     context.args = args;

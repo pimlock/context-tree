@@ -18,6 +18,9 @@ const CONTEXTS_FILE = Object.freeze({
   maxTabs: 50000,
   // Walks down a tree call themselves once for each level. No tree that someone made is this deep.
   maxLevels: 1000,
+  // A file longer than this is written without line breaks and spaces, which leaves room up to the limit: whatever was
+  // loaded can be saved and loaded again.
+  readableBytes: 40 * 1024 * 1024,
   // Each object and list takes memory, also one that no version of the format has.
   maxNesting: 100,
   maxObjects: 1000000,
@@ -97,6 +100,7 @@ const CONTEXTS_FILE_SCHEMA = {
         container: FILE_ID,
         openedAt: FILE_TIME,
         lastViewedAt: FILE_TIME,
+        savedPage: {type: "boolean"},
       },
     },
   },
@@ -133,8 +137,8 @@ function fileUrl(url) {
   return address.startsWith(root) ? `context-tree:/${address.slice(root.length)}` : url;
 }
 
-// Whether a saved tab is blank, or has no address as in Chrome, only because its site had not answered. `waiting` has the IDs of tabs that wait now. Such a
-// tab is not written, as an empty tab in its place would look right.
+// Whether a saved tab is blank, or has no address as in Chrome, only because its site had not answered. `waiting` has the
+// IDs of tabs that wait now. Such a tab is not written, as an empty tab in its place would look right.
 function lacksAddress(node, waiting) {
   if (!node.url) return true;
   return BLANK_URL.test(node.url) && (waiting.has(node.id) || ADDRESS_TITLE.test(savedPageTitle(node) ?? ""));
@@ -173,6 +177,7 @@ function fileContext(saved, containerIds, {lastUsedAt, waiting = new Set()} = {}
         container: containerIds.get(node.cookieStoreId),
         openedAt: fileTime(node.openedAt),
         lastViewedAt: fileTime(node.lastUsedAt),
+        savedPage: node.elsewhere,
       }),
     ),
   });
@@ -228,7 +233,9 @@ function readUrl(url) {
   // An address that would run a script is none that a tab can have.
   if (!URL.canParse(url) || new URL(url).protocol === "javascript:") return null;
   // A tab whose "Saved page" would have too long an address would keep its whole context from opening.
-  return URL.canParse(openableUrl({url})) ? ownPageUrl(url) : null;
+  if (!URL.canParse(openableUrl({url}))) return null;
+  // Firefox opens only this spelling, and only this one is recognized as a page of another add-on.
+  return isOtherAddonPage(new URL(url).href) ? new URL(url).href : ownPageUrl(url);
 }
 
 // Whether the text has more in it, or deeper, than any file with contexts. JSON.parse can need gigabytes for that.
@@ -309,7 +316,14 @@ async function readContextsFile(file) {
     return contexts;
   };
   const contexts = await read(file.contexts);
-  return {savedAt: file.savedAt, containers, contexts, archive: await read(file.archive), problems};
+  return {
+    savedAt: file.savedAt,
+
+    containers,
+    contexts,
+    archive: await read(file.archive),
+    problems,
+  };
 }
 
 // The name as the user could have given it, or "" when nothing of it shows.
@@ -394,6 +408,7 @@ function readTab(tab, url, groups, containerIds) {
     openedAt: readTime(tab.openedAt),
     lastUsedAt: readTime(tab.lastViewedAt),
     container: containerIds.has(tab.container) ? tab.container : null,
+    ...(tab.savedPage === true && isOtherAddonPage(url) && {elsewhere: true}),
     ...(tab.pinned !== true && groups.has(tab.group) && {groupId: tab.group}),
   };
 }
@@ -439,7 +454,7 @@ function flattened(tree) {
 
 // What tells whether two contexts are the same to the user: everything but the name, the times, and which tab is
 // selected, which change with every look at a tab. Tabs of Settings don't count, as the palette opens one in the window to
-// save or load a file. `containers` are the ones that the IDs in its tabs mean.
+// save or load a file. `containers` are the ones that the IDs in its tabs mean. Any other ID counts as no container.
 function contextFingerprint({note, groups, tabs: all}, containers) {
   const settings = browser.runtime.getURL("options.html");
   const own = new Set(

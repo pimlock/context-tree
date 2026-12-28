@@ -43,6 +43,7 @@
   "background": {
     "scripts": [
       "errors.js",
+      "storage-changes.js",
       "data-consent.js",
       "context-names.js",
       "drafts.js",

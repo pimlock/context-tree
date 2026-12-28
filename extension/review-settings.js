@@ -125,7 +125,7 @@ document.getElementById("review-deselect-all").onclick = () => {
 };
 document.getElementById("review-revoke").onclick = () => changeReviewAccess("revoke", {}, t("reviewRevoked"));
 document.getElementById("review-cancel").onclick = () => changeReviewAccess("cancel", {}, t("reviewCanceled"));
-browser.storage.onChanged.addListener(changes => {
+watchStorage(changes => {
   if (changes["reviewAccess.v1"] && !updatingReview) refreshReviewAccess();
 });
 refreshReviewAccess();

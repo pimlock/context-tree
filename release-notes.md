@@ -6,6 +6,9 @@ You don't have to do anything for this update.
 - When you park, switch or archive in a window that is older than its context, Context Tree asks before it replaces newer pages. You can keep them.
 
 ## Fixed
+- Saving takes far less memory when you have thousands of tabs, most of all while Settings or the sidebar is open.
+- If you load the same file with contexts twice, Context Tree now also recognizes the contexts whose containers are missing.
+- A page of another add-on opens as a **Saved page** when its file comes from another computer, instead of an empty tab.
 - After a crash, Firefox can bring a window back without the last names and notes you gave tabs and tab groups, or with one you deleted. Context Tree now puts your latest ones back.
 - When a context is open in two windows, or you park one that is older, the name or note you changed last is kept.
 - An update no longer drops a name or note that you typed but didn't save. It waits until you save or discard it, for a day at most. This helps from the next update on.

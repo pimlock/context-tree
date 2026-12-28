@@ -48,6 +48,7 @@
     {
       "includes": [
         "extension/errors.js",
+        "extension/storage-changes.js",
         "extension/data-consent.js",
         "extension/context-names.js",
         "extension/drafts.js",
@@ -469,7 +470,9 @@
           "canReopen",
           "freeNames",
           "lacksAddress",
-          "CONTEXTS_FILE"
+          "CONTEXTS_FILE",
+          "isOtherAddonPage",
+          "watchStorage"
         ]
       }
     },
@@ -477,6 +480,7 @@
       "includes": [
         "extension/**/*.js",
         "!extension/errors.js",
+        "!extension/storage-changes.js",
         "!extension/data-consent.js",
         "!extension/context-names.js",
         "!extension/drafts.js",
@@ -632,7 +636,8 @@
           "watchOpenTabs",
           "withFailure",
           "writeTabLinks",
-          "CONTEXTS_FILE"
+          "CONTEXTS_FILE",
+          "watchStorage"
         ]
       }
     },
@@ -716,7 +721,8 @@
         "extension/tab-stats.js",
         "extension/tab-tree.js",
         "extension/undo.js",
-        "extension/closed-places.js"
+        "extension/closed-places.js",
+        "extension/storage-changes.js"
       ],
       "linter": {
         "rules": {

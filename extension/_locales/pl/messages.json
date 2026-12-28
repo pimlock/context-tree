@@ -6327,6 +6327,12 @@
   "fileHereArchived": {
     "message": "już jest w archiwum"
   },
+  "fileHereWithoutContainers": {
+    "message": "już tu jest, bez swoich kontenerów"
+  },
+  "fileHereArchivedWithoutContainers": {
+    "message": "już jest w archiwum, bez swoich kontenerów"
+  },
   "fileNewName": {
     "message": "otrzyma nazwę „$NAME$”",
     "placeholders": {
