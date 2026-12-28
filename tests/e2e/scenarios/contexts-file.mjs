@@ -280,8 +280,21 @@ export default async function contextsFile(ctx) {
   await page.waitForSelector("#contexts-file-panel .actions button:only-child");
   await choose("travel.json", JSON.stringify(travel));
   await until("it is here", async () => (await rows())[0]?.[2] === false);
-  assert.ok((await rows())[0][1].includes(here));
+  assert.ok((await rows())[0][1].includes(await message("fileHereWithoutContainers")));
   await ctx.shot(page, "loaded-before");
+  const slim = await ctx.openExtensionPage("options.html#tabs", {width: 200, height: 900});
+  const settings = page;
+  page = slim;
+  await page.waitForSelector("#contexts-file-input");
+  await choose("travel.json", JSON.stringify(travel));
+  await preview();
+  await page.$eval("#contexts-file-panel", panel => panel.scrollIntoView());
+  await ctx.shot(page, "loaded-before-200");
+  const isWide = await page.$eval("#contexts-file-panel", panel => panel.scrollWidth > panel.clientWidth + 1);
+  assert.equal(isWide, false);
+  await page.close();
+  page = settings;
+  await ctx.refocus(page);
   const later = await ctx.call(page, "context.open", {contextId: (await byName("Reading later")).id});
   const addressOf = () =>
     page.evaluate(async open => (await browser.tabs.query({windowId: open, active: true}))[0].url, later.windowId);

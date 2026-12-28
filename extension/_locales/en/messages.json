@@ -5199,6 +5199,12 @@
   "fileHereArchived": {
     "message": "already in the archive"
   },
+  "fileHereWithoutContainers": {
+    "message": "already here, without its containers"
+  },
+  "fileHereArchivedWithoutContainers": {
+    "message": "already in the archive, without its containers"
+  },
   "fileNewName": {
     "message": "will be named “$NAME$”",
     "placeholders": {

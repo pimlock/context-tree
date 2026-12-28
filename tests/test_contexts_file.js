@@ -892,6 +892,63 @@ test("a file from elsewhere: a page of another add-on opens if that add-on has a
   assert.equal(other.context("Other (2)").tabs[1].elsewhere, true);
 });
 
+test("a page of another add-on: its background page never opens, and capitals in its address change nothing", async () => {
+  const s = await setup();
+  s.firefox.openWindow([{url: "moz-extension://0f3c/other.html", active: true}]);
+  // As Firefox does; Node keeps the capitals of the host.
+  s.h.run(`URL = class extends URL {
+    get hostname() { return super.hostname.toLowerCase(); }
+    get href() { return super.href.toLowerCase(); }
+  }`);
+  const urls = [
+    "moz-extension://0f3c/_generated_background_page.html",
+    "moz-extension://0f3c/%5Fgenerated_background_page.html#x",
+    "moz-extension://0f3c//_generated_background_page.html?x",
+    "MOZ-EXTENSION://0F3C/page.html",
+    "MOZ-EXTENSION://0AAA/page.html",
+  ];
+  await s.load(fileOf([{name: "Add-ons", tabs: urls.map((url, index) => page(index + 1, {url}))}]));
+  const {tabs} = s.context("Add-ons");
+  assert.deepEqual(
+    tabs.slice(3).map(({url, elsewhere}) => [url, elsewhere === true]),
+    [
+      ["moz-extension://0f3c/page.html", false],
+      ["moz-extension://0aaa/page.html", true],
+    ],
+  );
+  const {windowId} = await s.ok("context.open", {contextId: s.context("Add-ons").id});
+  const opened = s.firefox.windowTabs(windowId).map(({url}) => url);
+  assert.equal(opened[3], "moz-extension://0f3c/page.html");
+  for (const index of [0, 1, 2, 4]) assert.match(opened[index], /\/placeholder\.html#/);
+});
+
+test("in Chrome, a tab that went elsewhere before its first page answered does not get the first address", async () => {
+  const s = await setup({
+    contexts: {trip: {id: "trip", name: "Trip", tabs: [tab("a", null, {active: true}), tab("b")]}},
+  });
+  const {windowId} = await s.ok("context.open", {contextId: "trip"});
+  const [, second] = s.firefox.windowTabs(windowId);
+  const waiting = s.firefox.tabs.get(second.id);
+  Object.assign(waiting, {
+    url: "",
+    title: "",
+    status: "loading",
+    discarded: false,
+    pendingUrl: "https://example.com/b",
+  });
+  assert.deepEqual((await s.save()).problems.list, [], "it is still where Context Tree sent it");
+  // Chrome tries the secure address of a site first.
+  s.h.run(`openedAddresses.set(${second.id}, "http://example.com/b")`);
+  assert.deepEqual((await s.save()).problems.list, []);
+  waiting.pendingUrl = "https://example.com/else";
+  const reply = await s.h.request("context.park", {windowId});
+  assert.equal(reply.code, "tabsNotLoaded");
+  assert.match(reply.error, /example\.com\/else/);
+  const {text, problems} = await s.save();
+  assert.deepEqual(problems.list, [{kind: "loading", title: "https://example.com/else", context: "Trip"}]);
+  assert.equal(JSON.parse(text).contexts[0].tabs.length, 1, "nor is the old address in a file");
+});
+
 test("whatever could be loaded is saved so that it can be loaded again, without spaces if it is large", async () => {
   const s = await setup();
   const note = "ż".repeat(1000);

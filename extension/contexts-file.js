@@ -233,7 +233,9 @@ function readUrl(url) {
   // An address that would run a script is none that a tab can have.
   if (!URL.canParse(url) || new URL(url).protocol === "javascript:") return null;
   // A tab whose "Saved page" would have too long an address would keep its whole context from opening.
-  return URL.canParse(openableUrl({url})) ? ownPageUrl(url) : null;
+  if (!URL.canParse(openableUrl({url}))) return null;
+  // Firefox opens only this spelling, and only this one is recognized as a page of another add-on.
+  return isOtherAddonPage(new URL(url).href) ? new URL(url).href : ownPageUrl(url);
 }
 
 // Whether the text has more in it, or deeper, than any file with contexts. JSON.parse can need gigabytes for that.

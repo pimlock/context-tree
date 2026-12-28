@@ -406,6 +406,7 @@ async function readWindowTree(windowId, appearance, persist) {
   }
   const tree = tabs.map((tab, index) => {
     learnPageTitle(tab);
+    if (tab.pendingUrl) forgetReplacedAddress(tab);
     const url = treeUrl(tab.url);
     const placeholder = placeholderTarget(tab.url);
     // A placeholder without a title stands for a tab titled with its URL, also before the placeholder page loads.
@@ -514,7 +515,9 @@ function canReopen(url) {
     // random address, which an imported context cannot know. In Chrome the address is public, so only own pages open.
     const own = new URL(placeholderPage());
     if (protocol === own.protocol && hostname === own.hostname) return OWN_PAGES.has(pathname.replace(/^\/+/, ""));
-    return protocol === own.protocol && protocol === "moz-extension:";
+    // The background page of another add-on would start its background a second time.
+    const isBackground = /^\/+_generated_background_page\.html$/i.test(decodeURIComponent(pathname));
+    return protocol === own.protocol && protocol === "moz-extension:" && !isBackground;
   } catch {
     return false;
   }

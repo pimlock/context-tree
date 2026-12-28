@@ -229,7 +229,12 @@
     const checkbox = element("input");
     checkbox.type = "checkbox";
     checkbox.checked = !context.here;
-    const here = {contexts: () => t("fileHere"), archive: () => t("fileHereArchived")}[context.here]?.();
+    // Loading it again would bring them back.
+    const lacksContainers = context.missing !== undefined;
+    const here = {
+      contexts: () => (lacksContainers ? t("fileHereWithoutContainers") : t("fileHere")),
+      archive: () => (lacksContainers ? t("fileHereArchivedWithoutContainers") : t("fileHereArchived")),
+    }[context.here]?.();
     const about = element("span", "description", joinTexts([tp("paletteTabCount", context.tabs), here]));
     if (context.newName) {
       about.append(" · ");

@@ -24,14 +24,23 @@ function forgetAddress(tabId) {
 
 // While a tab waits, Firefox titles it with the address that it loads. Another address than the known one means that the
 // user went elsewhere in the tab, and only the site's answer tells where exactly.
-function forgetReplacedAddress({id, url, title}) {
+function forgetReplacedAddress({id, url, title, pendingUrl}) {
   const address = knownAddress({id, url});
+  if (address && pendingUrl && !isSameAddress(pendingUrl, address)) return forgetAddress(id);
   if (!address || !ADDRESS_TITLE.test(title ?? "") || isAddressTitle(title, address)) return;
   if (title !== pageTitles.get(id)?.title) forgetAddress(id);
 }
 
-function knownAddress({id, url}, addresses = openedAddresses) {
-  return !url || BLANK_URL.test(url) ? addresses.get(id) : undefined;
+// Whether two addresses are the same, also when Chrome tries a site's secure one first.
+function isSameAddress(one, other) {
+  const secure = url => url.replace(/^http:/, "https:");
+  return isUrlTitle(secure(one), secure(other));
+}
+
+// Chrome tells where the tab is going. Another address there means that the user went elsewhere since.
+function knownAddress({id, url, pendingUrl}, addresses = openedAddresses) {
+  const address = !url || BLANK_URL.test(url) ? addresses.get(id) : undefined;
+  return address && pendingUrl && !isSameAddress(pendingUrl, address) ? undefined : address;
 }
 
 // Whether the tab has an address that Firefox does not report. Just after a tab opens, Firefox 140 still calls it
