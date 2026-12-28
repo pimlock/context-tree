@@ -129,11 +129,15 @@ function rememberClosedParent(id, parentId) {
   closedParents.set(id, parentId ?? null);
   if (closedParentsSaveQueued) return;
   closedParentsSaveQueued = true;
+  // At once, in case the background stops before its turn: nothing else knows where the closed tab's children go then.
+  void closedParentsLoaded.then(storeClosedParents).catch(() => {});
   void serialize(() => {
     closedParentsSaveQueued = false;
     return saveClosedParents();
   }).catch(() => {});
 }
+
+const storeClosedParents = () => browser.storage.local.set({[CLOSED_PARENTS_KEY]: [...closedParents]});
 
 // Keeps the closed parents that an open tab's stored parent leads to, and the most recent others, which closed tabs
 // that Firefox can reopen may still lead to.
@@ -146,7 +150,7 @@ async function saveClosedParents() {
   }
   const others = [...closedParents.keys()].filter(id => !kept.has(id));
   for (const id of others.slice(0, Math.max(0, others.length - CLOSED_PARENT_LIMIT))) closedParents.delete(id);
-  await browser.storage.local.set({[CLOSED_PARENTS_KEY]: [...closedParents]});
+  await storeClosedParents();
 }
 
 // Native IDs of open tabs that were closed before and have been placed since, while another tab still needs the closed one.
