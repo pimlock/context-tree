@@ -120,7 +120,7 @@ jobs:
             {
               echo "### $TAG is awaiting review on AMO"
               echo
-              echo "Nothing was published. The **Collect signed release** workflow checks every 6 hours and"
+              echo "Nothing was published. The **Collect signed release** workflow checks every hour and"
               echo "publishes the release once AMO approves it. Run that workflow by hand to check sooner."
             } >> "$GITHUB_STEP_SUMMARY"
           fi

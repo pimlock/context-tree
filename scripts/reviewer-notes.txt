@@ -17,8 +17,9 @@ clipboardWrite: copies links and commands
 nativeMessaging: the program above
 bookmarks (optional): bookmark search
 
-analytics.js counts actions for 30 days in storage.local, never sent.
+analytics.js counts actions for 30 days locally, never sent.
 Site icons: only embedded ones (data:).
+menu-keys.js: its table is pasted from the output of scripts/firefox-menu-keys.mjs.
 
 TEST WITHOUT THE PROGRAM
 1. Open the Context Tree sidebar. Click the pencil and name the window.
@@ -33,6 +34,4 @@ TEST WITH IT (macOS, Linux)
 4. In Settings, tick "All contexts, now and later" and click Approve. Firefox asks for the data permission: Allow.
 5. ~/.local/bin/context-tree contexts lists the named windows.
 6. Take the permission back in the Add-ons Manager: step 5 fails.
-To remove: ~/.local/bin/context-tree setup --remove; rm -r ~/.local/bin/context-tree ~/.context-tree
-
-No Android support (sidebar_action).
+To remove: ~/.local/bin/context-tree setup --remove; then delete it

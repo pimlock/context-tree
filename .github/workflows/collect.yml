@@ -4,10 +4,11 @@ name: Collect signed release
 # whose last Release run succeeded without publishing (AMO was still reviewing), and re-runs Release on
 # each tag with collect_only. That run downloads the signed file if AMO approved it, and publishes it.
 # This job never sees the AMO credentials; the dispatched Release run gets them from the tag-only
-# release environment. Runs every 6 hours, or by hand after AMO emails that review is done.
+# release environment. Runs every hour, as the store offers a
+# version at once after the approval and the rest should follow soon. Without a waiting version it ends in seconds.
 on:
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions:
