@@ -53,7 +53,7 @@ async function setup({contexts = {}, archive = {}, usage = {}, live = [], contai
 const fileOf = (contexts, more = {}) =>
   JSON.stringify({format: "context-tree-contexts", version: 1, contexts, ...more});
 const page = (id, more = {}) => ({id, title: `Page ${id}`, url: `https://example.com/${id}`, ...more});
-const withoutDate = text => ({...JSON.parse(text), savedAt: undefined, profile: undefined});
+const withoutDate = text => ({...JSON.parse(text), savedAt: undefined});
 
 const TRIP = {
   id: "trip",
@@ -820,7 +820,15 @@ const otherAddon = () => ({id: "o", name: "Other", tabs: [tab("a"), tab("b", "a"
 test("a page of another add-on opens in its own profile, and is a saved page in any other, also after parking", async () => {
   const s = await setup({contexts: {o: otherAddon()}});
   const {text} = await s.save();
-  assert.match(JSON.parse(text).profile, /^[0-9a-f]{16}$/);
+  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), [
+    "archive",
+    "containers",
+    "contexts",
+    "format",
+    "savedAt",
+    "savedBy",
+    "version",
+  ]);
   await s.ok("context.delete", {contextId: "o", expectedTabs: 2});
   const {undo} = await s.load(text);
   const openTab = async (h, name) => {
@@ -843,26 +851,45 @@ test("a page of another add-on opens in its own profile, and is a saved page in 
     assert.equal((await other.ok("tree.get", {windowId}))[1].url, OTHER);
     await other.ok("context.park", {windowId});
   }
-  // Saved there and loaded there again, the mark of the file is right, but the page is still from elsewhere.
+  // Saved there and loaded there again, the page is still from elsewhere.
   const again = await other.save();
   await other.ok("context.delete", {contextId: other.context("Other").id, expectedTabs: 2});
   await other.load(again.text);
   assert.match((await openTab(other, "Other")).url, /placeholder\.html#/);
 });
 
-test("without the profile's mark, a page of another add-on opens if that add-on has a tab here", async () => {
+test("nothing in a file tells which browser it is from, and only the add-ons' addresses are kept here", async () => {
+  const files = [];
+  for (const root of ["one", "two"]) {
+    const trip = JSON.parse(JSON.stringify(TRIP).replaceAll("moz-extension://test/", `moz-extension://${root}/`));
+    const s = await setup({contexts: {trip}, containers: WORK});
+    s.firefox.browser.runtime.getURL = path => `moz-extension://${root}/${path}`;
+    files.push(withoutDate((await s.save()).text));
+    assert.equal(s.firefox.storage["fileAddons.v1"], undefined, "no page of another add-on");
+  }
+  assert.deepEqual(files[0], files[1]);
   const s = await setup({contexts: {o: otherAddon()}});
-  const {profile: _, ...file} = JSON.parse((await s.save()).text);
-  const text = JSON.stringify(file);
-  await s.load(text, {all: true});
-  assert.equal(s.context("Other (2)").tabs[1].elsewhere, undefined);
+  await s.save();
+  assert.deepEqual(structuredClone(s.firefox.storage["fileAddons.v1"]), ["0f3c"]);
+  const writes = [];
+  s.firefox.fault.storageSet = values => writes.push(...Object.keys(values));
+  await s.save();
+  assert.ok(!writes.includes("fileAddons.v1"), "it is known already");
+});
+
+test("a file from elsewhere: a page of another add-on opens if that add-on has a tab here", async () => {
+  const {text} = await (await setup({contexts: {o: otherAddon()}})).save();
+  const s = await setup();
+  s.firefox.openWindow([{url: "moz-extension://0f3c/other.html", active: true}]);
+  await s.load(text);
+  assert.equal(s.context("Other").tabs[1].elsewhere, undefined);
   const other = await setup();
   await other.load(text);
   assert.equal(other.context("Other").tabs[1].elsewhere, true);
-  const open = await setup();
-  open.firefox.openWindow([{url: "moz-extension://0f3c/other.html", active: true}]);
-  await open.load(text);
-  assert.equal(open.context("Other").tabs[1].elsewhere, undefined);
+  // A saved page is no sign that the add-on is here.
+  await other.save();
+  await other.load(text, {all: true});
+  assert.equal(other.context("Other (2)").tabs[1].elsewhere, true);
 });
 
 test("whatever could be loaded is saved so that it can be loaded again, without spaces if it is large", async () => {

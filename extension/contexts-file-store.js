@@ -42,24 +42,36 @@ async function unnamedWindows(windows) {
   return new Set(used.map(tab => tab.windowId)).size;
 }
 
-// Tells a file of this browser profile from others. Firefox makes a new address for the extension in each one, and when it
-// is installed again. Nobody can tell the address from the mark.
-async function profileMark() {
-  return (await tokenDigest(browser.runtime.getURL(""))).slice(0, 16);
+// The random addresses of other add-ons whose pages went into a file here. They tell which pages of a file are from this
+// browser profile, so that nothing in the file has to.
+const FILE_ADDONS_KEY = "fileAddons.v1";
+const FILE_ADDONS_LIMIT = 200;
+
+const contextTabs = (...lists) => lists.flat().flatMap(({tabs}) => tabs);
+const addonHosts = tabs =>
+  tabs.flatMap(({url, elsewhere}) => (isOtherAddonPage(url) && !elsewhere ? [new URL(url).hostname] : []));
+
+async function knownAddons() {
+  return (await browser.storage.local.get(FILE_ADDONS_KEY))[FILE_ADDONS_KEY] ?? [];
 }
 
-// Marks the pages of other add-ons that are from another profile. Those of add-ons that have a page here stay as they are:
-// the extension was installed again since, or the file is from 0.34, which had no mark.
+async function rememberAddons(tabs) {
+  const hosts = new Set(addonHosts(tabs));
+  if (!hosts.size) return;
+  const known = await knownAddons();
+  if (hosts.isSubsetOf(new Set(known))) return;
+  const latest = [...known.filter(host => !hosts.has(host)), ...hosts].slice(-FILE_ADDONS_LIMIT);
+  await browser.storage.local.set({[FILE_ADDONS_KEY]: latest});
+}
+
+// Marks the pages of other add-ons that are from another profile: those that never went into a file here, and whose add-on
+// has no page here now.
 async function markElsewhere(file, {items, archived}) {
-  if (file.profile === (await profileMark())) return;
-  const host = url => new URL(url).hostname;
-  const open = await browser.tabs.query({});
-  const saved = [...Object.values(items), ...Object.values(archived)].flatMap(({tabs}) => tabs);
-  const here = [...open, ...saved.filter(node => !node.elsewhere)].filter(({url}) => isOtherAddonPage(url));
-  const hosts = new Set(here.map(({url}) => host(url)));
-  for (const node of [...file.contexts, ...file.archive].flatMap(({tabs}) => tabs)) {
-    if (isOtherAddonPage(node.url) && !hosts.has(host(node.url))) node.elsewhere = true;
-  }
+  const tabs = contextTabs(file.contexts, file.archive).filter(({url}) => isOtherAddonPage(url));
+  if (!tabs.length) return;
+  const here = [...(await browser.tabs.query({})), ...contextTabs(Object.values(items), Object.values(archived))];
+  const hosts = new Set([...(await knownAddons()), ...addonHosts(here)]);
+  for (const node of tabs) if (!hosts.has(new URL(node.url).hostname)) node.elsewhere = true;
 }
 
 async function createContextsFile() {
@@ -80,7 +92,6 @@ async function createContextsFile() {
     containers,
     waiting: waitingIds,
     version: browser.runtime.getManifest().version,
-    profile: await profileMark(),
   });
   let text = `${JSON.stringify(file, null, 2)}\n`;
   if (text.length > CONTEXTS_FILE.readableBytes || new Blob([text]).size > CONTEXTS_FILE.readableBytes) {
@@ -95,6 +106,8 @@ async function createContextsFile() {
     if (error.code !== "fileTooLarge") throw error;
     isTooLarge = true;
   }
+  // Without it, such a page is only a "Saved page" after loading.
+  await rememberAddons(contextTabs(Object.values(items), Object.values(archived))).catch(() => {});
   // First, as the user can do something about them.
   const lost = addressProblems([...Object.values(items), ...Object.values(archived)], waiting);
   problems.count += lost.length;

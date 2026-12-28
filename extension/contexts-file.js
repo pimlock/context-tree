@@ -187,7 +187,7 @@ const containerKey = ({name, color, icon}) => JSON.stringify([name, color, icon]
 
 // Everything for the file. `containers` are the browser's. Two that look the same are both in it, also when only one of
 // them has tabs: their order then tells which is which.
-async function buildContextsFile({contexts: items, archived, usage, containers, waiting, version, profile}) {
+async function buildContextsFile({contexts: items, archived, usage, containers, waiting, version}) {
   const pause = pacer();
   const all = [...items, ...archived];
   const used = new Set(all.flatMap(({tabs}) => tabs.map(node => node.cookieStoreId)));
@@ -209,7 +209,6 @@ async function buildContextsFile({contexts: items, archived, usage, containers, 
     version: CONTEXTS_FILE.version,
     savedAt: new Date().toISOString(),
     savedBy: `Context Tree ${version}`,
-    profile,
     containers: listed.map(({name, color, icon}, index) => ({id: index + 1, name, color, icon})),
     contexts: await write([...items].sort(byName)),
     archive: await write([...archived].sort((a, b) => b.archivedAt - a.archivedAt || byName(a, b))),
@@ -281,7 +280,7 @@ function parseContextsFile(text) {
       tabs <= CONTEXTS_FILE.maxTabs,
     "fileTooLarge",
   );
-  return {savedAt: readTime(file.savedAt), profile: file.profile, contexts: items, archive, containers};
+  return {savedAt: readTime(file.savedAt), contexts: items, archive, containers};
 }
 
 // Reads the contexts of the file one by one. Returns {savedAt, containers, contexts, archive, problems}, with the contexts
@@ -317,7 +316,7 @@ async function readContextsFile(file) {
   const contexts = await read(file.contexts);
   return {
     savedAt: file.savedAt,
-    profile: file.profile,
+
     containers,
     contexts,
     archive: await read(file.archive),
