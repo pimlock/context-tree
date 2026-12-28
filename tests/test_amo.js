@@ -16,6 +16,7 @@ const DOWNLOAD = "https://addons.mozilla.org/firefox/downloads/file/42/context_t
 // A fake AMO: answers the version detail endpoint from a list of states, one per call, then the download.
 function fakeAmo(states, {bytes = SIGNED} = {}) {
   const calls = [];
+  const retries = [];
   const fetch = async (url, options) => {
     calls.push({url: String(url), auth: options.headers.Authorization});
     if (String(url) === DOWNLOAD) {
@@ -26,20 +27,33 @@ function fakeAmo(states, {bytes = SIGNED} = {}) {
       };
     }
     const state = states.length > 1 ? states.shift() : states[0];
-    if (state === "missing") return {ok: false, status: 404, json: async () => ({detail: "Not found."})};
-    if (state === "error") return {ok: false, status: 503, json: async () => ({})};
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        version: "0.7.0",
-        is_disabled: state === "author-disabled",
-        edit_url: "https://addons.mozilla.org/developers/addon/x/versions/1",
-        file: {status: state === "author-disabled" ? "public" : state, url: DOWNLOAD, hash: SIGNED_HASH},
-      }),
-    };
+    if (state === "offline") throw new TypeError("fetch failed");
+    if (state === "broken off") {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => {
+          throw new TypeError("terminated");
+        },
+      };
+    }
+    const reply = (status, data) => ({
+      ok: status === 200,
+      status,
+      arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(data)).buffer,
+    });
+    if (state === "missing") return reply(404, {detail: "Not found."});
+    if (state === "error") return reply(503, {});
+    if (state === "denied") return reply(401, {});
+    return reply(200, {
+      version: "0.7.0",
+      is_disabled: state === "author-disabled",
+      edit_url: "https://addons.mozilla.org/developers/addon/x/versions/1",
+      file: {status: state === "author-disabled" ? "public" : state, url: DOWNLOAD, hash: SIGNED_HASH},
+    });
   };
-  return {calls, client: createClient({key: "user:1:2", secret: "s3cret", fetch})};
+  const sleep = async ms => retries.push(ms);
+  return {calls, retries, client: createClient({key: "user:1:2", secret: "s3cret", fetch, sleep})};
 }
 
 function out() {
@@ -107,6 +121,22 @@ test("waiting polls until AMO approves, and gives up cleanly at the deadline", a
   } finally {
     Date.now = realNow;
   }
+});
+
+test("a network error or a 5xx answer does not end the collecting at once", async () => {
+  const {retries, client} = fakeAmo(["offline", "error", "broken off", "public"]);
+  const file = out();
+  assert.equal(await collect(client, "0.7.0", file), "public");
+  assert.deepEqual(readFileSync(file), SIGNED);
+  assert.deepEqual(retries, [5_000, 20_000, 60_000]);
+
+  const down = fakeAmo(["offline"]);
+  await assert.rejects(collect(down.client, "0.7.0", out()), /fetch failed/);
+  assert.equal(down.calls.length, 4);
+  // An answer that will not change by itself is final.
+  const denied = fakeAmo(["denied"]);
+  await assert.rejects(collect(denied.client, "0.7.0", out()), /AMO returned 401/);
+  assert.equal(denied.calls.length, 1);
 });
 
 test("rejected, disabled, tampered or failed lookups stop the release", async () => {

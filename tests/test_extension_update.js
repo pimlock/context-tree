@@ -1,11 +1,12 @@
 "use strict";
 
 // When a new version of the extension is installed (#421). Firefox closes the extension's own pages then, so the update
-// waits while one is open. tests/e2e/scenarios/extension-update.mjs updates it in a real Firefox.
+// waits while one is open, or while a name or note is not saved yet. tests/e2e/scenarios/extension-update.mjs updates it in a real Firefox.
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {createFirefox, loadBackground} = require("./helpers/firefox");
+const {sessionStorage} = require("./helpers/session-storage");
 
 const BASE = "moz-extension://test/";
 const WEB = {url: "https://example.com/one", title: "One", active: true};
@@ -13,13 +14,24 @@ const WEB = {url: "https://example.com/one", title: "One", active: true};
 async function start(tabs) {
   const firefox = createFirefox();
   const {windowId, tabIds} = firefox.openWindow(tabs, {focused: true});
+  const session = {};
+  firefox.browser.storage.session = sessionStorage(session);
   let reloads = 0;
+  const retries = new Map();
   firefox.browser.runtime.reload = () => {
     reloads++;
   };
   // Firefox stops the old version, which here goes on without the wait for it.
   const globals = {
-    setTimeout: (run, ms) => (ms >= 10000 ? setTimeout(run, ms).unref() : setTimeout(run, ms === 2000 ? 0 : ms)),
+    setTimeout: (run, ms) => {
+      const timer = ms >= 10000 ? setTimeout(run, ms).unref() : setTimeout(run, ms === 2000 ? 0 : ms);
+      if (ms === 60000) retries.set(timer, run);
+      return timer;
+    },
+    clearTimeout: timer => {
+      retries.delete(timer);
+      clearTimeout(timer);
+    },
   };
   const h = loadBackground(firefox, {globals});
   await h.idle();
@@ -28,7 +40,17 @@ async function start(tabs) {
     windowId,
     tabIds,
     ...h,
+    session,
     reloads: () => reloads,
+    retries,
+    // A minute passes.
+    async retry() {
+      const [[timer, run]] = retries;
+      retries.delete(timer);
+      clearTimeout(timer);
+      run();
+      await h.idle();
+    },
     offer: () => firefox.events.runtime.onUpdateAvailable.fire({version: "2.0.0"}),
   };
 }
@@ -48,13 +70,74 @@ test("an update waits while one of the extension's pages is open in any window (
     await h.idle();
     assert.equal(h.reloads(), 0, page);
 
-    // Firefox offers it again with a later check.
+    // Firefox does not offer it again, unless there is a newer one.
     await h.firefox.browser.tabs.remove(tabIds[0]);
     h.firefox.finishClosing();
-    h.offer();
-    await h.idle();
+    await h.retry();
     assert.equal(h.reloads(), 1, page);
   }
+});
+
+const DRAFT = "draft:note:tab:1";
+const draft = hours => ({text: "Call Ana", saved: "", at: Date.now() - hours * 60 * 60 * 1000});
+
+test("an update waits while a name or note is typed but not saved, and is installed after that (#495)", async () => {
+  const h = await start([WEB]);
+  h.session[DRAFT] = draft(0);
+  h.offer();
+  await h.idle();
+  h.offer();
+  await h.idle();
+  assert.deepEqual([h.reloads(), h.retries.size], [0, 1], "one check at a time");
+  h.session[DRAFT] = draft(23);
+  await h.retry();
+  assert.equal(h.reloads(), 0);
+  delete h.session[DRAFT];
+  h.session.other = 1;
+  await h.retry();
+  assert.deepEqual([h.reloads(), h.retries.size], [1, 0], "saved or discarded");
+});
+
+test("an update waits for an unsaved name or note for a day at most (#495)", async () => {
+  const h = await start([WEB]);
+  h.session[DRAFT] = draft(23);
+  h.offer();
+  await h.idle();
+  assert.equal(h.reloads(), 0);
+  h.session[DRAFT] = draft(25);
+  await h.retry();
+  assert.equal(h.reloads(), 1);
+});
+
+test("an update waits when Firefox can't tell whether something is typed, and looks again (#495)", async () => {
+  const h = await start([WEB]);
+  const {session} = h.firefox.browser.storage;
+  h.firefox.browser.storage.session = {
+    get: async () => {
+      throw new Error("Not now");
+    },
+  };
+  h.offer();
+  await h.idle();
+  assert.equal(h.reloads(), 0);
+  h.firefox.browser.storage.session = session;
+  await h.retry();
+  assert.equal(h.reloads(), 1);
+});
+
+test("after an unsaved note, an update still waits for an open page (#495)", async () => {
+  const h = await start([WEB]);
+  h.session[DRAFT] = draft(0);
+  h.offer();
+  await h.idle();
+  delete h.session[DRAFT];
+  const {tabIds} = h.firefox.openWindow([{url: `${BASE}options.html`}, WEB]);
+  await h.retry();
+  assert.equal(h.reloads(), 0);
+  await h.firefox.browser.tabs.remove(tabIds[0]);
+  h.firefox.finishClosing();
+  await h.retry();
+  assert.equal(h.reloads(), 1);
 });
 
 test("an update waits for a request that runs, and looks for open pages after it (#421)", async () => {

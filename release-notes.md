@@ -11,4 +11,7 @@ You don't have to do anything for this update.
 - A page of another add-on opens as a **Saved page** when its file comes from another computer, instead of an empty tab.
 - After a crash, Firefox can bring a window back without the last names and notes you gave tabs and tab groups, or with one you deleted. Context Tree now puts your latest ones back.
 - When a context is open in two windows, or you park one that is older, the name or note you changed last is kept.
+- An update no longer drops a name or note that you typed but didn't save. It waits until you save or discard it, for a day at most. This helps from the next update on.
+- An update that waits because a page of Context Tree is open, such as Settings, is installed soon after you close the page. Until now it waited until you started Firefox again.
 - An empty window no longer stays open when your new tabs go to a slow website.
+- In the experimental Chrome build, all text has its proper size: it was a quarter too small in many places.
