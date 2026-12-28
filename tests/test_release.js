@@ -2,7 +2,8 @@
 
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
-const {readFileSync, readdirSync} = require("node:fs");
+const {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} = require("node:fs");
+const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const {test} = require("node:test");
 
@@ -210,6 +211,10 @@ test("the release workflow keeps AMO secrets and write access in separate jobs",
   assert.match(jobs.bridge, /if: always\(\) && needs\.publish\.result == 'success'/);
   const goreleaser = readFileSync(join(ROOT, "native-rs", ".goreleaser.yaml"), "utf8");
   assert.match(goreleaser, /^ {2}replace_existing_artifacts: true$/m, "a manual re-run replaces the binaries");
+  // A newer tag can exist by the time AMO has approved this one, and its binary is still needed.
+  assert.match(jobs.bridge, /release\.js tag-version "\$TAG"/);
+  assert.doesNotMatch(jobs.bridge, /verify-tag/);
+  assert.match(jobs.bridge, /concurrency:\n {6}group: release-binary\n {6}queue: max\n/);
   // The binary release holds the tap and Apple signing secrets, never AMO's.
   assert.match(jobs.bridge, /environment: release/);
   assert.doesNotMatch(jobs.bridge, /AMO_/);
@@ -235,6 +240,45 @@ test("the release workflow keeps AMO secrets and write access in separate jobs",
 test("no file uses the repository's old name, whose links do not reach this repository", () => {
   const files = execFileSync("git", ["grep", "-lIF", "firefox-context-tree"], {cwd: ROOT, encoding: "utf8"});
   assert.deepEqual(files.trim().split("\n"), ["CONTRIBUTING.md", "tests/test_release.js"]);
+});
+
+test("versions that wait for AMO are collected one at a time, and take turns", () => {
+  const workflow = readFileSync(join(ROOT, ".github", "workflows", "collect.yml"), "utf8");
+  const [, block] = /- name: Find and dispatch\n {8}run: \|\n([\s\S]*)$/.exec(workflow);
+  const folder = mkdtempSync(join(tmpdir(), "collect-"));
+  const gh = `#!/bin/sh
+case "$1 $2" in
+  "release list") echo v1.0.0 ;;
+  "run list") case "$6" in v1.1.0) echo "$FIRST" ;; *) echo "$SECOND" ;; esac ;;
+  "workflow run") echo "START $5" ;;
+  *) printf 'v1.2.0\\nv1.1.0\\nv1.0.0\\n' ;;
+esac
+`;
+  writeFileSync(join(folder, "gh"), gh, {mode: 0o755});
+  const env = {...process.env, PATH: `${folder}:${process.env.PATH}`, GITHUB_STEP_SUMMARY: "/dev/null"};
+  // The last Release run of each of the two tags -> the tags that a check starts.
+  const started = (first, second) =>
+    execFileSync("bash", ["-e", "-c", block.replace(/^ {10}/gm, "")], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: {...env, FIRST: first, SECOND: second},
+    })
+      .split("\n")
+      .flatMap(line => (line.startsWith("START ") ? [line.slice(6)] : []));
+  const at = hour => `2027-01-01T0${hour}:00:00Z`;
+  const waited = hour => `completed ${at(hour)} success`;
+  assert.deepEqual(started(waited(1), waited(2)), ["v1.1.0"]);
+  assert.deepEqual(started(waited(3), waited(2)), ["v1.2.0"], "one in a long review does not hold up the next");
+  assert.deepEqual(started(waited(3), waited(4)), ["v1.1.0"], "and has its turn again");
+  assert.deepEqual(started(`in_progress ${at(3)} `, waited(2)), [], "nothing starts beside a running one");
+  assert.deepEqual(
+    started(`completed ${at(1)} failure`, waited(2)),
+    ["v1.2.0"],
+    "a rejected one does not hold up the next",
+  );
+  assert.deepEqual(started("", waited(2)), ["v1.2.0"]);
+  assert.deepEqual(started("", `completed ${at(1)} failure`), []);
+  rmSync(folder, {recursive: true});
 });
 
 test("the next version follows Conventional Commits since the last release", () => {
@@ -287,8 +331,7 @@ test("the collect workflow re-runs Release on held tags without touching AMO sec
   assert.doesNotMatch(workflow, /secrets\.|environment:|contents: write/);
   assert.match(workflow, /actions: write/);
   assert.match(workflow, /node scripts\/release\.js unreleased-tags/);
-  // Only a run that ended cleanly (awaiting review) is retried; failures need a person.
-  assert.match(workflow, /"completed success"\)\n\s+gh workflow run release\.yml --ref "\$tag" -f collect_only=true/);
+  assert.equal(workflow.match(/gh workflow run release\.yml --ref "\$tag" -f collect_only=true/g).length, 1);
   for (const use of workflow.match(/uses: \S+/g)) assert.match(use, /@[0-9a-f]{40}$/, use);
 });
 

@@ -14,6 +14,10 @@ const {writeFileSync} = require("node:fs");
 const API = "https://addons.mozilla.org/api/v5/";
 const ADDON_ID = "context-tree@pimlock.github.io";
 const POLL_INTERVAL_MS = 30_000;
+// The waits before asking again after a network error or a 5xx answer.
+const RETRY_MS = [5_000, 20_000, 60_000];
+
+const pauseFor = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function base64url(value) {
   return Buffer.from(value).toString("base64url");
@@ -28,10 +32,25 @@ function makeJwt(key, secret, now = Date.now()) {
   return `${header}.${payload}.${signature}`;
 }
 
-function createClient({key, secret, fetch = globalThis.fetch, api = API, addonId = ADDON_ID}) {
+function createClient({key, secret, fetch = globalThis.fetch, api = API, addonId = ADDON_ID, sleep = pauseFor}) {
   if (!key || !secret) throw new Error("Set WEB_EXT_API_KEY and WEB_EXT_API_SECRET.");
-  const request = url =>
-    fetch(url, {headers: {Authorization: `JWT ${makeJwt(key, secret)}`, Accept: "application/json"}});
+  // The answer with its whole body, as the connection can also break in the middle of it.
+  const request = async (url, waits = RETRY_MS) => {
+    let problem;
+    try {
+      const headers = {Authorization: `JWT ${makeJwt(key, secret)}`, Accept: "application/json"};
+      const response = await fetch(url, {headers});
+      const answer = {ok: response.ok, status: response.status, bytes: Buffer.from(await response.arrayBuffer())};
+      if (answer.status < 500 || !waits.length) return answer;
+      problem = `AMO returned ${answer.status}`;
+    } catch (error) {
+      if (!waits.length) throw error;
+      problem = `AMO did not answer (${error.cause?.code ?? error.message})`;
+    }
+    console.error(`${problem}. Asking again in ${waits[0] / 1000} s.`);
+    await sleep(waits[0]);
+    return request(url, waits.slice(1));
+  };
 
   // The "v" prefix makes AMO look the version up by number rather than by id.
   async function getVersion(version) {
@@ -39,7 +58,7 @@ function createClient({key, secret, fetch = globalThis.fetch, api = API, addonId
     const response = await request(url);
     if (response.status === 404) return {status: "missing"};
     if (!response.ok) throw new Error(`AMO returned ${response.status} for version ${version}.`);
-    const data = await response.json();
+    const data = JSON.parse(response.bytes);
     if (data.version !== version || !data.file)
       throw new Error(`AMO returned an unexpected record for version ${version}.`);
     return {
@@ -53,7 +72,7 @@ function createClient({key, secret, fetch = globalThis.fetch, api = API, addonId
   async function download(info, out) {
     const response = await request(new URL(info.url));
     if (!response.ok) throw new Error(`Downloading the signed file failed with ${response.status}.`);
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const {bytes} = response;
     const expected = /^sha256:([0-9a-f]{64})$/.exec(info.hash ?? "");
     if (!expected) throw new Error(`AMO gave no SHA-256 hash for the signed file (${info.hash}).`);
     const actual = createHash("sha256").update(bytes).digest("hex");
@@ -66,7 +85,7 @@ function createClient({key, secret, fetch = globalThis.fetch, api = API, addonId
 }
 
 async function collect(client, version, out, {waitMs = 0, intervalMs = POLL_INTERVAL_MS, sleep, log = () => {}} = {}) {
-  const pause = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const pause = sleep ?? pauseFor;
   const deadline = Date.now() + waitMs;
   for (;;) {
     const info = await client.getVersion(version);
