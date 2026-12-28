@@ -3515,6 +3515,9 @@ async function randomWork(seed, steps = 25) {
   let userClosed = false;
   // Tabs that the user closed in the current window. Parking it never asks about them.
   const closedByHand = new Set();
+  // Tabs that were reopened in a container, when the background stopped before the old tab closed. That one gets the ID back
+  // when its window comes back, also after the user closed the new one.
+  const halfReopened = new Set();
   let version = 0;
   // Before a step, sometimes: the background stops after some write in it.
   let isStopping = false;
@@ -3594,6 +3597,7 @@ async function randomWork(seed, steps = 25) {
         if (JSON.stringify(node[field] ?? null) === JSON.stringify(now[field] ?? null)) continue;
         // Where the page is from.
         if (field === "pageFrom") continue;
+        if (field === "reopenedAt" && halfReopened.has(id) && now[field] > (node[field] ?? 0)) continue;
         if (edited.has(`${id} ${field}`) || (field === "title" && edited.has(`${id} label`))) continue;
         if (field === "parentId" && (sources.length || !after.has(node.parentId))) continue;
         // Its parent was unpinned.
@@ -3641,6 +3645,7 @@ async function randomWork(seed, steps = 25) {
     return false;
   };
   for (let i = 0; i < steps; i++) {
+    for (const {values} of h.firefox.tabs.values()) if (values?.replacedId) halfReopened.add(values.replacedId);
     const windows = ownWindows();
     const windowId = windows[pick(windows.length)];
     const tabs = windowId
