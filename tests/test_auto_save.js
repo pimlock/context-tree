@@ -3459,6 +3459,35 @@ function sessionFile({firefox}) {
   };
 }
 
+test("a tab whose parent closes keeps its place when the background stops right after that (#506)", async () => {
+  const tabs = [
+    tab("root", null, {active: true}),
+    tab("a", "root"),
+    tab("a1", "a"),
+    tab("b", "a1"),
+    tab("other", null),
+  ];
+  for (const isBusy of [false, true]) {
+    for (let writes = 1; writes <= 4; writes++) {
+      const what = `after ${writes} writes${isBusy ? ", while it is busy" : ""}`;
+      let h = await restart(await settled(setup({tabs})), writes);
+      const windowId = windowOf(h);
+      // Another command holds up the queue.
+      if (isBusy) h.sandbox.serialize(() => new Promise(() => {}));
+      await close(h, "a1");
+      for (let round = 0; round < 50; round++) await new Promise(setImmediate);
+      h = await restart(h);
+      await closeWindow(h, windowId);
+      h.firefox.events.windows.onRemoved.fire(windowId);
+      await pass(h, 700);
+      const back = await reopenWindow(h, windowId);
+      await pass(h, 20000);
+      const shown = (await h.request("tree.get", {windowId: back})).result.find(({id}) => id === "b");
+      assert.deepEqual([shown.parentId, nodeOf(h, "b").parentId], ["a", "a1"], what);
+    }
+  }
+});
+
 // What must never change without a reason, whatever the fields are. Times change with use, and the mark is checked above.
 const comparable = node => {
   const {openedAt: _, lastUsedAt: __, autoSaved: ___, active: ____, groupId: _____, editedAt: ______, ...rest} = node;
