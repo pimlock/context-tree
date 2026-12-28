@@ -62,7 +62,7 @@ Under **Turn sources on and off while searching**, you choose the keys of the th
 
 ## Shortcuts
 
-Keys that work anywhere in Firefox. Firefox manages them: click **Edit in Firefox** to change one. If one of them can't work, for example because it opens a Firefox menu in your language, this page says so. See [Keyboard shortcuts](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/keyboard-shortcuts.md) for all other keys.
+Keys that work anywhere in Firefox. Firefox manages them: click **Edit in Firefox** to change one. If one of them can't work, for example because it opens a Firefox menu in your language, this page says so. A website can use the same keys too: [what to do then](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/keyboard-shortcuts.md#anywhere-in-firefox). See [Keyboard shortcuts](https://pimlock.github.io/context-tree/pr-preview/pr-492/guides/keyboard-shortcuts.md) for all other keys.
 
 | Setting | What it does | Default | Palette command |
 | --- | --- | --- | --- |
