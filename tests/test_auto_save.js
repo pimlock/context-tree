@@ -1033,6 +1033,91 @@ for (const [how, saveIt] of Object.entries({
   });
 }
 
+// The user closes "b", then moves "other" to another context. Firefox crashes right after that was saved, and has stored its
+// windows last when the tab had arrived, before the move ended. `change` happens after that, and is saved too.
+async function crashBehindMove(change = async () => {}, {isLoading = false, twice = false} = {}) {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs: tree()},
+    home: {id: "home", name: "Home", tabs: [tab("h", null, {active: true})]},
+  };
+  const h = await settled(setup({contexts, live: ["work", "home"]}));
+  const [work, home] = [windowOf(h), windowOf(h, "home")];
+  await close(h, "b");
+  await pass(h, 20000);
+  const {tabs} = h.firefox.browser;
+  const {move} = tabs;
+  let file;
+  tabs.move = async (...args) => {
+    const result = await move(...args);
+    await new Promise(setImmediate);
+    file = sessionFile(h);
+    return result;
+  };
+  await ask(h, "tab.move", {windowId: work, contextId: "home", tabIds: ["other"]});
+  tabs.move = move;
+  if (twice) await ask(h, "tab.move", {windowId: work, contextId: "home", tabIds: ["a1"]});
+  await change(h, work);
+  await pass(h, 700);
+  const before = structuredClone(h.firefox.storage["contexts.v1"]);
+  file();
+  // Firefox shows the page of a selected tab only once it has loaded.
+  const selected = h.firefox.windowTabs(work).find(item => item.active);
+  const {url, title} = selected;
+  if (isLoading) Object.assign(h.firefox.tabs.get(selected.id), {url: "about:blank", title: "", status: "loading"});
+  const again = await restart(h);
+  if (isLoading) {
+    await pass(again, 1500);
+    await update(again, selected.id, {url, title, status: "complete"});
+  }
+  await pass(again, 20000);
+  return {h: again, work, home, before};
+}
+const isOlder = async (h, windowId, id) =>
+  (await ask(h, "context.list", {windowId})).find(context => context.id === id).older === true;
+
+for (const isLoading of [false, true]) {
+  test(`after a crash right behind a move, both windows are current${isLoading ? ", once their pages have loaded" : ""} (#483)`, async () => {
+    const {h, work, home, before} = await crashBehindMove(undefined, {isLoading});
+    assert.deepEqual([await isOlder(h, work, "work"), await isOlder(h, home, "home")], [false, false]);
+    assert.deepEqual(await dropsOf(h, work), [], "Park asks nothing about the tab that the user closed");
+    for (const id of ["work", "home"])
+      assert.deepEqual(stored(h, id).tabs.map(comparable), before[id].tabs.map(comparable));
+    await isFollowed(h, work);
+    await isFollowed(h, home, undefined, "home");
+    // It also counts after the next restart, and a window that is really older doesn't.
+    const again = await restart(h);
+    await pass(again, 20000);
+    assert.equal(await isOlder(again, work, "work"), false);
+    await isFollowed(again, work);
+  });
+}
+
+for (const [what, change] of Object.entries({
+  "a note": (h, windowId) => ask(h, "tab.note.set", {windowId, tabId: "a", note: "Honey"}),
+  "a name": (h, windowId) => ask(h, "tab.name.set", {windowId, tabId: "a", name: "Bee"}),
+  folding: (h, windowId) => ask(h, "tab.fold", {windowId, tabId: "a", folded: false}),
+  "a parent": (h, windowId) => ask(h, "tab.reparent", {windowId, tabId: "a1", parentId: "root"}),
+  "a pin": (h, windowId) => ask(h, "tab.pin", {windowId, tabIds: ["root"], pinned: true}),
+  "a group": (h, windowId) => ask(h, "group.create", {windowId, tabIds: ["a"], title: "Trip"}),
+  "another page": h => update(h, native(h, "a1").id, {url: page("latest"), title: "Latest"}),
+  "a new tab": h => open(h, page("new")),
+  "a closed tab": h => close(h, "a1"),
+})) {
+  test(`after a crash right behind a move, a window is still older than its context when that has ${what} from later (#483)`, async () => {
+    const {h, work, before} = await crashBehindMove(change);
+    const isClosing = what === "a closed tab";
+    assert.equal(await isOlder(h, work, "work"), !isClosing);
+    const kept = stored(h).tabs.filter(node => before.work.tabs.some(({id}) => id === node.id));
+    assert.deepEqual(kept.map(comparable), before.work.tabs.map(comparable), "what was saved last stays");
+  });
+}
+
+test("after a crash behind two moves, a window that has the tab of the second one again is older (#483)", async () => {
+  const {h, work, before} = await crashBehindMove(undefined, {twice: true});
+  assert.equal(await isOlder(h, work, "work"), true);
+  for (const id of before.home.tabs.map(node => node.id)) assert.ok(ids(h, "home").includes(id));
+});
+
 test("Move to… out of an older window, or into one, changes nothing else in the saved context (#354)", async () => {
   const contexts = {
     work: {id: "work", name: "Work", tabs: tree()},
@@ -3598,6 +3683,263 @@ for (const target of ["another context", "an empty context", "a new context", "a
     }
   });
 }
+
+const twoContexts = () => ({
+  work: {id: "work", name: "Work", tabs: tree()},
+  trip: {id: "trip", name: "Trip", tabs: [tab("x", null, {active: true})]},
+});
+
+// As the user does it with the mouse. The last tab that leaves a window closes it.
+async function dragTo(h, id, windowId) {
+  const {id: tabId, windowId: oldWindowId} = native(h, id);
+  h.firefox.events.tabs.onDetached.fire(tabId, {oldWindowId, oldPosition: 0});
+  await h.firefox.browser.tabs.move(tabId, {windowId, index: -1});
+  if (!h.firefox.windows.has(oldWindowId)) h.firefox.events.windows.onRemoved.fire(oldWindowId);
+}
+
+async function closeFully(h, windowId) {
+  await closeWindow(h, windowId);
+  h.firefox.events.windows.onRemoved.fire(windowId);
+}
+
+test("a tab that the user dragged to another context is saved there only, also when its old window closes at once (#481)", async () => {
+  for (const wait of [0, 100, 700]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const windowId = windowOf(h);
+    await dragTo(h, "a", windowOf(h, "trip"));
+    await pass(h, wait);
+    await closeFully(h, windowId);
+    await pass(h, 20000);
+    assert.deepEqual(ids(h), ["root", "a1", "b", "other"]);
+    assert.deepEqual(ids(h, "trip"), ["x", "a"]);
+    // The window still counts as the current one when it comes back.
+    await h.firefox.browser.sessions.restore(`closed-window-${windowId}`);
+    await pass(h, 20000);
+    await isFollowed(h, windowOf(h));
+    assert.ok(!ids(h).includes("a"));
+  }
+});
+
+test("dragging every tab of a context to another one leaves it empty, and nothing is lost (#481)", async () => {
+  const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+  for (const id of ["root", "a", "a1", "b", "other"]) await dragTo(h, id, windowOf(h, "trip"));
+  await pass(h, 20000);
+  assert.deepEqual(ids(h), []);
+  assert.deepEqual(ids(h, "trip"), ["x", "root", "a", "a1", "b", "other"]);
+});
+
+test("tabs that had arrived when the source window of a move closes are saved in the new context only (#481)", async () => {
+  for (const calls of [1, 2, 3, 4]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const windowId = windowOf(h);
+    const {tabs} = h.firefox.browser;
+    const {move} = tabs;
+    let done = 0;
+    tabs.move = async (moving, where) => {
+      if (!h.firefox.windows.has(where.windowId)) throw new Error(`Invalid window ID: ${where.windowId}`);
+      const result = await move(moving, where);
+      if (++done === calls) await closeFully(h, windowId);
+      return result;
+    };
+    await h.request("tab.move", {windowId, tabIds: ["root"], includeDescendants: true, contextId: "trip"});
+    tabs.move = move;
+    await pass(h, 20000);
+    const arrived = h.firefox.windowTabs(windowOf(h, "trip")).map(item => item.metadata.id);
+    assert.ok(arrived.length > 1);
+    for (const id of ["root", "a", "a1", "b", "other"]) {
+      const isThere = arrived.includes(id);
+      assert.deepEqual(
+        [ids(h).includes(id), ids(h, "trip").includes(id)],
+        [!isThere, isThere],
+        `${id}, ${calls} calls`,
+      );
+    }
+  }
+});
+
+test("a tab that goes to a window without a name and from there to a context leaves the first one (#481)", async () => {
+  for (const isNamed of [false, true]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+    await dragTo(h, "other", unnamed);
+    await pass(h, 20000);
+    assert.ok(ids(h).includes("other"), "nothing else has it");
+    if (isNamed) await ask(h, "context.bind", {windowId: unnamed, name: "Third"});
+    else await dragTo(h, "other", windowOf(h, "trip"));
+    await pass(h, 20000);
+    assert.ok(!ids(h).includes("other"));
+    const places = Object.values(h.firefox.storage["contexts.v1"]).flatMap(({tabs}) => tabs.map(({id}) => id));
+    assert.equal(places.filter(id => id === "other").length, 1);
+  }
+});
+
+test("a tab that another context has saved already leaves the first one when that one's window closes (#481)", async () => {
+  const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+  const windowId = windowOf(h);
+  await dragTo(h, "other", [...h.firefox.windows.values()].find(win => !win.contextId).id);
+  await pass(h, 700);
+  await dragTo(h, "other", windowOf(h, "trip"));
+  await pass(h, 500);
+  assert.deepEqual([ids(h).includes("other"), ids(h, "trip").includes("other")], [true, true]);
+  await closeFully(h, windowId);
+  await pass(h, 6000);
+  assert.deepEqual([ids(h).includes("other"), ids(h, "trip").includes("other")], [false, true]);
+});
+
+// "other" goes to a window without a name, its old window closes, and the user does something with the saved one. Then the
+// other window gets a name, and so has the tab too.
+for (const [what, touch, isKept] of [
+  ["nothing", async () => {}, false],
+  ["another tab gets a note", h => ask(h, "tab.note.set", {contextId: "work", tabId: "b", note: "Honey"}), false],
+  ["a note", h => ask(h, "tab.note.set", {contextId: "work", tabId: "other", note: "Honey"}), true],
+  ["a name", h => ask(h, "tab.name.set", {contextId: "work", tabId: "other", name: "Bee"}), true],
+  [
+    "the context opened, another page, and parked",
+    async h => {
+      const {windowId} = await ask(h, "context.open", {contextId: "work"});
+      await pass(h, 700);
+      const item = h.firefox.windowTabs(windowId).find(({url}) => url === page("other"));
+      await update(h, item.id, {url: page("newer"), title: "Newer"});
+      await pass(h, 2000);
+      await ask(h, "context.park", {windowId});
+    },
+    true,
+  ],
+  [
+    "the context only opened, and parked",
+    async h => {
+      const {windowId} = await ask(h, "context.open", {contextId: "work"});
+      await pass(h, 700);
+      await ask(h, "context.park", {windowId});
+    },
+    true,
+  ],
+  [
+    "archived and restored",
+    async h => {
+      await ask(h, "context.archive", {contextId: "work"});
+      await ask(h, "archive.restore", {contextId: "work"});
+    },
+    true,
+  ],
+  // Tools change contexts that are not open too.
+  ["put under another tab", h => changeSaved(h, node => node.id === "other" && {parentId: "b"}), true],
+  ["another tab put under it", h => changeSaved(h, node => node.id === "b" && {parentId: "other"}), true],
+  ["collapsed", h => changeSaved(h, node => node.id === "other" && {folded: true}), true],
+  ["pinned", h => changeSaved(h, node => node.id === "other" && {pinned: true}), true],
+  ["moved to the front", h => changeSaved(h, null, tabs => [tabs.at(-1), ...tabs.slice(0, -1)]), true],
+]) {
+  test(`a saved tab that left with the mouse, and then in its context: ${what} (#481)`, async () => {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    parkedWindowsReopen(h);
+    const windowId = windowOf(h);
+    const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+    await dragTo(h, "other", unnamed);
+    await pass(h, 700);
+    await closeFully(h, windowId);
+    await pass(h, 2000);
+    await touch(h);
+    await pass(h, 700);
+    const before = structuredClone(stored(h).tabs.map(({id, url, note, label}) => ({id, url, note, label})));
+    await ask(h, "context.bind", {windowId: unnamed, name: "Third"});
+    await pass(h, 20000);
+    const after = stored(h).tabs.map(({id, url, note, label}) => ({id, url, note, label}));
+    assert.deepEqual(after, isKept ? before : before.filter(({id}) => id !== "other"));
+  });
+}
+
+for (const what of ["a note", "a newer page"]) {
+  for (const closesAgain of [false, true]) {
+    const then = closesAgain ? "comes back and closes again" : "comes back";
+    test(`a saved tab that left keeps ${what} from its context when its old window ${then} (#481)`, async () => {
+      const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+      parkedWindowsReopen(h);
+      const windowId = windowOf(h);
+      const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+      await dragTo(h, "other", unnamed);
+      await pass(h, 700);
+      await closeFully(h, windowId);
+      await pass(h, 2000);
+      if (what === "a note") await ask(h, "tab.note.set", {contextId: "work", tabId: "other", note: "Honey"});
+      else {
+        const {windowId: opened} = await ask(h, "context.open", {contextId: "work"});
+        await pass(h, 700);
+        const item = h.firefox.windowTabs(opened).find(({url}) => url === page("other"));
+        await update(h, item.id, {url: page("newer"), title: "Newer"});
+        await pass(h, 2000);
+        await ask(h, "context.park", {windowId: opened});
+      }
+      await pass(h, 700);
+      const isKept = () => stored(h).tabs.some(({url, note}) => note === "Honey" || url === page("newer"));
+      assert.ok(isKept());
+      const back = await reopenWindow(h, windowId);
+      await pass(h, 20000);
+      if (closesAgain) await closeFully(h, back);
+      await pass(h, 2000);
+      await ask(h, "context.bind", {windowId: unnamed, name: "Third"});
+      await pass(h, 20000);
+      assert.ok(isKept());
+    });
+  }
+}
+
+async function changeSaved(h, change, order = tabs => tabs) {
+  const items = structuredClone(h.firefox.storage["contexts.v1"]);
+  const {tabs} = items.work;
+  items.work.tabs = order(tabs.map(node => ({...node, ...(change?.(node) || {})})));
+  await h.firefox.browser.storage.local.set({"contexts.v1": items});
+}
+
+test("a saved tab that left its context's closed window costs later saves nothing (#481)", async () => {
+  const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+  const windowId = windowOf(h);
+  const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+  const {local} = h.firefox.browser.storage;
+  const {get} = local;
+  const {query} = h.firefox.browser.tabs;
+  let reads = 0;
+  local.get = (...args) => {
+    if ([args[0]].flat().includes("contexts.v1")) reads++;
+    return get(...args);
+  };
+  h.firefox.browser.tabs.query = info => {
+    if (!Object.keys(info).length) reads++;
+    return query(info);
+  };
+  const saveOnce = async () => {
+    await pass(h, 20000);
+    reads = 0;
+    await setPage(h, windowOf(h, "trip"));
+    await pass(h, 20000);
+    return reads;
+  };
+  const usual = await saveOnce();
+  await dragTo(h, "other", unnamed);
+  assert.equal(await saveOnce(), usual, "its old window is open");
+  await closeFully(h, windowId);
+  assert.equal(await saveOnce(), usual, "and closed");
+  assert.ok(ids(h).includes("other"));
+});
+
+let pageNumber = 0;
+async function setPage(h, windowId) {
+  const [item] = h.firefox.windowTabs(windowId);
+  await update(h, item.id, {url: page(`next${++pageNumber}`), title: `Next ${pageNumber}`});
+}
+
+test("a tab stays saved in its context when nothing else keeps it, whatever closes (#481)", async () => {
+  for (const what of ["both windows close at once", "the tab closes there", "it is only in a window without a name"]) {
+    const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
+    const windowId = windowOf(h);
+    const [trip, unnamed] = [windowOf(h, "trip"), [...h.firefox.windows.values()].find(win => !win.contextId).id];
+    await dragTo(h, "other", what.startsWith("it is only") ? unnamed : trip);
+    if (what.startsWith("the tab")) await close(h, "other");
+    await closeFully(h, windowId);
+    if (what.startsWith("both")) await closeFully(h, trip);
+    await pass(h, 20000);
+    assert.ok(ids(h).includes("other"), what);
+  }
+});
 
 test("a tab that the user dragged to another context right before a restart is saved there only (#475)", async () => {
   const contexts = {

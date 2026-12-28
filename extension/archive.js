@@ -142,6 +142,7 @@ async function restoreArchived({contextId, open}) {
     }
   }
   const restored = {...context, name: freeName(items, context.name)};
+  keepLeftTabs(contextId, restored.tabs);
   delete archived[contextId];
   await browser.storage.local.set({[DATA_KEY]: {...items, [contextId]: restored}, [ARCHIVE_KEY]: archived});
   await rememberContextUse(contextId, Date.now());

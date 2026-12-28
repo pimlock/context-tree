@@ -1980,7 +1980,7 @@
     "message": "Przywróć domyślne"
   },
   "optionsKeyboardShortcutsDescription": {
-    "message": "Tymi skrótami zarządza Firefox."
+    "message": "Domyślne skróty są wygodne i podobne do tych w innych aplikacjach. Strona, która używa tych samych klawiszy, przejmuje je, gdy z niej korzystasz. Tymi skrótami zarządza Firefox."
   },
   "optionsMenuKeys_one": {
     "message": "Firefox działa w języku, w którym $KEYS$ otwiera jedno z jego menu, więc ten skrót nie działa. Wybierz „Edytuj w Firefoksie”, aby ustawić inny.",

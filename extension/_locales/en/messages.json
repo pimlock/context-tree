@@ -1640,7 +1640,7 @@
     "message": "Restore defaults"
   },
   "optionsKeyboardShortcutsDescription": {
-    "message": "Firefox manages these."
+    "message": "The defaults are easy to press and similar to other apps. A website that uses the same keys gets them while you are on its page. Firefox manages these shortcuts."
   },
   "optionsMenuKeys_one": {
     "message": "Firefox is in a language where $KEYS$ opens one of its menus, so this shortcut doesn't work. Choose “Edit in Firefox” to set another key.",
