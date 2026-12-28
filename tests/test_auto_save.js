@@ -1184,6 +1184,21 @@ for (const [what, edit, id, expected] of [
   });
 }
 
+test("a note that was typed and deleted again before a save stays deleted after a crash (#488)", async () => {
+  const h = await settled(setup());
+  const windowId = windowOf(h);
+  await pass(h, 20000);
+  await setNote("b", "Honey")(h, windowId);
+  const file = sessionFile(h);
+  await setNote("b", "")(h, windowId);
+  await pass(h, 6000);
+  file();
+  const again = await restart(h);
+  await pass(again, 20000);
+  assert.equal(nodeOf(again, "b").note, "");
+  assert.equal((await shownTexts(again, windowId)).b[1], "");
+});
+
 test("a change that Firefox stored, but the context not yet, wins after a crash (#488)", async () => {
   for (const [edit, id, expected] of [
     [setNote("b", "Honey"), "b", "Honey"],

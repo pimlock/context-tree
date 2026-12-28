@@ -268,10 +268,12 @@ async function closingTabs(windowId, tree, context) {
   };
 }
 
+// The times of changes count too: a text that was typed and deleted again before a save is as before, but Firefox can bring it
+// back after a crash.
 function sameSaved(a, b) {
   const shown = ({tabs, groups = []}) =>
     JSON.stringify([
-      groups.map(({id, title, color, collapsed, note}) => [id, title, color, collapsed, note]),
+      groups.map(({id, title, color, collapsed, note, titledAt = 0}) => [id, title, color, collapsed, note, titledAt]),
       tabs.map(node => [
         node.id,
         node.parentId ?? null,
@@ -286,6 +288,7 @@ function sameSaved(a, b) {
         node.groupId ?? null,
         node.cookieStoreId ?? null,
         node.reopenedAt ?? null,
+        ...USER_FIELDS.map(field => editTime(node, field)),
       ]),
     ]);
   return shown(a) === shown(b);
