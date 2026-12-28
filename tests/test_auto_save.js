@@ -5058,9 +5058,14 @@ test("a tool can't archive an older window that would replace newer pages (#486)
 test("a kept page stays when a page keeps the window open after all (#486)", async () => {
   const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
   await pass(h, 700);
-  h.firefox.browser.windows.remove = () => new Promise(() => {});
+  let isClosing = false;
+  h.firefox.browser.windows.remove = () => {
+    isClosing = true;
+    return new Promise(() => {});
+  };
   const parking = h.request("context.park", {windowId: older, keeps: true});
-  for (let round = 0; round < 200; round++) await new Promise(setImmediate);
+  // However long it takes to get there: the timer that ends the wait starts right after it.
+  while (!isClosing) await new Promise(setImmediate);
   for (const {at, run} of h.timers) if (at <= h.firefox.clock.now() + 6000) run();
   assert.equal((await parking).code, "windowNotClosed");
   await pass(h, 20000);
