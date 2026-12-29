@@ -4,6 +4,6 @@
   "type": "module",
   "description": "Drives the Chrome build of the extension in a real Chromium over CDP.",
   "devDependencies": {
-    "puppeteer-core": "26.0.0"
+    "puppeteer-core": "26.3.0"
   }
 }

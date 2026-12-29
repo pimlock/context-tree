@@ -434,6 +434,7 @@ async function readWindowTree(windowId, appearance, persist) {
         muted: tab.mutedInfo?.muted === true,
         audible: tab.audible === true,
         group: isGroupPage(tab.url),
+        ...(hasNewPage(tab.id) && {newPage: true}),
       }),
       active: tab.active,
       cookieStoreId: tab.cookieStoreId,
@@ -735,6 +736,7 @@ async function createContextTab(node, windowId, index) {
   }
   if (node.cookieStoreId) options.cookieStoreId = node.cookieStoreId;
   const tab = await createInContainer(options);
+  givenTabs.add(tab.id);
   // The page may fail to load before Firefox knows its title.
   seedPageTitle(tab.id, node.url, savedPageTitle(node));
   try {
@@ -971,6 +973,7 @@ async function duplicateTabs({windowId, tabIds}) {
       active: position === targets.length - 1,
       index: indexAfterBranch(tree, source),
     });
+    givenTabs.add(copy.id);
     copyPageTitle(source.tabId, copy.id);
     const id = crypto.randomUUID();
     try {
@@ -1307,6 +1310,7 @@ async function restoreClosedTab(sessionId, windowId) {
   const {tab} = await (closed.windowIsGone && windowId !== undefined
     ? browser.sessions.restore(sessionId, windowId)
     : browser.sessions.restore(sessionId));
+  givenTabs.add(tab.id);
   // Firefox gives the tab its node back, Chrome forgets it.
   if (closed.nodeIsLost) await rejoinSavedTab(tab.id, tab.windowId, closed).catch(() => {});
   await browser.windows.update(tab.windowId, {focused: true});
@@ -1503,6 +1507,12 @@ async function dispatch({v, method, params = {}} = {}) {
         : await restoreClosedTab(params.sessionId, params.windowId);
     case "branch.undo":
       return await undoClosedBranch(params.record);
+    case "tab.copies":
+      return await currentTabCopies(params);
+    case "tab.copies.dismiss":
+      return await dismissTabCopies(params);
+    case "tab.copies.go":
+      return await goToTabCopy(params);
     case "tab.reveal":
       return await revealTab(params);
     case "tree.get":
@@ -2097,6 +2107,7 @@ async function askNewTabValue(tabId) {
   const known = newTabs.get(tabId);
   if (!isWaiting() || !value?.id || known.value || value.id === cachedTabNode(tabId)?.id) return;
   known.value = value;
+  givenTabs.add(tabId);
   await replaceStoredNode(tabId, mergedCopy(tabId));
 }
 
