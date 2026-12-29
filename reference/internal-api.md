@@ -26,6 +26,7 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `context.open` | `contextId` |
 | `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops`, `replaces` and `keeps` (see `context.park`) |
 | `palette.tabs` | `windowId`, optional `all`, `recent`, `includeNotes`, `includeUnnamed` |
+| `palette.groups` | None. The tab groups of every window and parked context, each with its `windowId` (`null` when parked) and `contextId` |
 | `tab.closed.list` | None |
 | `tab.closed.restore` | `sessionId` from `tab.closed.list`, or `latest: true` and `windowId` for the last tab closed in that window |
 | `branch.undo` | None |
