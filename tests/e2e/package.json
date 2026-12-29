@@ -8,6 +8,6 @@
     "smoke": "node vm.mjs run smoke"
   },
   "devDependencies": {
-    "puppeteer-core": "26.0.0"
+    "puppeteer-core": "26.3.0"
   }
 }
