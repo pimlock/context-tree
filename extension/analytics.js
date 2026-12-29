@@ -19,6 +19,7 @@ const ANALYTICS_ACTIONS = new Map([
   ["search-tabs", "analyticsActionSearchTabs"],
   ["tab.close", "analyticsActionTabClose"],
   ["tab.closed.restore", "analyticsActionTabClosedRestore"],
+  ["tab.copies.go", "analyticsActionTabCopiesGo"],
   ["tab.duplicate", "analyticsActionTabDuplicate"],
   ["tab.focus", "analyticsActionTabFocus"],
   ["tab.fold", "analyticsActionTabFold"],

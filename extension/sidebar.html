@@ -35,6 +35,7 @@
   <script src="shortcuts.js" defer></script>
   <script src="keep-keyboard.js" defer></script>
   <script src="appearance-preferences.js" defer></script>
+  <script src="copy-texts.js" defer></script>
   <script src="status-line.js" defer></script>
   <script src="sidebar.js" defer></script>
 </head>
@@ -109,6 +110,16 @@
     <ul id="tree" role="tree" data-i18n-aria-label="sidebarTabs" aria-multiselectable="false"></ul>
     <button id="new-tab" type="button" disabled><span aria-hidden="true">+</span> <span data-i18n="commandNewTab"></span></button>
   </main>
+  <div id="copy-slot">
+    <div id="copy-note" role="group" aria-labelledby="copy-title copy-text" hidden>
+      <div class="copy-line">
+        <span class="copy-icon" aria-hidden="true"></span>
+        <span class="copy-words"><span id="copy-title"></span><span id="copy-text"></span></span>
+        <button id="copy-dismiss" class="close-tab" type="button" data-i18n-aria-label="tabCopyDismiss" data-i18n-title="tabCopyDismiss"></button>
+      </div>
+      <button id="copy-go" type="button"></button>
+    </div>
+  </div>
   <dialog id="move-dialog" aria-labelledby="move-title">
     <form id="move-form">
       <h2 id="move-title"></h2>

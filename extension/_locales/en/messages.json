@@ -1276,6 +1276,9 @@
   "analyticsActionTabClosedRestore": {
     "message": "Restore closed tab"
   },
+  "analyticsActionTabCopiesGo": {
+    "message": "Go to another tab with the same page"
+  },
   "analyticsActionTabDuplicate": {
     "message": "Duplicate tabs"
   },
@@ -2300,6 +2303,9 @@
   "error_noPreviousTab": {
     "message": "There is no tab to go back to in this window."
   },
+  "error_tabCopyGone": {
+    "message": "That tab no longer has this page, so this one stays open."
+  },
   "error_groupMissing": {
     "message": "This tab group is no longer open."
   },
@@ -3245,6 +3251,97 @@
   },
   "sidebarAlreadyOpen": {
     "message": "These tabs are already open again."
+  },
+  "tabCopyHere": {
+    "message": "Already open in this window"
+  },
+  "tabCopyOpen": {
+    "message": "Already open in “$NAME$”",
+    "description": "Under a new tab whose page another tab has too. NAME is a context.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopyUnnamed": {
+    "message": "Already open in another window"
+  },
+  "tabCopySaved": {
+    "message": "Saved in “$NAME$”",
+    "description": "Like tabCopyOpen, for a parked context.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopySeveral_one": {
+    "message": "Already in $COUNT$ place",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopySeveral_other": {
+    "message": "Already in $COUNT$ places",
+    "description": "Several other tabs, open or saved, have the page of a new tab.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopyGo": {
+    "message": "Go there, close this tab"
+  },
+  "tabCopyOpenSaved": {
+    "message": "Open it, close this tab",
+    "description": "Opens the parked context and shows its tab."
+  },
+  "tabCopyChoose": {
+    "message": "Go to one, close this tab",
+    "description": "Opens a menu with the other tabs that have the page."
+  },
+  "tabCopyDismiss": {
+    "message": "Dismiss"
+  },
+  "tabCopyThisWindow": {
+    "message": "This window"
+  },
+  "tabCopyUnder": {
+    "message": "Under “$TITLE$”",
+    "description": "The parent of a tab in the menu of tabCopyChoose.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopyViewed": {
+    "message": "Viewed $TIME$",
+    "description": "TIME is relative, such as “2 hours ago”.",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "commandGoToCopy": {
+    "message": "Go to the other tab with this page"
+  },
+  "commandChooseCopy": {
+    "message": "Go to another tab with this page…"
+  },
+  "commandGoToCopyDetail": {
+    "message": "$WHERE$. Closes this tab.",
+    "description": "WHERE is a message such as tabCopyOpen.",
+    "placeholders": {
+      "where": {
+        "content": "$1"
+      }
+    }
   },
   "sidebarSearchKeyTitle": {
     "message": "Press / or $KEY$ to search",

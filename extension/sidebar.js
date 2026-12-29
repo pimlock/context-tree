@@ -1120,7 +1120,7 @@ function showMenu(event, sections, anchor, restoreFocus) {
   menu.replaceChildren(
     ...sections.flatMap((items, index) => [
       ...(index ? [document.createElement("hr")] : []),
-      ...items.map(({id, icon, label, run, enabled = true, submenu, colors, color, container, danger, key}) => {
+      ...items.map(({id, icon, label, place, run, enabled = true, submenu, colors, color, container, danger, key}) => {
         if (colors) return colorSwatches(colors);
         const button = document.createElement("button");
         button.type = "button";
@@ -1134,6 +1134,11 @@ function showMenu(event, sections, anchor, restoreFocus) {
         if (submenu) button.setAttribute("aria-haspopup", "menu");
         if (danger || id === "close" || id === "close-branch") button.dataset.danger = "true";
         button.textContent = label;
+        if (place) {
+          const line = document.createElement("small");
+          line.textContent = place;
+          button.append(line);
+        }
         if (key) {
           button.dataset.keys = shortcutText(key, isMac);
           button.setAttribute("aria-keyshortcuts", key);
@@ -2457,6 +2462,8 @@ function renderTree(tabs) {
   const tree = $("tree");
   const now = Date.now();
   const hadFocus = tree.contains(document.activeElement);
+  // A row that is built again drops the note about the page's copies, which takes the focus away from its buttons.
+  const noteFocus = copyNote.contains(document.activeElement) ? document.activeElement : null;
   const previousById = tabsById;
   lastTree = tabs;
   visibleTabs = [];
@@ -2710,6 +2717,8 @@ function renderTree(tabs) {
     const active = tabs.find(tab => tab.active)?.id;
     setFocusedRow(fallback ?? rowHolding(active) ?? treeItems[0]?.id);
   }
+  placeCopyNote();
+  if (pageCopies && noteFocus !== document.activeElement) noteFocus?.focus({preventScroll: true});
   renderPinnedTabs(tabs);
   updateActiveRows(tabs);
   selectionChanged();
@@ -2723,6 +2732,85 @@ function renderTree(tabs) {
   }
   refreshDropTarget();
 }
+
+// {tab, copies}: the new tab that the user views, and the other tabs with its page (see tab-copies.js).
+let pageCopies = null;
+// Kept here, as a row that is built again takes them out of the page.
+const copyNote = $("copy-note");
+const copyTitle = $("copy-title");
+const copyText = $("copy-text");
+const copyGo = $("copy-go");
+const copySlot = $("copy-slot");
+
+async function refreshCopies(tree, revision) {
+  const tab = tree.find(item => item.active && item.newPage);
+  if (tab?.id !== pageCopies?.tab.id || tab?.url !== pageCopies?.tab.url) showCopies(null);
+  if (!tab) return;
+  const {tabId, copies} = await call("tab.copies");
+  if (revision === viewRevision) showCopies(tabId === tab.id && copies.length ? {tab, copies} : null);
+}
+
+function showCopies(next) {
+  const isNew = next && !pageCopies;
+  pageCopies = next;
+  if (next) {
+    const {tab, copies} = next;
+    const several = copies.length > 1;
+    copyTitle.textContent = plainText(tab.title);
+    copyText.textContent = copiesText(copies, windowId);
+    copyGo.textContent = several
+      ? t("tabCopyChoose")
+      : copies[0].windowId === null
+        ? t("tabCopyOpenSaved")
+        : t("tabCopyGo");
+    setAttr(copyGo, "aria-haspopup", several ? "menu" : null);
+  }
+  placeCopyNote();
+  // It makes the row taller, which can end below the list.
+  if (isNew && !listInUse()) scrollToRow(rowHolding(next.tab.id));
+}
+
+// The note is in the tab's row. When a collapsed branch or the search hides that, it is below the list, with the title.
+function placeCopyNote() {
+  const cached = rowCache.get(pageCopies?.tab.id);
+  const place = cached?.entry.isConnected ? cached.row : copySlot;
+  if (copyNote.parentElement !== place) place.append(copyNote);
+  copyTitle.hidden = place !== copySlot;
+  copyNote.hidden = !pageCopies;
+}
+
+async function goToCopy(tab, copy) {
+  const current = lastAction;
+  try {
+    const {record} = await call("tab.copies.go", {tabId: tab.id, copy});
+    current.closed = record;
+  } catch (error) {
+    // The copy can be gone, and the note with it.
+    scheduleRender();
+    throw error;
+  }
+}
+
+copyGo.onclick = () => {
+  const {tab, copies} = pageCopies;
+  if (copies.length === 1) return void action(() => goToCopy(tab, copies[0]));
+  const items = copies.map(copy => ({
+    id: "copy",
+    label: copyName(copy, windowId),
+    place: copyDetail(copy),
+    run: () => goToCopy(tab, copy),
+  }));
+  // Without a place of the pointer, the menu opens below the button.
+  showMenu({preventDefault() {}}, [items], copyGo, () => copyGo.focus());
+};
+
+$("copy-dismiss").onclick = () => {
+  const {tab} = pageCopies;
+  const hadFocus = copyNote.contains(document.activeElement);
+  showCopies(null);
+  if (hadFocus) focusRow(rowHolding(tab.id));
+  void action(() => call("tab.copies.dismiss", {tabId: tab.id}));
+};
 
 async function render() {
   if (windowId === undefined) return;
@@ -2756,6 +2844,7 @@ async function render() {
   statusLine.rendered(statusLineSubject(tree, contextName, groups));
   if (renderError !== undefined && $("status").textContent === renderError) statusLine.clear();
   renderError = undefined;
+  await refreshCopies(tree, revision);
 }
 
 // Coalesces bursts of tab events. Each event waits 80 ms for quiet, but a continuous burst

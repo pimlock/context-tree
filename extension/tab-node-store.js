@@ -47,6 +47,9 @@ const undecidedTabs = new Set();
 const overdueTabs = new Set();
 // Native ID of a copy that has got its own ID -> native ID of the tab it is a copy of, until the copy's turn comes.
 const copySources = new Map();
+// Native IDs of tabs that came with metadata: those that Firefox reopened or copied, and those that Context Tree opened from
+// what it had saved.
+const givenTabs = new Set();
 // tabId -> {oldWindowId, since} of its latest move to another window, until its value is stored again.
 const movedTabs = new Map();
 let storingMovedTabs = false;
@@ -120,6 +123,7 @@ function readNewTabNode(tab, openedBefore = id => id < tab.id) {
     await ask().catch(() => {});
     // A write has been before it otherwise, and settleNewTab brings the two together.
     if (!isFirefoxValue(tab.id)) return;
+    givenTabs.add(tab.id);
     undecidedTabs.delete(tab.id);
     // A copy gets its own ID at once. By the time its turn in the queue comes, the other tab can have moved, closed or
     // come back, and the copy can have been copied.
@@ -267,6 +271,7 @@ function forgetTabNode(tabId) {
   undecidedTabs.delete(tabId);
   overdueTabs.delete(tabId);
   copySources.delete(tabId);
+  givenTabs.delete(tabId);
   tabNodeCache.delete(tabId);
   assignedTabIds.delete(tabId);
   movedTabs.delete(tabId);
