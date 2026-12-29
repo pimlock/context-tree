@@ -317,6 +317,8 @@ async function storeClosedByUser(windowId, {times}) {
 async function noteClosedByUser(windowId, id) {
   const time = Date.now();
   const closed = await closedByUser(windowId);
+  // The latest close comes last, also of a tab that closed before.
+  closed.times.delete(id);
   closed.times.set(id, time);
   if (closed.isWriting) return;
   closed.isWriting = true;

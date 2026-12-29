@@ -9,8 +9,9 @@ const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox"
 const LEAVING_CHECK_MS = 10000;
 
 // The later checks run when the test says so.
-async function browserWith({live = [], animatesCloses} = {}) {
-  const work = {id: "work", name: "Work", tabs: [tab("w1", null, {active: true}), tab("w2")]};
+async function browserWith({live = [], animatesCloses, saved = 2} = {}) {
+  const tabs = [...Array(saved)].map((_, index) => tab(`w${index + 1}`, null, {active: index === 0}));
+  const work = {id: "work", name: "Work", tabs};
   const firefox = createFirefox({live, contexts: {work}, animatesCloses});
   const later = [];
   const globals = {
@@ -70,7 +71,7 @@ test("what closes with a window is noted only for the window that tabs are movin
   h.firefox.browser.tabs.move = async (...args) => {
     const moved = await move(...args);
     if (!noted) {
-      await h.firefox.browser.windows.remove(other.windowId);
+      await h.firefox.browser.tabs.remove(h.firefox.windowTabs(other.windowId).map(item => item.id));
       noted = h.background.run("({windowId: closedDestination.windowId, closed: closedDestination.tabIds.size})");
     }
     return moved;
@@ -97,13 +98,29 @@ test("a window without a context remembers only the tabs that closed last", asyn
   assert.deepEqual([...closed], stable.slice(-limit));
 });
 
+test("a tab that closes again counts as closed last", async () => {
+  const h = await browserWith();
+  const limit = h.background.run("UNBOUND_CLOSED_LIMIT");
+  const {windowId} = await openWindow(h, 1);
+  const close = id => h.background.call("noteClosedByUser", windowId, id);
+  await close("again");
+  for (let index = 1; index < limit; index++) await close(`tab ${index}`);
+  await close("again");
+  await close("one more");
+  const closed = await h.background.run(`closedByUser(${windowId}).then(({times}) => [...times.keys()])`);
+  assert.equal(closed.length, limit);
+  assert.deepEqual([...closed.slice(-2)], ["again", "one more"]);
+});
+
 test("a context's window remembers every saved tab that the user closed", async () => {
-  const h = await browserWith({live: ["work"]});
+  const h = await browserWith({live: ["work"], saved: 260});
+  assert.ok(h.background.run("UNBOUND_CLOSED_LIMIT") < 259);
   const [win] = [...h.firefox.windows.values()].filter(({contextId}) => contextId === "work");
-  const [, second] = h.firefox.windowTabs(win.id);
-  await h.firefox.browser.tabs.remove(second.id);
+  const [, ...others] = h.firefox.windowTabs(win.id);
+  await h.firefox.browser.tabs.remove(others.map(item => item.id));
   await settle();
-  assert.deepEqual(structuredClone(h.firefox.windows.get(win.id).values.closedTabs), ["w2"]);
+  const closed = structuredClone(h.firefox.windows.get(win.id).values.closedTabs);
+  assert.deepEqual(closed.sort(), [...Array(259)].map((_, index) => `w${index + 2}`).sort());
 });
 
 test("a tab's cached metadata is kept once", async () => {
