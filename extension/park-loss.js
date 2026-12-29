@@ -46,9 +46,37 @@ function showParkLoss(box, {drops, newerPages, mayReplacePages}, open) {
   );
 }
 
+// A question that is asked again names more than the one that was just answered. It takes a moment to read, so the second
+// half of a double click or press, or keys that are still held, must not answer it as well.
+const READ_AFTER = 1000;
+// Longer than the gap between two repeats of a held key. Firefox on Linux can report each as a new press, without
+// `repeat`, so every one that comes too soon puts off the answer.
+const HELD_GAP = 600;
+let answersFrom = 0;
+
+// Whether a click or key press answers the open question. It counts from when the user pressed, also when the page was busy.
+function isAnswer({repeat, timeStamp}) {
+  if (!repeat && !(timeStamp < answersFrom)) return true;
+  answersFrom = Math.max(answersFrom, timeStamp + HELD_GAP);
+  return false;
+}
+
 // The buttons of such a question: `keep` is there only for newer pages, and is then the main one (see the styles). `labels` has the text of
-// `confirm` for both cases.
-function showParkChoices(confirm, keep, {drops, newerPages}, [label, labelAsItIs]) {
+// `confirm` for both cases. `isAgain`: the background refused the answer to the question before.
+// `button`: the one that `confirm` is in, when that is only its label.
+function showParkChoices(
+  confirm,
+  keep,
+  {drops, newerPages},
+  [label, labelAsItIs],
+  {isAgain = false, button = confirm} = {},
+) {
+  answersFrom = isAgain ? performance.now() + READ_AFTER : 0;
+  for (const choice of [button, keep]) {
+    choice.onclick = event => {
+      if (!isAnswer(event)) event.preventDefault();
+    };
+  }
   const canKeep = newerPages.length > 0;
   keep.hidden = !canKeep;
   keep.textContent = drops.length ? t("keepTabsAndPages") : tp("keepNewerPages", newerPages.length);

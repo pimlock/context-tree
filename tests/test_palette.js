@@ -1030,6 +1030,13 @@ test("Switch asks again when the background finds saved tabs to lose that the pa
   await settle();
   assert.equal(opened, 1);
   assert.equal(h.state.closed, false);
+  // The second half of a double click that answered the question before (#515).
+  const allows = timeStamp => {
+    let isAllowed = true;
+    h.get("park-confirm").onclick({timeStamp, preventDefault: () => (isAllowed = false)});
+    return isAllowed;
+  };
+  assert.deepEqual([allows(h.state.now + 200), allows(h.state.now + 1100)], [false, true]);
   dialog.returnValue = "park";
   await dialog.onclose();
   await settle();

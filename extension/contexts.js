@@ -310,8 +310,8 @@ function openContext(context, replace = false) {
 }
 
 // Runs a command that parks the window of `parked` on its way. It asks first when saved tabs or pages would be lost.
-// `view` gives what counts of a context for the command.
-function parkThrough(context, labels, method, params, {saving = save => save(), view = item => item} = {}) {
+// `view` gives what counts of a context for the command. `isAgain`: the question has just been answered.
+function parkThrough(context, labels, method, params, {saving = save => save(), view = item => item, isAgain} = {}) {
   const parked = view(context);
   const loss = parkLoss(parked);
   const run = async keeps => {
@@ -323,7 +323,7 @@ function parkThrough(context, labels, method, params, {saving = save => save(), 
       }),
     );
     const known = isStale && (await refreshParked(parked, view));
-    if (known) parkThrough(known, labels, method, params, {saving, view});
+    if (known) parkThrough(known, labels, method, params, {saving, view, isAgain: true});
   };
   if (!hasParkLoss(loss)) return run();
   const dialog = $("park-dialog");
@@ -332,7 +332,7 @@ function parkThrough(context, labels, method, params, {saving = save => save(), 
   $("park-description").hidden = true;
   const confirm = $("park-confirm");
   confirm.value = "park";
-  showParkChoices(confirm, $("park-keep"), loss, labels);
+  showParkChoices(confirm, $("park-keep"), loss, labels, {isAgain});
   const focused = document.activeElement;
   dialog.returnValue = "";
   dialog.onclose = () => {
@@ -481,8 +481,9 @@ function contextActions(context) {
   return list;
 }
 
-// A context without an ID is this window before it has a name. It gets the name only as it parks.
-function confirmContextClose(context) {
+// A context without an ID is this window before it has a name. It gets the name only as it parks. `isAgain`: the question has
+// just been answered.
+function confirmContextClose(context, isAgain = false) {
   if (busy) return;
   const deleting = context.windowId === null;
   const loss = parkLoss(deleting ? {} : context);
@@ -498,7 +499,7 @@ function confirmContextClose(context) {
   const confirm = $("park-confirm");
   confirm.value = deleting ? "delete" : "park";
   const label = deleting ? t("paletteDeletePermanently") : t("parkContext");
-  showParkChoices(confirm, $("park-keep"), loss, [label, t("parkAsItIs")]);
+  showParkChoices(confirm, $("park-keep"), loss, [label, t("parkAsItIs")], {isAgain});
   dialog.returnValue = "";
   dialog.onclose = async () => {
     const keeps = dialog.returnValue === "keep";
@@ -552,7 +553,7 @@ async function closeContext(context, deleting, keeps = false) {
   if (!known) return;
   status.textContent = "";
   render({keepActive: true});
-  confirmContextClose(known);
+  confirmContextClose(known, true);
 }
 
 // The window can still close when the user answers its page's leave prompt. The context was saved, so it is parked.
