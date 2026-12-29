@@ -1586,13 +1586,21 @@ function aimOf(element) {
   return `${row} ${control ? control.id || control.className + (control.href ?? "") : ""}`;
 }
 
+function aimAtMouse() {
+  return mousePlace && aimOf(document.elementFromPoint(mousePlace.x, mousePlace.y));
+}
+
 function scrollToRow(id) {
   const row = rowCache.get(id)?.row;
   const top = mainElement.scrollTop;
-  const aim = mousePlace && aimOf(document.elementFromPoint(mousePlace.x, mousePlace.y));
+  const aim = aimAtMouse();
   row?.scrollIntoView({block: "nearest"});
   revealedTop = mainElement.scrollTop;
-  if (revealedTop === top) return;
+  if (revealedTop !== top) holdAim(aim);
+}
+
+// Rows have moved under the mouse, which pointed at `aim` before.
+function holdAim(aim) {
   // A second scroll soon after the first still protects what was there before both.
   const held = {aim: heldAim && performance.now() < heldAim.until ? heldAim.aim : aim, until: Infinity};
   heldAim = held;
@@ -2556,6 +2564,7 @@ function renderTree(tabs) {
       age: hasTabAge(tab) ? openedLabel(tab.openedAt) : t("tabOpeningUnknown"),
       lastViewed: lastViewedLabel(tab),
       split: splitPartnerIn(tabs, tab),
+      copies: pageCopies?.tab.id === tab.id ? copiesText(pageCopies.copies, windowId) : null,
     };
     const key = JSON.stringify([
       tab.title,
@@ -2585,6 +2594,7 @@ function renderTree(tabs) {
       view.noteOpen,
       view.lastViewed,
       view.split,
+      view.copies,
     ]);
     let cached = rowCache.get(tab.id);
     if (!cached) {
@@ -2601,6 +2611,7 @@ function renderTree(tabs) {
         : view.name;
       setAttr(cached.entry, "aria-label", label);
       const description = [
+        view.copies,
         otherPageTitle(tab),
         splitDescription(view.split),
         Containers.describe(tab),
@@ -2741,6 +2752,7 @@ const copyTitle = $("copy-title");
 const copyText = $("copy-text");
 const copyGo = $("copy-go");
 const copySlot = $("copy-slot");
+const copySaid = $("copy-said");
 
 async function refreshCopies(tree, revision) {
   const tab = tree.find(item => item.active && item.newPage);
@@ -2751,7 +2763,9 @@ async function refreshCopies(tree, revision) {
 }
 
 function showCopies(next) {
+  if (!next && !pageCopies) return;
   const isNew = next && !pageCopies;
+  const before = pageCopies && copyText.textContent;
   pageCopies = next;
   if (next) {
     const {tab, copies} = next;
@@ -2764,10 +2778,24 @@ function showCopies(next) {
         ? t("tabCopyOpenSaved")
         : t("tabCopyGo");
     setAttr(copyGo, "aria-haspopup", several ? "menu" : null);
+    if (copyText.textContent === before) return;
   }
-  placeCopyNote();
-  // It makes the row taller, which can end below the list.
-  if (isNew && !listInUse()) scrollToRow(rowHolding(next.tab.id));
+  copySaid.textContent = next ? `${copyTitle.textContent}. ${copyText.textContent}` : "";
+  const row = isNew ? rowCache.get(next.tab.id)?.row : null;
+  const wasInView = row?.isConnected && isInView(row);
+  const aim = aimAtMouse();
+  // The row's description has it too.
+  renderTree(lastTree);
+  if (!isNew) return;
+  if (aimAtMouse() !== aim) holdAim(aim);
+  // The note makes the row taller, which can end below the list. The user may have scrolled away from the row meanwhile.
+  if (wasInView && !listInUse() && Date.now() - touchedAt > TOUCH_PAUSE) scrollToRow(next.tab.id);
+}
+
+function isInView(row) {
+  const {top, bottom} = row.getBoundingClientRect();
+  const list = mainElement.getBoundingClientRect();
+  return bottom > list.top && top < list.bottom;
 }
 
 // The note is in the tab's row. When a collapsed branch or the search hides that, it is below the list, with the title.
@@ -2808,7 +2836,9 @@ $("copy-dismiss").onclick = () => {
   const {tab} = pageCopies;
   const hadFocus = copyNote.contains(document.activeElement);
   showCopies(null);
-  if (hadFocus) focusRow(rowHolding(tab.id));
+  const row = rowHolding(tab.id);
+  if (hadFocus && row) focusRow(row);
+  else if (hadFocus) $("filter").focus();
   void action(() => call("tab.copies.dismiss", {tabId: tab.id}));
 };
 

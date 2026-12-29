@@ -1854,8 +1854,8 @@ function hasNoContexts() {
 }
 
 // These came later than other commands with words like "show" and "note". Until they are used, they stay behind them, so
-// that a search somebody knows still runs what it ran before.
-const LATE_COMMANDS = new Set(["full-note", "full-group-note"]);
+// that a search somebody knows still runs what it ran before. So does one that closes the tab and has "go" in its name.
+const LATE_COMMANDS = new Set(["full-note", "full-group-note", "go-to-copy"]);
 function foundCommands() {
   const found = filtered(commandEntries(), true);
   const late = ({id}) => LATE_COMMANDS.has(id) && !commandUsage[id];

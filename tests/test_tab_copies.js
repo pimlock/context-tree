@@ -224,3 +224,52 @@ test("a page that no other tab has is looked up once", async () => {
   await h.go(id, DOCS);
   assert.equal((await h.copies(windowId)).length, 1, "where the link leads is another page");
 });
+
+test("a copy that Firefox itself made of a tab is not new, whenever it gets the tab's stored value", async () => {
+  for (const [name, extra, reads] of [
+    ["at once", {}, 0],
+    ["after the first question, as for a tab with an opener", {openerTabId: 1}, 1],
+    ["once the copied tab's page has answered", {}, 25],
+  ]) {
+    const h = setup();
+    const {windowId, tabIds} = h.firefox.openWindow([page("source", DOCS, {active: true})]);
+    await h.send("tree.get", {windowId});
+    const {sessions, tabs} = h.firefox.browser;
+    const copy = await tabs.duplicate(tabIds[0], {active: true});
+    const {getTabValue} = sessions;
+    let asked = 0;
+    sessions.getTabValue = async (id, key) => {
+      const value = await getTabValue(id, key);
+      return id === copy.id && key === "node" && asked++ < reads ? undefined : value;
+    };
+    h.firefox.events.tabs.onCreated.fire({
+      ...structuredClone(h.firefox.tabs.get(copy.id)),
+      url: "about:blank",
+      status: "loading",
+      ...extra,
+    });
+    await h.idle();
+    // Firefox keeps the source's value there, whatever was written before.
+    h.firefox.tabs.get(copy.id).metadata = node("source");
+    asked = reads;
+    await h.go(copy.id, DOCS);
+    assert.equal(await h.isNew(windowId), false, name);
+  }
+});
+
+test("a tab that takes another one's place in a container is not new", async () => {
+  const h = setup();
+  h.firefox.identities.push({cookieStoreId: "firefox-container-1", name: "Work", color: "blue", icon: "briefcase"});
+  h.firefox.openWindow([page("work", DOCS, {cookieStoreId: "firefox-container-1"})]);
+  const {windowId} = h.firefox.openWindow([page("mine", DOCS, {active: true})]);
+  const {create} = h.firefox.browser.tabs;
+  h.firefox.browser.tabs.create = async options => {
+    const made = await create(options);
+    h.firefox.events.tabs.onCreated.fire(structuredClone(h.firefox.tabs.get(made.id)));
+    return made;
+  };
+  await h.send("tab.reopen-in-container", {windowId, tabIds: ["mine"], containerId: "firefox-container-1"});
+  await h.idle();
+  assert.equal(await h.isNew(windowId), false);
+  assert.equal((await h.copies(windowId, {any: true})).length, 1, "though the page is in both");
+});

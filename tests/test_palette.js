@@ -5004,6 +5004,10 @@ test("a command goes to the other tab with the current tab's page, and asks whic
   await settle();
   assert.deepEqual(several.sent("tab.copies.go"), [{windowId: WINDOW, tabId: "h1", copy: saved}]);
 
+  const known = await find([open]);
+  known.type("go to");
+  assert.deepEqual(known.labels().slice(0, 2), ["Go to previous tab", "Go to the other tab with this page"]);
+
   const none = await find([]);
   assert.ok(!none.labels().some(label => label.includes("with this page")));
 });

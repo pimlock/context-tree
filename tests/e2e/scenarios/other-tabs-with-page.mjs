@@ -38,18 +38,20 @@ export default async function otherTabsWithPage(ctx) {
   const current = async (id = windowId) => (await call("tree.get", {windowId: id})).find(tab => tab.active);
   const parent = (await tree()).find(tab => tab.url === RELEASE);
   await call("tab.focus", {windowId, tabId: parent.id});
-  await control.evaluate(id => browser.windows.update(id, {focused: true}), windowId);
 
-  // The sidebar as a page, which shows this window wherever it is. Opening it changes the current tab.
+  // The sidebar as a page in a window of its own, where it stays visible, for the window with the new tabs.
+  const host = await newWindow(ctx.pageUrl("Host"));
+  const focusWindow = id => control.evaluate(to => browser.windows.update(to, {focused: true}), id);
   const openSidebar = async width => {
-    const back = await current();
+    await focusWindow(host);
     const page = await ctx.openExtensionPage("sidebar.html", {width, height: 520});
+    assert.equal(await page.evaluate(async () => (await browser.windows.getCurrent()).id), host);
     await ctx.colorScheme(page, "light");
-    await call("tab.focus", {windowId, tabId: back.id});
     await page.evaluate(id => {
       window.eval(`windowId = ${id}; focusedWindowId = ${id};`);
       return window.render();
     }, windowId);
+    await focusWindow(windowId);
     return page;
   };
   const sidebar = await openSidebar(340);
@@ -69,9 +71,13 @@ export default async function otherTabsWithPage(ctx) {
         overflow: main.scrollWidth - main.clientWidth,
       };
     });
-  // Chrome gives a page in the background no real clicks.
-  const press = selector =>
-    ctx.inFirefox ? sidebar.click(selector) : sidebar.evaluate(what => document.querySelector(what).click(), selector);
+  // Just after the note has moved the rows, a press works only on what was under the mouse before.
+  const press = async selector => {
+    await ctx.settle(700);
+    // Chrome gives a page in the background no real clicks.
+    if (ctx.inFirefox) await sidebar.click(selector);
+    else await sidebar.evaluate(what => document.querySelector(what).click(), selector);
+  };
   const label = (key, ...subs) => sidebar.evaluate((name, values) => window.t(name, values), key, subs);
   const shown = async what => until(`the note ${what}`, () => note());
   const gone = what => until(`no note ${what}`, async () => !(await note()));
@@ -155,6 +161,13 @@ export default async function otherTabsWithPage(ctx) {
     control.evaluate((id, to) => browser.tabs.create({windowId: id, ...(to && {url: to})}), windowId, url);
   await openAs(DOCS);
   assert.equal((await shown("for a tab without an opener")).text, hidden.text);
+  // Its row is built again under the focused button.
+  await sidebar.evaluate(() => document.querySelector("#copy-go").focus());
+  await call("tab.name.set", {windowId, tabId: (await current()).id, name: "Webhooks"});
+  await until("the new name", () =>
+    sidebar.evaluate(() => document.querySelector("#copy-note").closest(".row")?.textContent.startsWith("1Webhooks")),
+  );
+  assert.match(await ctx.focused(sidebar), /^button#copy-go/);
   await press("#copy-dismiss");
   await gone("after dismissing it");
   await ctx.settle(600);
@@ -179,15 +192,33 @@ export default async function otherTabsWithPage(ctx) {
   await until("the empty tab's end", async () => !(await tree()).some(tab => tab.id === last));
   assert.ok((await tree()).length, "the window stays open");
 
-  // Duplicate tab is no surprise to the user.
+  // A copy that the user makes is no surprise, neither with Duplicate tab here nor with the one in Firefox's own menu.
   const docs = await current(reopened);
-  await call("tab.duplicate", {windowId: reopened, tabIds: [docs.id]});
-  await until("the copy", async () => (await current(reopened)).id !== docs.id);
-  await ctx.settle(1000);
-  const copy = (await call("tree.get", {windowId: reopened, appearance: true})).find(tab => tab.active);
-  assert.equal(copy.newPage, undefined, "a copy that the user made");
+  const treeThere = () => call("tree.get", {windowId: reopened, appearance: true});
+  const copied = async (what, act) => {
+    const known = new Set((await treeThere()).map(tab => tab.id));
+    await act();
+    await ctx.settle(1000);
+    const copy = await until(what, async () => (await treeThere()).find(tab => !known.has(tab.id)));
+    assert.equal(copy.newPage, undefined, what);
+    return copy.id;
+  };
+  const copy = await copied("Duplicate tab", () => call("tab.duplicate", {windowId: reopened, tabIds: [docs.id]}));
+  for (let round = 0; ctx.inFirefox && round < 5; round++) {
+    await call("tab.focus", {windowId: reopened, tabId: docs.id});
+    const id = await copied("Firefox's own Duplicate Tab", () =>
+      ctx.inFirefox(`{
+        const {ExtensionParent} = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+        const tab = ExtensionParent.apiManager.global.tabTracker.getTab(${docs.tabId});
+        tab.ownerDocument.defaultView.duplicateTabIn(tab, "tab");
+        1;
+      }`),
+    );
+    await call("tab.close", {windowId: reopened, tabIds: [id]});
+  }
 
   // The palette offers it for any current tab.
+  await call("tab.focus", {windowId: reopened, tabId: copy});
   const {copies} = await call("tab.copies", {windowId: reopened, any: true});
   assert.equal(copies[0].tabId, docs.id);
 }

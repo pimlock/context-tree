@@ -97,6 +97,8 @@ async function askTabNode(tab) {
   if (value && typeof value === "object" && tabNodeCache.get(tab.id) === entry && entry.version === version) {
     entry.value = {...value};
     entry.windowId = tab.windowId;
+    // Nothing was written for the tab yet, so Firefox gave it the value. For a copy that can be after the first question.
+    if (version === 0) givenTabs.add(tab.id);
   }
   return value;
 }
@@ -123,7 +125,6 @@ function readNewTabNode(tab, openedBefore = id => id < tab.id) {
     await ask().catch(() => {});
     // A write has been before it otherwise, and settleNewTab brings the two together.
     if (!isFirefoxValue(tab.id)) return;
-    givenTabs.add(tab.id);
     undecidedTabs.delete(tab.id);
     // A copy gets its own ID at once. By the time its turn in the queue comes, the other tab can have moved, closed or
     // come back, and the copy can have been copied.

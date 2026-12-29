@@ -4283,6 +4283,10 @@ async function copiesSidebar(copies, replies = {}) {
   });
   const {run, document} = page;
   run("windowId = 7");
+  // As in sidebar.html.
+  document.getElementById("copy-note").hidden = true;
+  document.getElementById("copy-note").append(...["copy-go", "copy-dismiss"].map(document.getElementById));
+  document.getElementById("tab-menu").hidden = true;
   await run("render()");
   const get = id => document.getElementById(id);
   return {
@@ -4393,5 +4397,84 @@ test("the note about a page's copies goes away with the page, the tab, its copie
   get("copy-dismiss").onclick();
   assert.equal(get("copy-note").hidden, true);
   assert.deepEqual(page.sent("tab.copies.dismiss"), [{windowId: 7, tabId: "t1"}]);
+  await settle();
+});
+
+test("the note about a page's copies is in the row's description, and is announced once (#517)", async () => {
+  const page = await copiesSidebar([COPY]);
+  const {get, run, tabs} = page;
+  const description = () => run('rowCache.get("t1").entry').getAttribute("aria-description");
+  assert.match(description(), /^Already open in “Docs”/);
+  assert.equal(get("copy-said").textContent, `${tabs[1].title}. Already open in “Docs”`);
+  get("copy-said").textContent = "";
+  await page.render();
+  assert.equal(get("copy-said").textContent, "", "not again while it stays the same");
+  page.find([COPY, COPY]);
+  await page.render();
+  assert.equal(get("copy-said").textContent, `${tabs[1].title}. Already in 2 places`);
+  page.find([]);
+  await page.render();
+  assert.equal(get("copy-said").textContent, "");
+  assert.doesNotMatch(description() ?? "", /Already/);
+});
+
+test("the note about a page's copies scrolls its row into view only if the user is there and does nothing (#517)", async () => {
+  const appear = async before => {
+    const page = await copiesSidebar([]);
+    const scrolled = [];
+    Object.getPrototypeOf(page.main).scrollIntoView = function () {
+      scrolled.push(this.parentNode.dataset.tabId);
+    };
+    before(page);
+    page.find([COPY]);
+    await page.render();
+    assert.equal(page.get("copy-note").hidden, false);
+    return scrolled;
+  };
+  assert.deepEqual(await appear(() => {}), ["t1"], "the end of the note can be below the list");
+  assert.deepEqual(await appear(({run}) => run("touchList()")), [], "the user has just scrolled or moved the mouse");
+  const away = ({run}) => {
+    run('rowCache.get("t1").row').getBoundingClientRect = () => ({top: 900, bottom: 928});
+  };
+  assert.deepEqual(await appear(away), [], "the user has scrolled away from the row");
+});
+
+test("when the note about a page's copies moves the rows, a press works only on what was under the mouse (#517)", async () => {
+  const page = await copiesSidebar([]);
+  const {run, stats, document, windowListeners, get} = page;
+  const fire = (type, target, extra = {}) => {
+    let prevented = false;
+    const event = {type, target, detail: 1, timeStamp: stats.now, ...extra};
+    event.preventDefault = event.stopPropagation = () => {
+      prevented = true;
+    };
+    for (const item of windowListeners) if (item.type === type) item.listener(event);
+    return !prevented;
+  };
+  const tabOf = id => run(`rowCache.get("${id}").row`).querySelector(".tab");
+  fire("mousemove", document.body, {screenX: 1, screenY: 1, clientX: 9, clientY: 9, buttons: 0});
+  // The note pushes the row of t2 down and takes its place.
+  document.elementFromPoint = () => (get("copy-note").hidden ? tabOf("t2") : get("copy-go"));
+  page.find([COPY]);
+  await page.render();
+  assert.equal(fire("mousedown", get("copy-go")), false);
+  assert.equal(fire("mousedown", tabOf("t2")), true);
+  stats.now += 700;
+  assert.equal(fire("mousedown", get("copy-go")), true, "a moment later");
+});
+
+test("dismissing the note about a page's copies passes the focus on (#517)", async () => {
+  const page = await copiesSidebar([COPY]);
+  const {get, run, document} = page;
+  get("copy-dismiss").focus();
+  get("copy-dismiss").onclick();
+  assert.equal(document.activeElement, run('rowCache.get("t1").entry'));
+  await settle();
+
+  await page.render();
+  run('$("filter").value = "nothing has this"; renderTree(lastTree)');
+  get("copy-dismiss").focus();
+  get("copy-dismiss").onclick();
+  assert.equal(document.activeElement, get("filter"), "while the search shows no row");
   await settle();
 });
