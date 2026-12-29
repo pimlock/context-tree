@@ -11,9 +11,13 @@ async function applyTreeLinks(tree) {
 const leavingTabs = new Map();
 const LEAVING_POLL_MS = 25;
 const LEAVING_WAIT_MS = 1000;
+const LEAVING_CHECK_MS = 10000;
+let isLeavingCheckDue = false;
 
 browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
-  if (!isWindowClosing) leavingTabs.set(tabId, windowId);
+  if (isWindowClosing) return;
+  leavingTabs.set(tabId, windowId);
+  checkLeavingTabsLater();
 });
 browser.windows.onRemoved.addListener(windowId => {
   for (const [tabId, id] of leavingTabs) if (id === windowId) leavingTabs.delete(tabId);
@@ -22,11 +26,11 @@ browser.windows.onRemoved.addListener(windowId => {
 // Native ID of each open tab that has changed windows -> the window that it went to last.
 const newWindowIds = new Map();
 browser.tabs.onAttached.addListener((tabId, {newWindowId}) => newWindowIds.set(tabId, newWindowId));
-// Native ID of each tab that closed with its window -> that window.
-const closedWithWindow = new Map();
+// While tabs move to a window: {windowId, tabIds}, with the native IDs of the tabs that closed together with that window.
+let closedDestination = null;
 browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
   newWindowIds.delete(tabId);
-  if (isWindowClosing) closedWithWindow.set(tabId, windowId);
+  if (isWindowClosing && closedDestination?.windowId === windowId) closedDestination.tabIds.add(tabId);
 });
 
 // Whether the tab, which was in the window, has closed or gone to another one.
@@ -34,16 +38,32 @@ function hasLeftWindow({tabId}, windowId) {
   return removedTabIds.has(tabId) || (newWindowIds.get(tabId) ?? windowId) !== windowId;
 }
 
+// Forgets the closed tabs of the window that have left the strip. Returns whether some are still there.
+async function hasLeavingTabs(windowId) {
+  const leaving = [...leavingTabs].flatMap(([tabId, id]) => (id === windowId ? [tabId] : []));
+  if (!leaving.length) return false;
+  const listed = new Set((await browser.tabs.query({windowId}).catch(() => [])).map(tab => tab.id));
+  for (const tabId of leaving) if (!listed.has(tabId)) leavingTabs.delete(tabId);
+  return leaving.some(tabId => listed.has(tabId));
+}
+
+// Most closed tabs are in windows where nothing moves afterwards, so nothing else would forget them.
+function checkLeavingTabsLater() {
+  if (isLeavingCheckDue) return;
+  isLeavingCheckDue = true;
+  setTimeout(async () => {
+    await Promise.all([...new Set(leavingTabs.values())].map(hasLeavingTabs));
+    isLeavingCheckDue = false;
+    if (leavingTabs.size) checkLeavingTabsLater();
+  }, LEAVING_CHECK_MS);
+}
+
 // Waits until the closed tabs of the window have left the strip, before tabs move or open there at an index. The tree
 // doesn't have them, so until then its indexes are too low for Firefox. Costs nothing if no tab has closed since the last
 // call.
 async function closedTabsLeft(windowId) {
   for (let waited = 0; waited <= LEAVING_WAIT_MS; waited += LEAVING_POLL_MS) {
-    const leaving = [...leavingTabs].flatMap(([tabId, id]) => (id === windowId ? [tabId] : []));
-    if (!leaving.length) return;
-    const listed = new Set((await browser.tabs.query({windowId}).catch(() => [])).map(tab => tab.id));
-    for (const tabId of leaving) if (!listed.has(tabId)) leavingTabs.delete(tabId);
-    if (!leaving.some(tabId => listed.has(tabId))) return;
+    if (!(await hasLeavingTabs(windowId))) return;
     await new Promise(resolve => setTimeout(resolve, LEAVING_POLL_MS));
   }
 }
@@ -381,6 +401,7 @@ async function moveTabs(
   const pinned = destinationTree.filter(tab => tab.pinned).length;
   let placeholder;
   let unfoldedTarget = false;
+  closedDestination = {windowId: destinationWindowId, tabIds: new Set()};
   try {
     if (!remaining.length) {
       placeholder = await browser.tabs.create({windowId, url: "about:blank"});
@@ -500,11 +521,13 @@ async function moveTabs(
     } catch {
       throw contextTreeError("moveRollbackFailed");
     }
-    const closed = transferred.filter(tab => closedWithWindow.get(tab.tabId) === destinationWindowId).length;
+    const closed = transferred.filter(tab => closedDestination.tabIds.has(tab.tabId)).length;
     if (closed) throw contextTreeError("moveWindowClosed", String(closed));
     const missing = error.code === "moveFailed" || /^Invalid (tab|window) ID/.test(error.message);
     if (missing && (await anyClosed([...tree, ...destinationTree]))) throw contextTreeError("moveTabClosed");
     throw error;
+  } finally {
+    closedDestination = null;
   }
   if (follow) {
     try {
