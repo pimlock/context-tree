@@ -649,9 +649,6 @@ async function saveNote() {
 let archiveDraft;
 // What the open question says that would go. The sidebar can learn of more meanwhile, which the user has not agreed to.
 let archiveLoss;
-// When the question can be answered. One that is asked again needs a moment to be read: a double or long press that answered
-// it before must not agree to what it says now.
-let archiveAnswersFrom = 0;
 const archiveKey = $("archive-key");
 function showArchiveDialog(isAgain = false) {
   showNamed($("archive-title"), t("archiveTitle", "{0}"), savedContextName);
@@ -663,7 +660,10 @@ function showArchiveDialog(isAgain = false) {
   archiveLoss = loss;
   showParkLoss($("archive-loss"), loss, () => openMissingTabs($("archive-dialog"), plan.windowId));
   const confirm = $("archive-confirm");
-  showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")]);
+  showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")], {
+    isAgain,
+    button: confirm,
+  });
   // The keys do what loses nothing.
   const canKeep = !$("archive-keep").hidden;
   if (canKeep) confirm.removeAttribute("aria-keyshortcuts");
@@ -671,7 +671,6 @@ function showArchiveDialog(isAgain = false) {
   (canKeep ? $("archive-keep") : confirm).append(" ", archiveKey);
   $("archive-dialog").showModal();
   $("archive-note").focus();
-  archiveAnswersFrom = isAgain ? performance.now() + SEEN_AFTER : 0;
 }
 
 function archivePlan() {
@@ -727,16 +726,14 @@ $("cancel-archive").onclick = () => {
   archiveDraft.cancel();
   $("archive-dialog").close();
 };
-const isArchiveAnswer = event => !event.repeat && !(event.timeStamp < archiveAnswersFrom);
 $("archive-form").onsubmit = event => {
   event.preventDefault();
-  if (!isArchiveAnswer(event)) return;
   void archiveThisContext(event.submitter === $("archive-keep"));
 };
 $("archive-form").onkeydown = event => {
   if (event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
   event.preventDefault();
-  if (!isArchiveAnswer(event)) return;
+  if (!isAnswer(event)) return;
   void archiveThisContext(!$("archive-keep").hidden);
 };
 
@@ -2987,12 +2984,12 @@ function showContainers() {
 }
 
 // Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. `loss`: what goes.
-// Resolves to "park", "keep" or "" for no.
-function confirmPark(name, explains, loss) {
+// `isAgain`: it has just been answered. Resolves to "park", "keep" or "" for no.
+function confirmPark(name, explains, loss, isAgain) {
   const dialog = $("park-dialog");
   showNamed($("park-title"), t("paletteParkTitle", "{0}"), name);
   showParkLoss($("park-loss"), loss, () => openMissingTabs(dialog));
-  showParkChoices($("park-confirm"), $("park-keep"), loss, [t("parkContext"), t("parkAsItIs")]);
+  showParkChoices($("park-confirm"), $("park-keep"), loss, [t("parkContext"), t("parkAsItIs")], {isAgain});
   $("park-description").hidden = !explains;
   dialog.returnValue = "";
   return new Promise(resolve => {
@@ -3004,7 +3001,7 @@ function confirmPark(name, explains, loss) {
   });
 }
 
-async function saveContext(closing) {
+async function saveContext(closing, isAgain = false) {
   const name = renaming ? $("name").value.trim() : savedContextName;
   if (!name || savingContext) return;
   const used = renaming ? nameInUse(name) : undefined;
@@ -3020,7 +3017,7 @@ async function saveContext(closing) {
   // The answer is about what the question says. When more would go by then, the background refuses, and it is asked again.
   const loss = savedContextLoss;
   const asks = ask || (closing && hasParkLoss(loss));
-  const answer = asks ? await confirmPark(name, ask, loss) : "park";
+  const answer = asks ? await confirmPark(name, ask, loss, isAgain) : "park";
   if (!answer) {
     savingContext = false;
     updateSaveButtons();
@@ -3053,7 +3050,7 @@ async function saveContext(closing) {
   updateSaveButtons();
   // The dialog gave the focus back while the button was disabled.
   if (closing && !saved && document.activeElement === document.body) $(renaming ? "name" : "park").focus();
-  if (isStale && (await refreshLoss())) await saveContext(closing);
+  if (isStale && (await refreshLoss())) await saveContext(closing, true);
 }
 
 $("name").oninput = () => {
