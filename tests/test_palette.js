@@ -181,6 +181,7 @@ async function palette({
   allow = true,
   toolData = undefined,
   tabGroups = [],
+  allGroups = [],
   containers = [],
   closedTabs = [],
   replies = {},
@@ -311,6 +312,7 @@ async function palette({
           "palette.tabs": params.all ? tabs : tabs.filter(tab => tab.windowId === WINDOW),
           "tab.closed.list": closedTabs,
           "group.list": tabGroups,
+          "palette.groups": allGroups,
           "tab.note.get": {note: "Old note"},
           "context.note.get": {note: ""},
           "context.park": {saved: true, tabs: 2, warning: ""},
@@ -3755,6 +3757,79 @@ test("group commands act on the group of the active tab, and are missing without
   await settle();
   assert.deepEqual(move.sent("group.move"), [{windowId: WINDOW, contextId: "trip", groupId: 7}]);
   assert.deepEqual(move.sent("tab.move"), []);
+});
+
+// Three open groups and a parked one with the ID of an open group. The tabs come in the order of the tab bar.
+const searchGroups = () => {
+  const [h1, h2, d1, d2, t1] = defaultTabs();
+  const place = (tab, groupId, fields) => ({...tab, groupId, ...fields});
+  return {
+    tabs: [
+      place(h1, undefined, {title: "Lisbon weather", active: false, lastUsedAt: 9}),
+      place(h2, 7, {parentId: null, lastUsedAt: 1}),
+      place({...h2, tabId: "h3"}, 7, {title: "Hotels", parentId: null, note: "", active: true, lastUsedAt: 5}),
+      place(d1, 8, {lastUsedAt: 3}),
+      place(d2, 8, {lastUsedAt: 4}),
+      place(t1, 7),
+    ],
+    allGroups: [
+      {...TRIP, windowId: WINDOW, contextId: "here"},
+      {id: 8, title: "Kitchen", color: "red", collapsed: true, note: "", windowId: 73, contextId: "docs"},
+      {id: 9, title: "Lisbon, closed", color: "red", collapsed: false, note: "", windowId: 73, contextId: "docs"},
+      {id: 7, title: "Lisbon by train", color: "red", collapsed: false, note: "", windowId: null, contextId: "trip"},
+    ],
+  };
+};
+
+test("the palette finds a group, and Enter goes to its first tab (#512)", async () => {
+  for (const scope of ["tabs", "all"]) {
+    const h = await palette({scope, ...searchGroups()});
+    assert.ok(!h.kinds().includes("tab-group"), "without a query, the last viewed tabs stay first");
+    h.type("lisb");
+    assert.deepEqual(h.labels(), ["Lisbon", "Lisbon weather"], "neither a parked group nor one without tabs");
+    assert.equal(h.kinds()[0], "tab-group");
+    assert.match(h.rows()[0].textContent, /Flights booked.*2 tabs.*Here/);
+    assert.match(h.get("preview").textContent, /Lisbon.*Open group.*2 tabs.*Flights booked.*Child page.*Hotels/);
+    h.key("Enter");
+    await settle();
+    assert.deepEqual(h.sent("tab.reveal"), [{windowId: WINDOW, contextId: "here", tabId: "h2"}]);
+  }
+});
+
+test("a group goes before the tabs only when the query starts words of its name (#512)", async () => {
+  const h = await palette({scope: "tabs", ...searchGroups()});
+  for (const [query, labels] of [
+    ["docs", ["Docs child", "Docs index", "Kitchen"]],
+    ["kit", ["Kitchen"]],
+    ["booked", ["Lisbon"]],
+  ]) {
+    h.type(query);
+    assert.deepEqual(h.labels(), labels, query);
+  }
+  h.type("e");
+  assert.equal(h.kinds().at(-1), "tab-group");
+  h.type("kit");
+  h.key("Enter");
+  await settle();
+  assert.deepEqual(h.sent("tab.reveal"), [{windowId: 73, contextId: "docs", tabId: "d1"}]);
+});
+
+test("with Parked contexts on, a parked group opens its context at its first tab (#512)", async () => {
+  const h = await palette({scope: "tabs", stored: {"searchIncludeSavedContexts.v1": true}, ...searchGroups()});
+  h.type("lisbon");
+  assert.deepEqual(h.labels(), ["Lisbon", "Lisbon by train", "Lisbon weather"]);
+  h.key("ArrowDown");
+  assert.match(h.get("preview").textContent, /Lisbon by train.*Saved group.*1 tab.*Trip/);
+  h.key("Enter");
+  await settle();
+  assert.deepEqual(h.sent("tab.reveal"), [{windowId: null, contextId: "trip", tabId: "t1"}]);
+});
+
+test("tabs are listed also when their groups can't be read (#512)", async () => {
+  const replies = {"palette.groups": () => ({ok: false, error: "Broken"})};
+  const h = await palette({scope: "tabs", ...searchGroups(), replies});
+  h.type("lisbon");
+  assert.deepEqual(h.labels(), ["Lisbon weather"]);
 });
 
 test("Add to group… takes the selection to an existing group or a new one", async () => {

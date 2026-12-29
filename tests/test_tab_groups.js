@@ -161,6 +161,25 @@ test("parking and reopening a context brings its groups and their notes back", a
   assert.deepEqual({...group2, id: 0}, {id: 0, title: "Trip", color: "pink", collapsed: true, note: "Remember"});
 });
 
+test("the palette gets the groups of every window and parked context (#512)", async () => {
+  const {request, group, contextWindow} = setup(row("a", "b"), {
+    contexts: {away: {id: "away", name: "Away", tabs: row("x")}},
+  });
+  const groupId = await group("Trip", ["b"], {color: "green"});
+  await request("group.note.set", {groupId, note: "Book by Friday"});
+  await request("context.open", {contextId: "away"});
+  const awayId = contextWindow("away");
+  const work = await request("group.create", {windowId: awayId, tabIds: ["x"], title: "Work", color: "red"});
+
+  const read = async () =>
+    (await request("palette.groups")).map(({title, note, windowId, contextId}) => [title, note, windowId, contextId]);
+  assert.ok(work.id);
+  const trip = ["Trip", "Book by Friday", contextWindow("home"), "home"];
+  assert.deepEqual(await read(), [trip, ["Work", "", awayId, "away"]]);
+  await request("context.park", {windowId: awayId});
+  assert.deepEqual(await read(), [trip, ["Work", "", null, "away"]]);
+});
+
 test("saving a context whose groups are gone drops them from the saved context", async () => {
   const {firefox, request, group} = setup(row("a", "b"));
   const groupId = await group("G", ["a"]);

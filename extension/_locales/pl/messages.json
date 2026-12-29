@@ -688,7 +688,7 @@
     "message": "Szukaj kontekstów docelowych"
   },
   "paletteSearchTabs": {
-    "message": "Szukaj kart według tytułu, adresu URL, kontekstu lub notatki"
+    "message": "Szukaj kart i grup według nazwy, adresu URL, kontekstu lub notatki"
   },
   "paletteIncludeInSearch": {
     "message": "Uwzględnij w wynikach kart"
@@ -3423,6 +3423,15 @@
   },
   "paletteGoToTab": {
     "message": "Przejdź do karty"
+  },
+  "paletteGoToGroup": {
+    "message": "Przejdź do grupy"
+  },
+  "paletteBadgeOpenGroup": {
+    "message": "Otwarta grupa"
+  },
+  "paletteBadgeSavedGroup": {
+    "message": "Zapisana grupa"
   },
   "paletteGoToTabHere": {
     "message": "Wybierz ją w tym oknie."

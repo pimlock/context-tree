@@ -519,7 +519,7 @@
     "message": "Search destination contexts"
   },
   "paletteSearchTabs": {
-    "message": "Search tabs by title, URL, context, or note"
+    "message": "Search tabs and groups by name, URL, context, or note"
   },
   "paletteIncludeInSearch": {
     "message": "Include in tab results"
@@ -2885,6 +2885,15 @@
   },
   "paletteGoToTab": {
     "message": "Go to tab"
+  },
+  "paletteGoToGroup": {
+    "message": "Go to group"
+  },
+  "paletteBadgeOpenGroup": {
+    "message": "Open group"
+  },
+  "paletteBadgeSavedGroup": {
+    "message": "Saved group"
   },
   "paletteGoToTabHere": {
     "message": "Select it in this window."

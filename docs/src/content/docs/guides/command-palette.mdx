@@ -30,7 +30,7 @@ The buttons below the search field say what the palette looks for: **All**, **Co
 | --- | --- |
 | `@` | Contexts |
 | `>` | Commands |
-| `#` | Tabs, by title, name, address, note or context |
+| `#` | Tabs, by title, name, address, note or context, and tab groups, by name, note or context |
 
 <Shortcut mac="Backspace" other="Backspace" /> in an empty field goes back to **All**, which shows a few results of each kind. Press <Shortcut mac="Tab" other="Tab" /> there to see the rest of the highlighted kind.
 
@@ -43,7 +43,7 @@ With **All** or **Tabs**, three buttons below the results add more places to sea
 | Button | Key | What it adds |
 | --- | --- | --- |
 | **Bookmarks** | <Shortcut mac="Command+B" other="Ctrl+B" /> | Your bookmarks. Firefox asks for your permission the first time |
-| **Parked contexts** | <Shortcut mac="Command+P" other="Ctrl+P" /> | The tabs of parked contexts. Choosing one opens its context at that tab |
+| **Parked contexts** | <Shortcut mac="Command+P" other="Ctrl+P" /> | The tabs and groups of parked contexts. Choosing one opens its context at that tab, or at the group's first tab |
 | **Recently closed** | <Shortcut mac="Command+R" other="Ctrl+R" /> | The last 50 tabs you closed. Choosing one brings it back with its history |
 
 You can change these keys in [**Settings → Search**](../../reference/settings/#keys-for-the-search-buttons).
@@ -84,7 +84,7 @@ To unload another tab without the sidebar, search for it and press <Shortcut mac
 ## What comes first
 
 - **Contexts:** this window, then the other open contexts, then the parked ones. In each part, the last used comes first.
-- **Tabs:** the last viewed comes first.
+- **Tabs:** the last viewed comes first. While you search, a [group](../groups-and-containers/#tab-groups) comes before the tabs if your words start words of its name, and after them otherwise.
 - **Commands:** the ones you use often come first. While you search, a match in a command's name counts more than one in its description. A command that closes tabs is found only by its name.
 
 ## Go back to the last tab

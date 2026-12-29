@@ -41,6 +41,8 @@ let drawnAt = 0;
 let tabs = [];
 // Firefox's tab groups in this window.
 let groups = [];
+// Those of all windows and parked contexts, for the search.
+let allGroups = [];
 let tabsLoad;
 let sidebar;
 let selection = [];
@@ -587,6 +589,41 @@ function tabItem(tab) {
     closeIcon: "close",
     close: () => closeTab(tab),
     actions: () => tabActions(tab),
+  };
+}
+
+// Group IDs are only unique among open groups, so a saved one goes with its context.
+function groupKey(groupId, {windowId: id, contextId}) {
+  return JSON.stringify([contextId ?? id, groupId]);
+}
+
+// The groups that have a tab in the search, the one with the last viewed tab first.
+function tabGroupItems() {
+  const known = new Map(allGroups.map(group => [groupKey(group.id, group), group]));
+  const grouped = searchedTabs().filter(tab => tab.groupId);
+  return [...Map.groupBy(grouped, tab => groupKey(tab.groupId, tab))].flatMap(([key, members]) =>
+    known.has(key) ? [tabGroupItem(key, known.get(key), members)] : [],
+  );
+}
+
+function tabGroupItem(id, tabGroup, members) {
+  const list = members.toSorted((a, b) => a.place - b.place);
+  const [first] = list;
+  const saved = first.windowId === null;
+  const label = groupName(tabGroup);
+  return {
+    kind: "tab-group",
+    group: "tabs",
+    id,
+    icon: "group",
+    tabs: list,
+    label,
+    note: tabGroup.note,
+    meta: joinTexts([countLabel(list.length), first.contextName]),
+    haystack: `${label} ${first.contextName} ${tabGroup.note}`.toLowerCase(),
+    primaryLabel: saved ? t("paletteReopenContext") : t("paletteGoToGroup"),
+    run: () =>
+      finish(() => call("tab.reveal", {tabId: first.tabId, contextId: first.contextId, windowId: first.windowId})),
   };
 }
 
@@ -1841,12 +1878,26 @@ function contextItems() {
     .map(contextItem);
 }
 
+function searchedTabs() {
+  return tabs.filter(tab => tabSources.saved || tab.windowId !== null);
+}
+
 function tabItems() {
   return [
-    ...tabs.filter(tab => tabSources.saved || tab.windowId !== null).map(tabItem),
+    ...searchedTabs().map(tabItem),
     ...(tabSources.closed ? closedEntries : []),
     ...(includeBookmarks ? bookmarkEntries : []),
   ];
+}
+
+// Groups are listed only for a query, so that the last viewed tabs stay first without one. A group goes before the tabs
+// when the query names it. One that matches in another way, as "it" does in "Kitchen", goes after them.
+function foundTabs() {
+  const found = filtered(tabItems());
+  if (!terms().length) return found;
+  const foundGroups = filtered(tabGroupItems(), true);
+  const isNamed = ({label}) => SearchMatch.namesWords(label, search.value);
+  return [...foundGroups.filter(isNamed), ...found, ...foundGroups.filter(item => !isNamed(item))];
 }
 
 function hasNoContexts() {
@@ -1871,12 +1922,12 @@ function computeMatches() {
   if (hasNoContexts()) return commandEntries().filter(command => command.id === "rename");
   if (scope === "contexts") return filtered(contextItems(), true);
   if (scope === "commands") return foundCommands();
-  if (scope === "tabs") return filtered(tabItems());
+  if (scope === "tabs") return foundTabs();
   // All: a few results from each group. Tab opens the whole group.
   const cap = terms().length ? 5 : 3;
   return [
     ["contexts", filtered(contextItems(), true)],
-    ["tabs", filtered(tabItems())],
+    ["tabs", foundTabs()],
     ["commands", foundCommands()],
   ].flatMap(([group, list]) => {
     groupTotals[group] = list.length;
@@ -2095,8 +2146,8 @@ function markTerms(node, text) {
 
 function resultOption(item, index, now) {
   const hasUrl = item.kind === "tab" && !!item.url;
-  const noteExcerpt =
-    (item.kind === "context" || item.kind === "destination") && item.note ? item.note.replace(/\s+/g, " ").trim() : "";
+  const hasNote = ["context", "destination", "tab-group"].includes(item.kind) && !!item.note;
+  const noteExcerpt = hasNote ? item.note.replace(/\s+/g, " ").trim() : "";
   const row = element("li", hasUrl ? "option has-url" : noteExcerpt ? "option has-note" : "option");
   row.id = `result-${index}`;
   row.dataset.kind = item.kind === "tab" ? item.source : item.kind;
@@ -2505,6 +2556,16 @@ function tabPreview(item, out, buttons) {
   }
 }
 
+function tabGroupPreview(item, out, buttons) {
+  const saved = item.tabs[0].windowId === null;
+  const badgeText = saved ? t("paletteBadgeSavedGroup") : t("paletteBadgeOpenGroup");
+  const info = [heading(item.label, badgeText, saved ? "saved" : "open"), element("p", "sub", item.meta)];
+  out.push(previewHead(info, buttons));
+  if (item.note) out.push(notePreview(item.note));
+  // Marks the first tab, where Enter goes, instead of the current one.
+  out.push(...outline(item.tabs.map((tab, index) => ({...tab, active: index === 0}))));
+}
+
 function targetList(targets) {
   const list = element("ul", "targets");
   for (const tab of targets.slice(0, 6)) list.append(element("li", "", tab.title || tab.url));
@@ -2724,6 +2785,7 @@ function renderPreview() {
   const buttons = !step || step.type === "move" ? actionButtons(item) : null;
   if (item.kind === "context" || item.kind === "destination") contextPreview(item.context, out, buttons);
   else if (item.kind === "tab") tabPreview(item, out, buttons);
+  else if (item.kind === "tab-group") tabGroupPreview(item, out, buttons);
   else if (item.kind === "command" || item.kind === "new-destination") {
     out.push(previewHead([heading(item.label), element("p", "sub", item.detail)], buttons));
     if (item.usesTabs) {
@@ -3025,9 +3087,14 @@ function windowName(tab) {
 }
 
 async function loadTabs() {
-  const list = await call("palette.tabs", {all: true, includeNotes: true, includeUnnamed: true});
+  const [list, found] = await Promise.all([
+    call("palette.tabs", {all: true, includeNotes: true, includeUnnamed: true}),
+    call("palette.groups").catch(() => []),
+  ]);
+  allGroups = found;
+  // `place` keeps the order of the tab bar.
   tabs = list
-    .map(tab => ({...tab, contextName: windowName(tab)}))
+    .map((tab, place) => ({...tab, place, contextName: windowName(tab)}))
     .sort(
       (a, b) =>
         Number(a.windowId === null) - Number(b.windowId === null) ||

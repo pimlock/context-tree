@@ -36,6 +36,11 @@ const SearchMatch = (() => {
     return words.every(word => parts.some(part => part.startsWith(word)));
   }
 
+  // Whether each word of the query starts a word of the text, with or without Polish letters.
+  function namesWords(text, query) {
+    return startsWords(fold(text), terms(query).map(fold));
+  }
+
   // Matches as typed come first, in the order they would have without folding. With `sortByStart`, better matches of the
   // label come first. A query in plain letters then ranks labels with and without Polish letters together, and equally
   // good ones have those as typed first, then those where it starts a word. Polish letters in a query are meant, so
@@ -97,7 +102,7 @@ const SearchMatch = (() => {
     return null;
   }
 
-  return {terms, fold, filter, find};
+  return {terms, fold, filter, find, namesWords};
 })();
 
 if (typeof module === "object" && module.exports) module.exports = SearchMatch;
