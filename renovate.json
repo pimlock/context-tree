@@ -15,6 +15,12 @@
       "groupName": "toolchain"
     },
     {
+      "description": "The web-ext sign.sh runs, the same release as in mise.toml",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["scripts/web-ext/**"],
+      "groupName": "toolchain"
+    },
+    {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
     },
@@ -46,14 +52,6 @@
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "jdx/mise",
       "extractVersionTemplate": "^v(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "The web-ext release sign.sh runs with the AMO secret",
-      "managerFilePatterns": ["/^scripts/sign\\.sh$/"],
-      "matchStrings": ["WEB_EXT_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
-      "datasourceTemplate": "npm",
-      "depNameTemplate": "web-ext"
     }
   ]
 }

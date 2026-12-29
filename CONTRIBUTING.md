@@ -298,7 +298,7 @@ node scripts/release.js stamp vX.Y.Z
 scripts/sign.sh
 ```
 
-`sign.sh` refuses `0.0.0`, waits up to 15 minutes, and writes the signed `.xpi` to `dist/`. If AMO holds the version, collect it later with:
+`sign.sh` installs web-ext from `scripts/web-ext/package-lock.json`, refuses `0.0.0`, waits up to 15 minutes, and writes the signed `.xpi` to `dist/`. If AMO holds the version, collect it later with:
 
 ```sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
@@ -308,4 +308,12 @@ Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z
 
 ```sh
 node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>
+```
+
+To update web-ext, change its version in `scripts/web-ext/package.json` and `mise.toml`, then lock packages that are at least 7 days old:
+
+```sh
+cd scripts/web-ext
+rm package-lock.json
+npm install --package-lock-only --before "$(node -p 'new Date(Date.now() - 7 * 864e5).toISOString()')"
 ```
