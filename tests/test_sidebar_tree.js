@@ -319,6 +319,7 @@ function sidebar({
     },
     windows: {
       onRemoved: events.onRemoved,
+      onFocusChanged: events.onFocusChanged,
       getCurrent: () => (currentWindow ? Promise.resolve(currentWindow) : new Promise(() => {})),
     },
     i18n: fakeI18n(),
@@ -2281,6 +2282,54 @@ test("the Park button asks again when the background finds saved tabs to lose th
   assert.equal(page.document.getElementById("status").textContent, "Parked “Work”.");
 });
 
+for (const kind of ["park", "archive"]) {
+  test(`the ${kind} question answers for the tabs that it names, and is asked again when more would go by then`, async () => {
+    const contexts = [{id: "work", windowId: 7, name: "Work", drops: []}];
+    const method = `context.${kind}`;
+    const page = sidebar({
+      contexts,
+      replies: {
+        [method]: ({drops = []}) => {
+          if (!drops.length) throw Object.assign(new Error("2"), {code: "savedTabsNotOpen", params: ["2"]});
+          return {id: "work", saved: true};
+        },
+      },
+    });
+    const get = id => page.document.getElementById(id);
+    const {answer} = parkDialog(page);
+    let asked = 0;
+    get("archive-dialog").showModal = () => asked++;
+    get("archive-dialog").close = () => {};
+    const sent = () =>
+      structuredClone(page.messages.filter(message => message.method === method).map(({params}) => ({...params})));
+    page.run("windowId = 7");
+    await page.run("render()");
+    const parking = kind === "park" ? page.run("saveContext(true)") : page.run("showArchiveDialog()");
+    await settle();
+    assert.equal(get(`${kind}-loss`).hidden, true);
+
+    // The sidebar learns of the tabs while the question is open, which still doesn't name them.
+    contexts[0].drops = lostTabs(2);
+    await page.run("render()");
+    assert.equal(get(`${kind}-loss`).hidden, true);
+    if (kind === "park") await answer("park");
+    else await page.run("archiveThisContext()");
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(sent().length, 1);
+    assert.equal(sent()[0].drops, undefined, "the user has not agreed to lose any");
+    assert.match(get(`${kind}-loss`).textContent, /^2 saved tabs aren't open in this window\./);
+
+    if (kind === "park") {
+      await answer("park");
+      await parking;
+    } else {
+      assert.equal(asked, 2);
+      await page.run("archiveThisContext()");
+    }
+    assert.deepEqual(sent().at(-1).drops, ["x1", "x2"]);
+  });
+}
+
 test("archiving an older window names the saved tabs that would go (#423)", async () => {
   const page = sidebar({
     contexts: [{id: "work", windowId: 7, name: "Work", note: "Plan", drops: lostTabs(2)}],
@@ -4215,4 +4264,234 @@ test("when the focused group or tab goes and the current tab is hidden, the row 
   h.run(`focusRow(groupRowId({id: 4}))`);
   h.run(`refreshTree(${JSON.stringify(tabs.slice(0, -1))}, [])`);
   assert.equal(h.run("focusedId"), "t5");
+});
+
+const COPY = {tabId: "x", windowId: 9, contextId: "docs", contextName: "Docs", parentTitle: "Index", lastUsedAt: null};
+
+// A sidebar whose current tab, a child of the first one, is new and has `copies`.
+async function copiesSidebar(copies, replies = {}) {
+  const tabs = makeTabs(3).map((tab, index) => ({
+    ...tab,
+    tabId: index + 1,
+    parentId: index === 1 ? "t0" : null,
+    active: index === 1,
+    ...(index === 1 && {newPage: true}),
+  }));
+  let found = copies;
+  const page = sidebar({
+    replies: {"tree.get": () => structuredClone(tabs), "tab.copies": () => ({tabId: "t1", copies: found}), ...replies},
+  });
+  const {run, document} = page;
+  run("windowId = 7");
+  // As in sidebar.html.
+  document.getElementById("copy-note").hidden = true;
+  document.getElementById("copy-note").append(...["copy-go", "copy-dismiss"].map(document.getElementById));
+  document.getElementById("tab-menu").hidden = true;
+  await run("render()");
+  const get = id => document.getElementById(id);
+  return {
+    ...page,
+    tabs,
+    get,
+    render: () => run("render()"),
+    find: next => {
+      found = next;
+    },
+    sent: method =>
+      page.messages.filter(message => message.method === method).map(({params}) => structuredClone(params)),
+    inRow: () => get("copy-note").parentElement === run('rowCache.get("t1").row'),
+  };
+}
+
+test("a new tab whose page another tab has says so in its row, and goes there (#517)", async () => {
+  const record = {id: "closed"};
+  const page = await copiesSidebar([COPY], {"tab.copies.go": () => ({closed: 1, record})});
+  const {get, run} = page;
+  assert.equal(get("copy-note").hidden, false);
+  assert.equal(page.inRow(), true);
+  assert.equal(get("copy-title").hidden, true, "the row has the title");
+  assert.equal(get("copy-text").textContent, "Already open in “Docs”");
+  assert.equal(get("copy-go").textContent, "Go there, close this tab");
+  assert.equal(get("copy-go").getAttribute("aria-haspopup"), null);
+  get("copy-go").onclick();
+  await settle();
+  assert.deepEqual(page.sent("tab.copies.go"), [{windowId: 7, tabId: "t1", copy: COPY}]);
+  assert.deepEqual(run("lastAction.closed"), record, "the undo key brings the tab back");
+});
+
+test("the note about other tabs with the page names their place (#517)", async () => {
+  const texts = async copies => {
+    const {get} = await copiesSidebar(copies);
+    return [get("copy-text").textContent, get("copy-go").textContent];
+  };
+  const go = "Go there, close this tab";
+  assert.deepEqual(await texts([{...COPY, windowId: 7}]), ["Already open in this window", go]);
+  assert.deepEqual(await texts([{...COPY, contextId: null, contextName: null}]), [
+    "Already open in another window",
+    go,
+  ]);
+  assert.deepEqual(await texts([{...COPY, windowId: null}]), ["Saved in “Docs”", "Open it, close this tab"]);
+  assert.deepEqual(await texts([COPY, COPY]), ["Already in 2 places", "Go to one, close this tab"]);
+});
+
+test("with several copies, a menu asks which one (#517)", async () => {
+  const lastUsedAt = Date.now() - 2 * 3600000;
+  const copies = [
+    {...COPY, windowId: 7, lastUsedAt},
+    {...COPY, windowId: 8, contextId: null, contextName: null, parentTitle: null},
+    {...COPY, windowId: null},
+  ];
+  const page = await copiesSidebar(copies, {"tab.copies.go": () => ({closed: 1, record: null})});
+  const {get} = page;
+  assert.equal(get("copy-go").getAttribute("aria-haspopup"), "menu");
+  get("copy-go").onclick();
+  const menu = get("tab-menu");
+  assert.equal(menu.hidden, false);
+  assert.deepEqual(
+    menu.children.map(item => item.textContent),
+    ["This windowUnder “Index” · Viewed 2 hours ago", "Unnamed window", "DocsSaved · Under “Index”"],
+  );
+  assert.deepEqual(page.sent("tab.copies.go"), []);
+  await menu.children[2].onclick();
+  assert.deepEqual(page.sent("tab.copies.go"), [{windowId: 7, tabId: "t1", copy: copies[2]}]);
+});
+
+test("the note about a page's copies is below the list while the tab's row is hidden (#517)", async () => {
+  const page = await copiesSidebar([COPY]);
+  const {get, run, tabs} = page;
+  tabs[0].folded = true;
+  await page.render();
+  assert.equal(get("copy-note").parentElement, get("copy-slot"));
+  assert.equal(get("copy-note").hidden, false);
+  assert.equal(get("copy-title").hidden, false);
+  assert.equal(get("copy-title").textContent, tabs[1].title);
+  tabs[0].folded = false;
+  await page.render();
+  assert.equal(page.inRow(), true, "expanded");
+  run(`$("filter").value = "Tab 2"; renderTree(lastTree)`);
+  assert.equal(get("copy-note").parentElement, get("copy-slot"), "the search leaves the tab out");
+});
+
+test("the note about a page's copies goes away with the page, the tab, its copies, or when dismissed (#517)", async () => {
+  const page = await copiesSidebar([COPY]);
+  const {get, tabs} = page;
+  const shown = async () => {
+    await page.render();
+    return !get("copy-note").hidden;
+  };
+  tabs[1].title = "A later title";
+  assert.equal(await shown(), true);
+  assert.equal(page.inRow(), true, "in the row that was built again");
+  page.find([]);
+  assert.equal(await shown(), false, "no copy is left");
+  page.find([COPY]);
+  assert.equal(await shown(), true);
+  Object.assign(tabs[1], {active: false});
+  tabs[2].active = true;
+  const asked = page.sent("tab.copies").length;
+  assert.equal(await shown(), false, "another tab");
+  assert.equal(page.sent("tab.copies").length, asked, "nothing is looked up for a tab that is not new");
+  Object.assign(tabs[1], {active: true});
+  tabs[2].active = false;
+  assert.equal(await shown(), true, "and back");
+  get("copy-dismiss").onclick();
+  assert.equal(get("copy-note").hidden, true);
+  assert.deepEqual(page.sent("tab.copies.dismiss"), [{windowId: 7, tabId: "t1"}]);
+  await settle();
+});
+
+test("the note about a page's copies is in the row's description, and is announced once (#517)", async () => {
+  const page = await copiesSidebar([COPY]);
+  const {get, run, tabs} = page;
+  const description = () => run('rowCache.get("t1").entry').getAttribute("aria-description");
+  assert.match(description(), /^Already open in “Docs”/);
+  assert.equal(get("copy-said").textContent, `${tabs[1].title}. Already open in “Docs”`);
+  get("copy-said").textContent = "";
+  await page.render();
+  assert.equal(get("copy-said").textContent, "", "not again while it stays the same");
+  page.find([COPY, COPY]);
+  await page.render();
+  assert.equal(get("copy-said").textContent, `${tabs[1].title}. Already in 2 places`);
+  page.find([]);
+  await page.render();
+  assert.equal(get("copy-said").textContent, "");
+  assert.doesNotMatch(description() ?? "", /Already/);
+});
+
+test("the note about a page's copies scrolls its row into view only if the user is there and does nothing (#517)", async () => {
+  const appear = async before => {
+    const page = await copiesSidebar([]);
+    const scrolled = [];
+    Object.getPrototypeOf(page.main).scrollIntoView = function () {
+      scrolled.push(this.parentNode.dataset.tabId);
+    };
+    before(page);
+    page.find([COPY]);
+    await page.render();
+    assert.equal(page.get("copy-note").hidden, false);
+    return scrolled;
+  };
+  assert.deepEqual(await appear(() => {}), ["t1"], "the end of the note can be below the list");
+  const page = await copiesSidebar([]);
+  const scrolled = [];
+  Object.getPrototypeOf(page.main).scrollIntoView = function () {
+    scrolled.push(this.parentNode.dataset.tabId);
+  };
+  page.run("touchList()");
+  page.find([COPY]);
+  await page.render();
+  assert.deepEqual(scrolled, [], "the user has just clicked, scrolled or moved the mouse");
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.deepEqual(scrolled, ["t1"], "a moment later");
+  const away = ({run}) => {
+    run('rowCache.get("t1").row').getBoundingClientRect = () => ({top: 900, bottom: 928});
+  };
+  assert.deepEqual(await appear(away), [], "the user has scrolled away from the row");
+});
+
+test("when the note about a page's copies moves the rows, a press works only on what was under the mouse (#517)", async () => {
+  const page = await copiesSidebar([]);
+  const {run, stats, document, windowListeners, get} = page;
+  const fire = (type, target, extra = {}) => {
+    let prevented = false;
+    const event = {type, target, detail: 1, timeStamp: stats.now, ...extra};
+    event.preventDefault = event.stopPropagation = () => {
+      prevented = true;
+    };
+    for (const item of windowListeners) if (item.type === type) item.listener(event);
+    return !prevented;
+  };
+  const tabOf = id => run(`rowCache.get("${id}").row`).querySelector(".tab");
+  fire("mousemove", document.body, {screenX: 1, screenY: 1, clientX: 9, clientY: 9, buttons: 0});
+  // The note pushes the row of t2 down and takes its place.
+  document.elementFromPoint = () => (get("copy-note").hidden ? tabOf("t2") : get("copy-go"));
+  page.find([COPY]);
+  await page.render();
+  assert.equal(fire("mousedown", get("copy-go")), false);
+  assert.equal(fire("mousedown", tabOf("t2")), true);
+  stats.now += 700;
+  assert.equal(fire("mousedown", get("copy-go")), true, "a moment later");
+
+  document.elementFromPoint = () => (get("copy-note").hidden ? tabOf("t2") : get("copy-dismiss"));
+  get("copy-dismiss").onclick();
+  assert.equal(fire("mousedown", tabOf("t2")), false, "the second click of a double click on ×");
+  stats.now += 700;
+  assert.equal(fire("mousedown", tabOf("t2")), true);
+  await settle();
+});
+
+test("dismissing the note about a page's copies passes the focus on (#517)", async () => {
+  const page = await copiesSidebar([COPY]);
+  const {get, run, document} = page;
+  get("copy-dismiss").focus();
+  get("copy-dismiss").onclick();
+  assert.equal(document.activeElement, run('rowCache.get("t1").entry'));
+  await settle();
+
+  await page.render();
+  run('$("filter").value = "nothing has this"; renderTree(lastTree)');
+  get("copy-dismiss").focus();
+  get("copy-dismiss").onclick();
+  assert.equal(document.activeElement, get("filter"), "while the search shows no row");
+  await settle();
 });

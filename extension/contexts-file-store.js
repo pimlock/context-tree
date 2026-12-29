@@ -22,11 +22,7 @@ async function waitingTabs(open) {
   await Promise.all(open.map(({id}) => waitForAddresses(id).catch(() => {})));
   const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
   const tabs = (await browser.tabs.query({})).filter(
-    tab =>
-      contextIds.has(tab.windowId) &&
-      !removedTabIds.has(tab.id) &&
-      // Chrome gives such a tab no address, but tells where it is going.
-      (tab.url === "" || (awaitsSite(tab) && !knownAddress(tab))),
+    tab => contextIds.has(tab.windowId) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
   );
   const nodes = await readTabNodes(tabs);
   return tabs.map((tab, index) => ({
@@ -44,6 +40,38 @@ async function unnamedWindows(windows) {
     ({windowId, url}) => unnamed.has(windowId) && !NEW_TAB_URLS.has(url) && !url.startsWith(own),
   );
   return new Set(used.map(tab => tab.windowId)).size;
+}
+
+// The random addresses of other add-ons whose pages went into a file here. They tell which pages of a file are from this
+// browser profile, so that nothing in the file has to.
+const FILE_ADDONS_KEY = "fileAddons.v1";
+const FILE_ADDONS_LIMIT = 200;
+
+const contextTabs = (...lists) => lists.flat().flatMap(({tabs}) => tabs);
+const addonHosts = tabs =>
+  tabs.flatMap(({url, elsewhere}) => (isOtherAddonPage(url) && !elsewhere ? [new URL(url).hostname] : []));
+
+async function knownAddons() {
+  return (await browser.storage.local.get(FILE_ADDONS_KEY))[FILE_ADDONS_KEY] ?? [];
+}
+
+async function rememberAddons(tabs) {
+  const hosts = new Set(addonHosts(tabs));
+  if (!hosts.size) return;
+  const known = await knownAddons();
+  if (hosts.isSubsetOf(new Set(known))) return;
+  const latest = [...known.filter(host => !hosts.has(host)), ...hosts].slice(-FILE_ADDONS_LIMIT);
+  await browser.storage.local.set({[FILE_ADDONS_KEY]: latest});
+}
+
+// Marks the pages of other add-ons that are from another profile: those that never went into a file here, and whose add-on
+// has no page here now.
+async function markElsewhere(file, {items, archived}) {
+  const tabs = contextTabs(file.contexts, file.archive).filter(({url}) => isOtherAddonPage(url));
+  if (!tabs.length) return;
+  const here = [...(await browser.tabs.query({})), ...contextTabs(Object.values(items), Object.values(archived))];
+  const hosts = new Set([...(await knownAddons()), ...addonHosts(here)]);
+  for (const node of tabs) if (!hosts.has(new URL(node.url).hostname)) node.elsewhere = true;
 }
 
 async function createContextsFile() {
@@ -65,7 +93,10 @@ async function createContextsFile() {
     waiting: waitingIds,
     version: browser.runtime.getManifest().version,
   });
-  const text = `${JSON.stringify(file, null, 2)}\n`;
+  let text = `${JSON.stringify(file, null, 2)}\n`;
+  if (text.length > CONTEXTS_FILE.readableBytes || new Blob([text]).size > CONTEXTS_FILE.readableBytes) {
+    text = JSON.stringify(file);
+  }
   // Read again as if it was to be loaded, so that the user learns now if something of it would be missing then.
   let problems = {count: 0, list: []};
   let isTooLarge = false;
@@ -75,6 +106,8 @@ async function createContextsFile() {
     if (error.code !== "fileTooLarge") throw error;
     isTooLarge = true;
   }
+  // Without it, such a page is only a "Saved page" after loading.
+  await rememberAddons(contextTabs(Object.values(items), Object.values(archived))).catch(() => {});
   // First, as the user can do something about them.
   const lost = addressProblems([...Object.values(items), ...Object.values(archived)], waiting);
   problems.count += lost.length;
@@ -159,13 +192,13 @@ async function previewContextsFile({text}) {
   const file = await readContextsFile(parseContextsFile(text));
   const saved = await savedContexts();
   const [here, matches] = [await contextsHere(saved), matchContainers(file.containers, saved.containers)];
+  // Without the containers that are missing here: loaded before, the tabs went into none.
+  const known = file.containers.filter(({id}) => matches.has(id));
   const places = new Map(file.containers.map(({id}, index) => [id, index]));
   const newNames = freeNames(Object.values(saved.items).map(({name}) => name));
   const row = (context, isArchive) => {
     const {name, tabs} = context;
-    const same = here
-      .get(contextFingerprint(context, file.containers))
-      ?.filter(other => isNameOrNumbered(other.name, name));
+    const same = here.get(contextFingerprint(context, known))?.filter(other => isNameOrNumbered(other.name, name));
     const place = isArchive ? "archive" : "contexts";
     // As if what is ticked at first was loaded.
     const newName = isArchive || same?.length ? name : newNames(name);
@@ -254,7 +287,9 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   const [chosen, chosenArchive] = [choose(file.contexts, places), choose(file.archive, archivePlaces)];
   const all = [...chosen, ...chosenArchive];
   invariant(all.length, "fileNothingChosen");
-  const {items, archived, usage, containers} = await savedContexts();
+  const saved = await savedContexts();
+  const {items, archived, usage, containers} = saved;
+  await markElsewhere(file, saved);
   const matches = matchContainers(file.containers, containers);
   const created = createContainers === true ? await createMissingContainers(file, all, matches) : [];
   const [next, nextArchive, nextUsage] = [{...items}, {...archived}, {...usage}];

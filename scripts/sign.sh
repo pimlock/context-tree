@@ -7,8 +7,8 @@
 # (milliseconds) to upload without waiting, then fetch the file later with scripts/amo.js collect.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Pin an exact release: npx downloads and runs this package with the AMO secret in its environment.
-WEB_EXT_VERSION=8.10.0
+# web-ext runs with the AMO secret in its environment, so package-lock.json pins it and every package it needs.
+web_ext=scripts/web-ext/node_modules/.bin/web-ext
 APPROVAL_TIMEOUT="${AMO_APPROVAL_TIMEOUT:-900000}"
 if ! [[ "$APPROVAL_TIMEOUT" =~ ^[0-9]+$ ]]; then
   echo "AMO_APPROVAL_TIMEOUT must be a number of milliseconds." >&2
@@ -24,8 +24,9 @@ fi
 metadata="$(mktemp)"
 trap 'rm -f "$metadata"' EXIT
 node scripts/release.js amo-metadata "v$(node -p 'require("./extension/manifest.json").version')" >"$metadata"
-env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET npx --yes "web-ext@$WEB_EXT_VERSION" lint --source-dir extension --warnings-as-errors=false
-npx --yes "web-ext@$WEB_EXT_VERSION" sign \
+env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund
+env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET "$web_ext" lint --source-dir extension --warnings-as-errors=false
+"$web_ext" sign \
   --source-dir extension \
   --artifacts-dir dist \
   --channel listed \

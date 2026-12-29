@@ -3,6 +3,7 @@ const CLOSED_PARENTS = 20;
 const REOPENED = 10;
 const SEARCH = "page 0";
 const LARGE_BRANCH = 300;
+const MANY_WINDOWS = 10;
 
 /** Throws unless every size is a positive multiple of 20 and repeats is a whole number of at least 1. */
 export function checkRunOptions(sizes, repeats) {
@@ -327,6 +328,91 @@ function typeInPalette(page, hostUrl, text) {
   );
 }
 
+/** Shows the real sidebar panel in the window, as in each window of a user who keeps it open. */
+async function showSidebar(session, page, windowId) {
+  await chrome(
+    session,
+    `(async () => {
+      const {ExtensionParent} = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+      const {SidebarController} = ExtensionParent.apiManager.global.windowTracker.getWindow(${windowId});
+      await SidebarController.show([...SidebarController.sidebars.keys()].find(key => key.startsWith("context-tree")));
+    })()`,
+  );
+  await waitForPanel(page, windowId, 1);
+}
+
+/** Waits until the sidebar panel of the window has at least `rows` rows. */
+function waitForPanel(page, windowId, rows) {
+  return page.evaluate(
+    async (id, expected) => {
+      const deadline = performance.now() + 60000;
+      while (performance.now() < deadline) {
+        for (const view of browser.extension.getViews({type: "sidebar", windowId: id})) {
+          if (view.document.querySelectorAll("#tree [role=treeitem]").length >= expected) return;
+        }
+        await new Promise(done => setTimeout(done, 20));
+      }
+      throw new Error(`The sidebar of window ${id} never showed ${expected} rows`);
+    },
+    windowId,
+    rows,
+  );
+}
+
+/** Closes the window's current tab, and times until its row is gone from the window's sidebar panel. */
+function closeCurrentTab(page, windowId) {
+  return page.evaluate(async id => {
+    const [view] = browser.extension.getViews({type: "sidebar", windowId: id});
+    const tree = view.document.getElementById("tree");
+    const rows = () => tree.querySelectorAll("[role=treeitem]").length;
+    const before = rows();
+    const [tab] = await browser.tabs.query({windowId: id, active: true});
+    let observer;
+    const gone = new Promise((done, fail) => {
+      observer = new view.MutationObserver(() => rows() < before && done(performance.now()));
+      observer.observe(tree, {childList: true, subtree: true});
+      setTimeout(() => fail(new Error(`The closed tab never left the sidebar of window ${id}`)), 60000);
+    });
+    const start = performance.now();
+    void browser.tabs.remove(tab.id);
+    const ms = (await gone) - start;
+    observer.disconnect();
+    return ms;
+  }, windowId);
+}
+
+/**
+ * `size` tabs in 10 windows, each with a context of its own and its sidebar open. Closes the current tab of the window
+ * with the focus. Every round closes a tab that it opened, so that the windows keep their tabs.
+ */
+async function closeWithManyWindows(session, page, {size, repeats, sample}) {
+  const each = size / MANY_WINDOWS;
+  const windowIds = [];
+  for (let index = 0; index < MANY_WINDOWS; index++) {
+    const tabs = syntheticContext(size, session.pageUrl)
+      .slice(0, each)
+      .map(tab => ({...tab, id: `w${index}-${tab.id}`, parentId: tab.parentId && `w${index}-${tab.parentId}`}));
+    const {id: contextId} = await session.call(page, "context.import", {name: `Window ${index} of ${size}`, tabs});
+    const {windowId} = await session.call(page, "context.open", {contextId});
+    await waitForTree(page, windowId, each);
+    await showSidebar(session, page, windowId);
+    windowIds.push(windowId);
+  }
+  const [windowId] = windowIds;
+  await page.evaluate(id => browser.windows.update(id, {focused: true}), windowId);
+  await sleep(2000);
+  for (let round = 0; round <= repeats; round++) {
+    await page.evaluate(id => browser.tabs.create({windowId: id, active: true}), windowId);
+    await waitForPanel(page, windowId, each + 1);
+    // The auto-save of the new tab, and what follows it.
+    await sleep(2000);
+    const ms = await closeCurrentTab(page, windowId);
+    if (round > 0) sample("close.manyWindows", "ms", ms);
+    await sleep(1000);
+  }
+  await page.evaluate(ids => Promise.all(ids.map(id => browser.windows.remove(id))), windowIds);
+}
+
 /** Sets up `size`-tab workloads in a fresh Firefox `session`, runs each `repeats` times after one warm-up, and records samples. */
 export async function runWorkloads(session, {size, repeats, record, log}) {
   const sample = (name, unit, value) => record(`${name}@${size}`, unit, value);
@@ -489,4 +575,7 @@ export async function runWorkloads(session, {size, repeats, record, log}) {
     }
     await sleep(300);
   }
+  await sidebar.evaluate(id => browser.windows.remove(id), largeWindow);
+  await sleep(1000);
+  await closeWithManyWindows(session, sidebar, {size, repeats, sample});
 }

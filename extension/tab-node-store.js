@@ -47,6 +47,9 @@ const undecidedTabs = new Set();
 const overdueTabs = new Set();
 // Native ID of a copy that has got its own ID -> native ID of the tab it is a copy of, until the copy's turn comes.
 const copySources = new Map();
+// Native IDs of tabs that came with metadata: those that Firefox reopened or copied, and those that Context Tree opened from
+// what it had saved.
+const givenTabs = new Set();
 // tabId -> {oldWindowId, since} of its latest move to another window, until its value is stored again.
 const movedTabs = new Map();
 let storingMovedTabs = false;
@@ -94,6 +97,8 @@ async function askTabNode(tab) {
   if (value && typeof value === "object" && tabNodeCache.get(tab.id) === entry && entry.version === version) {
     entry.value = {...value};
     entry.windowId = tab.windowId;
+    // Nothing was written for the tab yet, so Firefox gave it the value. For a copy that can be after the first question.
+    if (version === 0) givenTabs.add(tab.id);
   }
   return value;
 }
@@ -267,6 +272,7 @@ function forgetTabNode(tabId) {
   undecidedTabs.delete(tabId);
   overdueTabs.delete(tabId);
   copySources.delete(tabId);
+  givenTabs.delete(tabId);
   tabNodeCache.delete(tabId);
   assignedTabIds.delete(tabId);
   movedTabs.delete(tabId);

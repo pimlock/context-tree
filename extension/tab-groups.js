@@ -131,7 +131,8 @@ async function groupArrivedTabs() {
 async function applyGroups(windowId, members, groups) {
   const current = new Map((await browser.tabs.query({windowId})).map(tab => [tab.id, tab.groupId]));
   const open = new Set((await browser.tabGroups.query({windowId})).map(group => group.id));
-  const present = members.filter(member => current.has(member.tabId));
+  // Firefox still lists a tab that is closing.
+  const present = members.filter(member => current.has(member.tabId) && !removedTabIds.has(member.tabId));
   const created = new Map();
   const leaving = present.filter(member => !member.groupId && current.get(member.tabId) > 0);
   if (leaving.length) await browser.tabs.ungroup(leaving.map(member => member.tabId));

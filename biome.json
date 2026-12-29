@@ -48,6 +48,7 @@
     {
       "includes": [
         "extension/errors.js",
+        "extension/storage-changes.js",
         "extension/data-consent.js",
         "extension/context-names.js",
         "extension/drafts.js",
@@ -68,6 +69,7 @@
         "extension/own-windows.js",
         "extension/auto-save.js",
         "extension/newer-pages.js",
+        "extension/tab-copies.js",
         "extension/analytics.js",
         "extension/first-run.js",
         "extension/review-access.js",
@@ -86,6 +88,13 @@
       ],
       "javascript": {
         "globals": [
+          "revealTab",
+          "isReopenedUnloaded",
+          "hasNewPage",
+          "goToTabCopy",
+          "givenTabs",
+          "dismissTabCopies",
+          "currentTabCopies",
           "Drafts",
           "ADDRESS_POLL_MS",
           "browser",
@@ -469,7 +478,9 @@
           "canReopen",
           "freeNames",
           "lacksAddress",
-          "CONTEXTS_FILE"
+          "CONTEXTS_FILE",
+          "isOtherAddonPage",
+          "watchStorage"
         ]
       }
     },
@@ -477,6 +488,7 @@
       "includes": [
         "extension/**/*.js",
         "!extension/errors.js",
+        "!extension/storage-changes.js",
         "!extension/data-consent.js",
         "!extension/context-names.js",
         "!extension/drafts.js",
@@ -497,6 +509,7 @@
         "!extension/own-windows.js",
         "!extension/auto-save.js",
         "!extension/newer-pages.js",
+        "!extension/tab-copies.js",
         "!extension/analytics.js",
         "!extension/first-run.js",
         "!extension/review-access.js",
@@ -515,6 +528,9 @@
       ],
       "javascript": {
         "globals": [
+          "copyName",
+          "copyDetail",
+          "copiesText",
           "actionStepGroups",
           "appendNamed",
           "compareUses",
@@ -632,7 +648,8 @@
           "watchOpenTabs",
           "withFailure",
           "writeTabLinks",
-          "CONTEXTS_FILE"
+          "CONTEXTS_FILE",
+          "watchStorage"
         ]
       }
     },
@@ -682,6 +699,7 @@
         "extension/i18n.js",
         "extension/import.js",
         "extension/keep-keyboard.js",
+        "extension/copy-texts.js",
         "extension/key-caps.js",
         "extension/menu-keys.js",
         "extension/move.js",
@@ -693,6 +711,7 @@
         "extension/own-windows.js",
         "extension/auto-save.js",
         "extension/newer-pages.js",
+        "extension/tab-copies.js",
         "extension/review-access.js",
         "extension/edit-times.js",
         "extension/schema-check.js",
@@ -716,7 +735,8 @@
         "extension/tab-stats.js",
         "extension/tab-tree.js",
         "extension/undo.js",
-        "extension/closed-places.js"
+        "extension/closed-places.js",
+        "extension/storage-changes.js"
       ],
       "linter": {
         "rules": {

@@ -21,6 +21,7 @@ function sidebar(runtime) {
     runtime: new Proxy(runtime, {get: (target, key) => target[key] ?? events[key]}),
     windows: {
       onRemoved: events.onRemoved,
+      onFocusChanged: events.onFocusChanged,
       getCurrent: () => new Promise(() => {}),
     },
   };

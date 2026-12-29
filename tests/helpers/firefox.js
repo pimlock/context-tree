@@ -868,6 +868,7 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     URLSearchParams,
     structuredClone,
     performance,
+    Blob,
     console,
     Date: firefox.clock.Date,
     Intl,

@@ -532,7 +532,7 @@ function refreshClients() {
   });
 }
 
-browser.storage.onChanged.addListener(changes => {
+watchStorage(changes => {
   if (!changes["apiClients.v1"] && !changes["apiActions.v1"] && !changes["actionPolicy.v2"]) return;
   if (!clientChanges.size) refreshClients();
 });

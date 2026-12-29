@@ -22,7 +22,7 @@ askBeforeParking.onchange = async () => {
     parkSettingsStatus.textContent = error.message;
   }
 };
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes[ParkConfirmPreference.key]) {
     askBeforeParking.checked = changes[ParkConfirmPreference.key].newValue !== false;
   }

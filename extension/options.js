@@ -240,7 +240,7 @@ followMoves.onchange = async () => {
     moveSettingsStatus.textContent = error.message;
   }
 };
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   const change = area === "local" && changes[FollowMovesPreference.key];
   if (change) followMoves.checked = change.newValue === true;
 });
@@ -269,7 +269,7 @@ newTabPosition.onchange = async () => {
     newTabSettingsStatus.textContent = error.message;
   }
 };
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   const change = area === "local" && changes[NewTabPositionPreference.key];
   if (!change) return;
   savedNewTabPosition = NewTabPositionPreference.normalize(change.newValue);

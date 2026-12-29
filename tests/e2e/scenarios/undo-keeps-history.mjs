@@ -59,7 +59,8 @@ export default async function undoKeepsHistory(ctx) {
   await ctx.refocus(sidebar);
   await ctx.settle(700);
   const asSaved = async () =>
-    (await tree()).map(({tabId, active, discarded, muted, audible, favIconUrl, ...node}) => ({
+    // A reopened tab no longer counts as new.
+    (await tree()).map(({tabId, active, discarded, muted, audible, favIconUrl, newPage, ...node}) => ({
       ...node,
       // The viewed tab counts as viewed now.
       lastUsedAt: active ? null : node.lastUsedAt,

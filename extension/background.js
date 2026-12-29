@@ -129,11 +129,15 @@ function rememberClosedParent(id, parentId) {
   closedParents.set(id, parentId ?? null);
   if (closedParentsSaveQueued) return;
   closedParentsSaveQueued = true;
+  // At once, in case the background stops before its turn: nothing else knows where the closed tab's children go then.
+  void closedParentsLoaded.then(storeClosedParents).catch(() => {});
   void serialize(() => {
     closedParentsSaveQueued = false;
     return saveClosedParents();
   }).catch(() => {});
 }
+
+const storeClosedParents = () => browser.storage.local.set({[CLOSED_PARENTS_KEY]: [...closedParents]});
 
 // Keeps the closed parents that an open tab's stored parent leads to, and the most recent others, which closed tabs
 // that Firefox can reopen may still lead to.
@@ -146,7 +150,7 @@ async function saveClosedParents() {
   }
   const others = [...closedParents.keys()].filter(id => !kept.has(id));
   for (const id of others.slice(0, Math.max(0, others.length - CLOSED_PARENT_LIMIT))) closedParents.delete(id);
-  await browser.storage.local.set({[CLOSED_PARENTS_KEY]: [...closedParents]});
+  await storeClosedParents();
 }
 
 // Native IDs of open tabs that were closed before and have been placed since, while another tab still needs the closed one.
@@ -406,6 +410,7 @@ async function readWindowTree(windowId, appearance, persist) {
   }
   const tree = tabs.map((tab, index) => {
     learnPageTitle(tab);
+    if (tab.pendingUrl) forgetReplacedAddress(tab);
     const url = treeUrl(tab.url);
     const placeholder = placeholderTarget(tab.url);
     // A placeholder without a title stands for a tab titled with its URL, also before the placeholder page loads.
@@ -421,6 +426,7 @@ async function readWindowTree(windowId, appearance, persist) {
       title: nodes[index].label || pageTitle || url,
       pageTitle,
       url,
+      ...(placeholder && isOtherAddonPage(url) && {elsewhere: true}),
       pinned: tab.pinned,
       ...(appearance && {
         favIconUrl: tab.favIconUrl ?? null,
@@ -428,6 +434,7 @@ async function readWindowTree(windowId, appearance, persist) {
         muted: tab.mutedInfo?.muted === true,
         audible: tab.audible === true,
         group: isGroupPage(tab.url),
+        ...(hasNewPage(tab.id) && {newPage: true}),
       }),
       active: tab.active,
       cookieStoreId: tab.cookieStoreId,
@@ -513,7 +520,9 @@ function canReopen(url) {
     // random address, which an imported context cannot know. In Chrome the address is public, so only own pages open.
     const own = new URL(placeholderPage());
     if (protocol === own.protocol && hostname === own.hostname) return OWN_PAGES.has(pathname.replace(/^\/+/, ""));
-    return protocol === own.protocol && protocol === "moz-extension:";
+    // The background page of another add-on would start its background a second time.
+    const isBackground = /^\/+_generated_background_page\.html$/i.test(decodeURIComponent(pathname));
+    return protocol === own.protocol && protocol === "moz-extension:" && !isBackground;
   } catch {
     return false;
   }
@@ -550,10 +559,18 @@ function placeholderPage() {
   return browser.runtime.getURL("placeholder.html");
 }
 
+// Whether an address is a page of another add-on in Firefox, which has a random part that each browser profile makes anew.
+function isOtherAddonPage(url) {
+  if (!url?.startsWith("moz-extension:") || !URL.canParse(url)) return false;
+  return new URL(url).hostname !== new URL(placeholderPage()).hostname;
+}
+
 // Firefox refuses to open privileged pages such as about:preferences or file:// URLs from an
-// extension, so those tabs reopen as a placeholder page that carries the original URL and title.
+// extension, so those tabs reopen as a placeholder page that carries the original URL and title. So does
+// a page of another add-on that is from another browser profile (`elsewhere`), where its address meant something.
 function openableUrl(node) {
-  if (canReopen(node.url)) return ownPageUrl(node.url);
+  const isElsewhere = node.elsewhere && isOtherAddonPage(node.url);
+  if (canReopen(node.url) && !isElsewhere) return ownPageUrl(node.url);
   return `${placeholderPage()}#${new URLSearchParams({url: node.url ?? "", title: savedPageTitle(node) ?? ""})}`;
 }
 
@@ -719,12 +736,15 @@ async function createContextTab(node, windowId, index) {
   }
   if (node.cookieStoreId) options.cookieStoreId = node.cookieStoreId;
   const tab = await createInContainer(options);
+  givenTabs.add(tab.id);
   // The page may fail to load before Firefox knows its title.
   seedPageTitle(tab.id, node.url, savedPageTitle(node));
   try {
     await writeTabNode(tab.id, node);
     return tab;
   } catch (error) {
+    // A tab that turns out to be a download closes at once. It must not keep a whole context from opening.
+    if (await tabClosed({tabId: tab.id})) return tab;
     await browser.tabs.remove(tab.id).catch(() => {});
     throw error;
   }
@@ -755,8 +775,14 @@ async function openContext(context, windows, focus = true, keepFocus = false) {
       }
       if (context.groups?.length) await applyGroups(created.id, members, context.groups);
       await forgetClosedGroupTabs(new Set(context.tabs.map(node => node.id)));
-      if (selected !== undefined) await browser.tabs.update(selected, {active: true});
-      await closeOwnBlank(placeholder.id);
+      if (selected !== undefined) {
+        await browser.tabs.update(selected, {active: true}).catch(async error => {
+          if (!(await tabClosed({tabId: selected}))) throw error;
+        });
+      }
+      // Firefox still lists a tab that is closing.
+      const left = (await browser.tabs.query({windowId: created.id})).filter(tab => !removedTabIds.has(tab.id));
+      if (left.length > 1) await closeOwnBlank(placeholder.id);
     }
     if (context.id) {
       await followWindow(created.id, context, opened, {isOpened: true});
@@ -947,6 +973,7 @@ async function duplicateTabs({windowId, tabIds}) {
       active: position === targets.length - 1,
       index: indexAfterBranch(tree, source),
     });
+    givenTabs.add(copy.id);
     copyPageTitle(source.tabId, copy.id);
     const id = crypto.randomUUID();
     try {
@@ -1283,6 +1310,7 @@ async function restoreClosedTab(sessionId, windowId) {
   const {tab} = await (closed.windowIsGone && windowId !== undefined
     ? browser.sessions.restore(sessionId, windowId)
     : browser.sessions.restore(sessionId));
+  givenTabs.add(tab.id);
   // Firefox gives the tab its node back, Chrome forgets it.
   if (closed.nodeIsLost) await rejoinSavedTab(tab.id, tab.windowId, closed).catch(() => {});
   await browser.windows.update(tab.windowId, {focused: true});
@@ -1479,6 +1507,12 @@ async function dispatch({v, method, params = {}} = {}) {
         : await restoreClosedTab(params.sessionId, params.windowId);
     case "branch.undo":
       return await undoClosedBranch(params.record);
+    case "tab.copies":
+      return await currentTabCopies(params);
+    case "tab.copies.dismiss":
+      return await dismissTabCopies(params);
+    case "tab.copies.go":
+      return await goToTabCopy(params);
     case "tab.reveal":
       return await revealTab(params);
     case "tree.get":
@@ -2073,6 +2107,7 @@ async function askNewTabValue(tabId) {
   const known = newTabs.get(tabId);
   if (!isWaiting() || !value?.id || known.value || value.id === cachedTabNode(tabId)?.id) return;
   known.value = value;
+  givenTabs.add(tabId);
   await replaceStoredNode(tabId, mergedCopy(tabId));
 }
 
@@ -2471,13 +2506,29 @@ void browser.tabs
   .catch(() => {});
 
 // When Firefox replaces the running extension, it closes the tabs that show the extension's pages, such as group pages
-// and Settings. So an update waits for the next start of Firefox, which brings them back, while one is open. Any other
-// one is installed at once, but not in the middle of a request or a save, which wait in the same queue.
+// and Settings, and clears storage.session. So an update waits while one is open, or while a name or note is typed but not
+// saved, which is no draft any more after a day. The next start of Firefox installs it too, and brings the pages back. Any
+// other update is installed at once, but not in the middle of a request or a save, which wait in the same queue. Firefox
+// offers a version only once, so this looks again by itself.
 const UPDATE_INSTALL_MS = 2000;
+const UPDATE_RETRY_MS = 60000;
+let updateRetry;
+
+function offerUpdate() {
+  clearTimeout(updateRetry);
+  void serialize(installUpdate).catch(() => {});
+}
+
+async function mustUpdateWait() {
+  const own = browser.runtime.getURL("");
+  return (await browser.tabs.query({})).some(({url}) => url?.startsWith(own)) || (await Drafts.exist());
+}
 
 async function installUpdate() {
-  const own = browser.runtime.getURL("");
-  if ((await browser.tabs.query({})).some(({url}) => url?.startsWith(own))) return;
+  if (await mustUpdateWait().catch(() => true)) {
+    updateRetry = setTimeout(offerUpdate, UPDATE_RETRY_MS);
+    return;
+  }
   browser.runtime.reload();
   // Nothing else starts until Firefox stops this version.
   await new Promise(resolve => setTimeout(resolve, UPDATE_INSTALL_MS));
@@ -2486,5 +2537,5 @@ async function installUpdate() {
 // Firefox lets the running version decide only when it listens for this. Chrome, which has no getBrowserInfo, updates the
 // extension as before.
 if (browser.runtime.getBrowserInfo) {
-  browser.runtime.onUpdateAvailable.addListener(() => void serialize(installUpdate).catch(() => {}));
+  browser.runtime.onUpdateAvailable.addListener(offerUpdate);
 }

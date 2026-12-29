@@ -91,7 +91,7 @@ clickFolds.onchange = () =>
       clickFolds.checked = !clickFolds.checked;
     },
   );
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area !== "local") return;
   if (changes[TabAgePreference.key]) showTabAge.checked = changes[TabAgePreference.key].newValue !== false;
   if (changes[TabDividersPreference.key]) tabDividers.checked = changes[TabDividersPreference.key].newValue === true;
