@@ -124,6 +124,7 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `firefox-smoke` | sidebar rename, filter keyboard, palette search, light/dark |
 | `firefox-park-context` | park from palette and sidebar, name step, Switch |
 | `firefox-palette-tab-results` | tab results, closed branches, sound rows |
+| `firefox-palette-groups` | tab groups in the palette: Enter goes to the first tab, in another window and in a parked context |
 | `firefox-undo-keeps-history` | Ctrl+Z after closing one tab: history, name, note, place and group come back |
 | `firefox-reopen-keeps-page` | Ctrl+Z brings a tab back with its typed text and scroll position, and it does not count as viewed |
 | `firefox-bridge-v3` | native messaging: pair, read, apply with approval, auto-approval, open parked, Alfred |
