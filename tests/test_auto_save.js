@@ -3459,6 +3459,35 @@ function sessionFile({firefox}) {
   };
 }
 
+test("a tab whose parent closes keeps its place when the background stops right after that (#506)", async () => {
+  const tabs = [
+    tab("root", null, {active: true}),
+    tab("a", "root"),
+    tab("a1", "a"),
+    tab("b", "a1"),
+    tab("other", null),
+  ];
+  for (const isBusy of [false, true]) {
+    for (let writes = 1; writes <= 4; writes++) {
+      const what = `after ${writes} writes${isBusy ? ", while it is busy" : ""}`;
+      let h = await restart(await settled(setup({tabs})), writes);
+      const windowId = windowOf(h);
+      // Another command holds up the queue.
+      if (isBusy) h.sandbox.serialize(() => new Promise(() => {}));
+      await close(h, "a1");
+      for (let round = 0; round < 50; round++) await new Promise(setImmediate);
+      h = await restart(h);
+      await closeWindow(h, windowId);
+      h.firefox.events.windows.onRemoved.fire(windowId);
+      await pass(h, 700);
+      const back = await reopenWindow(h, windowId);
+      await pass(h, 20000);
+      const shown = (await h.request("tree.get", {windowId: back})).result.find(({id}) => id === "b");
+      assert.deepEqual([shown.parentId, nodeOf(h, "b").parentId], ["a", "a1"], what);
+    }
+  }
+});
+
 // What must never change without a reason, whatever the fields are. Times change with use, and the mark is checked above.
 const comparable = node => {
   const {openedAt: _, lastUsedAt: __, autoSaved: ___, active: ____, groupId: _____, editedAt: ______, ...rest} = node;
@@ -3515,6 +3544,9 @@ async function randomWork(seed, steps = 25) {
   let userClosed = false;
   // Tabs that the user closed in the current window. Parking it never asks about them.
   const closedByHand = new Set();
+  // Tabs that were reopened in a container, when the background stopped before the old tab closed. That one gets the ID back
+  // when its window comes back, also after the user closed the new one.
+  const halfReopened = new Set();
   let version = 0;
   // Before a step, sometimes: the background stops after some write in it.
   let isStopping = false;
@@ -3594,6 +3626,7 @@ async function randomWork(seed, steps = 25) {
         if (JSON.stringify(node[field] ?? null) === JSON.stringify(now[field] ?? null)) continue;
         // Where the page is from.
         if (field === "pageFrom") continue;
+        if (field === "reopenedAt" && halfReopened.has(id) && now[field] > (node[field] ?? 0)) continue;
         if (edited.has(`${id} ${field}`) || (field === "title" && edited.has(`${id} label`))) continue;
         if (field === "parentId" && (sources.length || !after.has(node.parentId))) continue;
         // Its parent was unpinned.
@@ -3641,6 +3674,7 @@ async function randomWork(seed, steps = 25) {
     return false;
   };
   for (let i = 0; i < steps; i++) {
+    for (const {values} of h.firefox.tabs.values()) if (values?.replacedId) halfReopened.add(values.replacedId);
     const windows = ownWindows();
     const windowId = windows[pick(windows.length)];
     const tabs = windowId
@@ -5058,9 +5092,14 @@ test("a tool can't archive an older window that would replace newer pages (#486)
 test("a kept page stays when a page keeps the window open after all (#486)", async () => {
   const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
   await pass(h, 700);
-  h.firefox.browser.windows.remove = () => new Promise(() => {});
+  let isClosing = false;
+  h.firefox.browser.windows.remove = () => {
+    isClosing = true;
+    return new Promise(() => {});
+  };
   const parking = h.request("context.park", {windowId: older, keeps: true});
-  for (let round = 0; round < 200; round++) await new Promise(setImmediate);
+  // However long it takes to get there: the timer that ends the wait starts right after it.
+  while (!isClosing) await new Promise(setImmediate);
   for (const {at, run} of h.timers) if (at <= h.firefox.clock.now() + 6000) run();
   assert.equal((await parking).code, "windowNotClosed");
   await pass(h, 20000);

@@ -248,7 +248,7 @@ document.getElementById("action-approve-window").onclick = () => changeActionSet
 document.getElementById("action-window-revoke").onclick = () => changeActionSettings("revoke-window");
 document.getElementById("action-reject").onclick = () => changeActionSettings("reject");
 approveEverything.onchange = () => changeActionSettings("set-policy");
-browser.storage.onChanged.addListener(changes => {
+watchStorage(changes => {
   if ((changes["actionAccess.v1"] || changes["actionWindow.v1"] || changes["actionPolicy.v2"]) && !actionUpdating) {
     document.getElementById("action-status").textContent = "";
     refreshActionSettings();

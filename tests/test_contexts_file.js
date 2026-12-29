@@ -680,17 +680,21 @@ test("a tab that still loads is waited for, and named if its address stays unkno
   assert.equal(archived[0].tabs.length, 1);
 });
 
-test("a tab that Chrome gives no address yet is named by where it is going", async () => {
-  const s = await setup({
-    contexts: {work: {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]}},
-    live: ["work"],
-  });
+test("Chrome says where a tab is going that has no address yet, and that is saved", async () => {
+  const work = {id: "work", name: "Work", tabs: [tab("w1", null, {active: true})]};
+  const s = await setup({contexts: {work}, live: ["work"]});
   const [windowId] = s.firefox.windows.keys();
-  const loading = {url: "", title: "", status: "loading", pendingUrl: "https://example.com/never"};
-  await s.firefox.browser.tabs.create({windowId, ...loading});
+  const loading = {url: "", title: "", status: "loading"};
+  await s.firefox.browser.tabs.create({windowId, ...loading, pendingUrl: "https://example.com/never"});
+  // Neither is a web page that the user would miss.
+  await s.firefox.browser.tabs.create({windowId, ...loading, pendingUrl: "chrome://newtab/"});
   const {text, problems} = await s.save();
-  assert.deepEqual(problems.list, [{kind: "loading", title: "https://example.com/never", context: "Work"}]);
-  assert.equal(JSON.parse(text).contexts[0].tabs.length, 1);
+  assert.deepEqual(problems.list, [{kind: "loading", title: "chrome://newtab/", context: "Work"}]);
+  assert.deepEqual(
+    JSON.parse(text).contexts[0].tabs.map(({url}) => url),
+    ["https://example.com/w1", "https://example.com/never"],
+  );
+  assert.equal(s.context("Work").tabs[1].url, "https://example.com/never", "also in the context itself");
 });
 
 test("saving counts the windows without a name that have something in them", async () => {
@@ -794,6 +798,186 @@ test("5,000 contexts load without comparing all names for each", async () => {
   await s.load(text);
   assert.equal(new Set(s.contexts().map(({name}) => name)).size, 5000);
   assert.ok(s.h.run("keys") < 100000, `${s.h.run("keys")} names compared`);
+});
+
+test("a file that was loaded without its missing containers is recognized", async () => {
+  const s = await setup();
+  await s.load(FIXTURE);
+  const {contexts, archive} = await s.read(FIXTURE);
+  assert.ok([...contexts, ...archive].every(({here}) => here));
+  assert.deepEqual(contexts[1].missing, {0: 1}, "the user can still load it with its container");
+  s.firefox.storage[DATA][s.context("Lisbon in May ✈️").id].tabs[1].note = "changed";
+  assert.equal((await s.read(FIXTURE)).contexts[1].here, undefined);
+});
+
+const OTHER = "moz-extension://0f3c/page.html#a";
+const otherAddon = () => ({id: "o", name: "Other", tabs: [tab("a"), tab("b", "a", {url: OTHER, title: "Its page"})]});
+
+test("a page of another add-on opens in its own profile, and is a saved page in any other, also after parking", async () => {
+  const s = await setup({contexts: {o: otherAddon()}});
+  const {text} = await s.save();
+  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), [
+    "archive",
+    "containers",
+    "contexts",
+    "format",
+    "savedAt",
+    "savedBy",
+    "version",
+  ]);
+  await s.ok("context.delete", {contextId: "o", expectedTabs: 2});
+  const {undo} = await s.load(text);
+  const openTab = async (h, name) => {
+    const {windowId} = await h.ok("context.open", {contextId: h.context(name).id});
+    await h.h.idle();
+    return {windowId, url: h.firefox.windowTabs(windowId)[1].url};
+  };
+  assert.equal((await openTab(s, "Other")).url, OTHER);
+  assert.ok(undo);
+
+  const other = await setup();
+  other.firefox.browser.runtime.getURL = path => `moz-extension://another/${path}`;
+  await other.load(text);
+  assert.ok((await other.read(text)).contexts[0].here);
+  for (const round of [1, 2]) {
+    const {windowId, url} = await openTab(other, "Other");
+    const target = new URLSearchParams(url.split("#").slice(1).join("#"));
+    assert.match(url, /^moz-extension:\/\/another\/placeholder\.html#/, `round ${round}`);
+    assert.deepEqual([target.get("url"), target.get("title")], [OTHER, "Its page"]);
+    assert.equal((await other.ok("tree.get", {windowId}))[1].url, OTHER);
+    await other.ok("context.park", {windowId});
+  }
+  // Saved there and loaded there again, the page is still from elsewhere.
+  const again = await other.save();
+  await other.ok("context.delete", {contextId: other.context("Other").id, expectedTabs: 2});
+  assert.doesNotMatch(again.text, /savedPage|elsewhere/);
+  await other.load(again.text);
+  assert.match((await openTab(other, "Other")).url, /placeholder\.html#/);
+});
+
+test("a file that went to another profile and back opens another add-on's page again at home (#504)", async () => {
+  const home = await setup({contexts: {o: otherAddon()}});
+  const other = await setup();
+  await other.load((await home.save()).text);
+  assert.equal(other.context("Other").tabs[1].elsewhere, true);
+  const back = (await other.save()).text;
+  await home.ok("context.delete", {contextId: "o", expectedTabs: 2});
+  await home.load(back);
+  assert.equal(home.context("Other").tabs[1].elsewhere, undefined);
+  await other.load(back, {all: true});
+  assert.equal(other.context("Other (2)").tabs[1].elsewhere, true);
+});
+
+test("nothing in a file tells which browser it is from, and only the add-ons' addresses are kept here", async () => {
+  const files = [];
+  for (const root of ["one", "two"]) {
+    const trip = JSON.parse(JSON.stringify(TRIP).replaceAll("moz-extension://test/", `moz-extension://${root}/`));
+    const s = await setup({contexts: {trip}, containers: WORK});
+    s.firefox.browser.runtime.getURL = path => `moz-extension://${root}/${path}`;
+    files.push(withoutDate((await s.save()).text));
+    assert.equal(s.firefox.storage["fileAddons.v1"], undefined, "no page of another add-on");
+  }
+  assert.deepEqual(files[0], files[1]);
+  const s = await setup({contexts: {o: otherAddon()}});
+  await s.save();
+  assert.deepEqual(structuredClone(s.firefox.storage["fileAddons.v1"]), ["0f3c"]);
+  const writes = [];
+  s.firefox.fault.storageSet = values => writes.push(...Object.keys(values));
+  await s.save();
+  assert.ok(!writes.includes("fileAddons.v1"), "it is known already");
+});
+
+test("a file from elsewhere: a page of another add-on opens if that add-on has a tab here", async () => {
+  const {text} = await (await setup({contexts: {o: otherAddon()}})).save();
+  const s = await setup();
+  s.firefox.openWindow([{url: "moz-extension://0f3c/other.html", active: true}]);
+  await s.load(text);
+  assert.equal(s.context("Other").tabs[1].elsewhere, undefined);
+  const other = await setup();
+  await other.load(text);
+  assert.equal(other.context("Other").tabs[1].elsewhere, true);
+  // A saved page is no sign that the add-on is here.
+  await other.save();
+  await other.load(text, {all: true});
+  assert.equal(other.context("Other (2)").tabs[1].elsewhere, true);
+});
+
+test("a page of another add-on: its background page never opens, and capitals in its address change nothing", async () => {
+  const s = await setup();
+  s.firefox.openWindow([{url: "moz-extension://0f3c/other.html", active: true}]);
+  // As Firefox does; Node keeps the capitals of the host.
+  s.h.run(`URL = class extends URL {
+    get hostname() { return super.hostname.toLowerCase(); }
+    get href() { return super.href.toLowerCase(); }
+  }`);
+  const urls = [
+    "moz-extension://0f3c/_generated_background_page.html",
+    "moz-extension://0f3c/%5Fgenerated_background_page.html#x",
+    "moz-extension://0f3c//_generated_background_page.html?x",
+    "MOZ-EXTENSION://0F3C/page.html",
+    "MOZ-EXTENSION://0AAA/page.html",
+  ];
+  await s.load(fileOf([{name: "Add-ons", tabs: urls.map((url, index) => page(index + 1, {url}))}]));
+  const {tabs} = s.context("Add-ons");
+  assert.deepEqual(
+    tabs.slice(3).map(({url, elsewhere}) => [url, elsewhere === true]),
+    [
+      ["moz-extension://0f3c/page.html", false],
+      ["moz-extension://0aaa/page.html", true],
+    ],
+  );
+  const {windowId} = await s.ok("context.open", {contextId: s.context("Add-ons").id});
+  const opened = s.firefox.windowTabs(windowId).map(({url}) => url);
+  assert.equal(opened[3], "moz-extension://0f3c/page.html");
+  for (const index of [0, 1, 2, 4]) assert.match(opened[index], /\/placeholder\.html#/);
+});
+
+test("in Chrome, a tab that went elsewhere before its first page answered gets the address it went to", async () => {
+  const s = await setup({
+    contexts: {trip: {id: "trip", name: "Trip", tabs: [tab("a", null, {active: true}), tab("b")]}},
+  });
+  const {windowId} = await s.ok("context.open", {contextId: "trip"});
+  const [, second] = s.firefox.windowTabs(windowId);
+  const waiting = s.firefox.tabs.get(second.id);
+  Object.assign(waiting, {
+    url: "",
+    title: "",
+    status: "loading",
+    discarded: false,
+    pendingUrl: "https://example.com/b",
+  });
+  assert.deepEqual((await s.save()).problems.list, [], "it is still where Context Tree sent it");
+  // Chrome tries the secure address of a site first.
+  s.h.run(`openedAddresses.set(${second.id}, "http://example.com/b")`);
+  assert.deepEqual((await s.save()).problems.list, []);
+  waiting.pendingUrl = "https://example.com/else";
+  const {text, problems} = await s.save();
+  assert.deepEqual(problems.list, []);
+  assert.equal(JSON.parse(text).contexts[0].tabs[1].url, "https://example.com/else");
+  // The user stops the page. Where it was going stays known.
+  delete waiting.pendingUrl;
+  waiting.status = "complete";
+  await s.ok("context.park", {windowId});
+  assert.equal(s.context("Trip").tabs[1].url, "https://example.com/else");
+});
+
+test("whatever could be loaded is saved so that it can be loaded again, without spaces if it is large", async () => {
+  const s = await setup();
+  const note = "ż".repeat(1000);
+  const tabs = Array.from({length: 24500}, (_, index) => page(index + 1, {note, parent: index % 9 || undefined}));
+  const text = fileOf([{name: "Large", tabs}]);
+  const {size} = new Blob([text]);
+  assert.ok(size > 48 * 2 ** 20 && size < 50 * 2 ** 20, `${size}`);
+  await s.load(text);
+  const saved = await s.save();
+  assert.equal(saved.isTooLarge, false);
+  assert.ok(new Blob([saved.text]).size < 50 * 2 ** 20);
+  assert.equal((await s.read(saved.text)).contexts[0].here, "contexts");
+  assert.match(
+    (await (await setup({contexts: {trip: TRIP}})).save()).text,
+    /\n {2}"contexts"/,
+    "a usual file is easy to read",
+  );
 });
 
 // ---------- Random contexts and files ----------

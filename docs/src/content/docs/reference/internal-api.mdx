@@ -40,6 +40,9 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `tab.mute` | `windowId`, `tabIds`, `muted` |
 | `tab.close` | `windowId` or `contextId`, `tabIds`, optional `includeFoldedBranches` or `includeDescendants` |
 | `tab.focus` | `windowId`, `tabId` |
+| `tab.copies` | `windowId`; the other tabs, open or in parked contexts, with the page of the current tab there, if that is a new tab on its first page. With `any: true`, of any current tab |
+| `tab.copies.go` | `windowId`, `tabId`, `copy` (one of `tab.copies`). Goes to that tab, then closes `tabId`. Fails with `tabCopyGone` if it no longer has the page |
+| `tab.copies.dismiss` | `windowId`, `tabId`; the tab no longer counts as new |
 | `tab.previous` | `windowId`; shows the tab viewed before the current one there |
 | `tab.pin` | `windowId`, `tabId` or `tabIds`, `pinned`. A pinned child leaves its unpinned branch with its own children |
 | `tab.fold` | `windowId`, `tabId`, `folded` |

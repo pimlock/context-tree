@@ -52,7 +52,7 @@ function refreshApprovalBadge() {
   updateApprovalBadge().catch(() => {});
 }
 
-browser.storage.onChanged.addListener(changes => {
+watchStorage(changes => {
   if (changes[API_ACTIONS_KEY] || changes[ACTION_ACCESS_KEY]) refreshApprovalBadge();
 });
 refreshApprovalBadge();

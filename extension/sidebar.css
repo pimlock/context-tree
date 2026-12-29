@@ -23,17 +23,20 @@
   background: var(--bg);
 }
 * { box-sizing: border-box; }
+/* Chrome makes the text of an extension's page smaller, unless the body has a size of its own. */
 body {
+  font: inherit;
   margin: 0;
   min-width: 170px;
   height: 100vh;
   display: grid;
-  grid-template-rows: auto auto minmax(3rem, 1fr) auto;
+  grid-template-rows: auto auto minmax(3rem, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr);
 }
 body > header { grid-row: 1; }
 body > main { grid-row: 3; }
-body > footer { grid-row: 4; }
+body > #copy-slot { grid-row: 4; }
+body > footer { grid-row: 5; }
 header, footer { padding: 10px; background: var(--surface); }
 header { border-bottom: 1px solid var(--line); }
 footer { border-top: 1px solid var(--line); }
@@ -927,6 +930,64 @@ ul { margin: 0; padding: 0; list-style: none; }
   cursor: pointer;
   user-select: none;
 }
+/* Another tab has the new tab's page too. In the tab's row like a note, or below the list. */
+.row:has(> #copy-note:not([hidden])) { height: auto; flex-wrap: wrap; }
+#copy-note { font-size: 12px; font-weight: 400; line-height: 1.35; }
+.row > #copy-note { order: 4; flex: 0 0 100%; padding: 1px 2px 6px calc(4px + var(--note-pin, 0px) + var(--note-check, 0px)); }
+.row > #copy-note:dir(rtl) { padding: 1px calc(4px + var(--note-pin, 0px) + var(--note-check, 0px)) 6px 2px; }
+.copy-line { display: flex; align-items: flex-start; gap: 7px; }
+.copy-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  background: var(--brand);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h11v11H4zM9 9h11v11H9z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.copy-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#copy-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 650;
+}
+#copy-title[hidden] { display: none; }
+#copy-dismiss { height: 18px; margin: 0; }
+#copy-go {
+  display: block;
+  max-width: calc(100% - 23px);
+  margin: 4px 0 0;
+  margin-inline-start: 23px;
+  padding: 2px 9px;
+  border-color: transparent;
+  background: var(--brand);
+  color: var(--brand-fg);
+  font-weight: 600;
+  text-align: start;
+}
+#copy-go:hover { background: color-mix(in srgb, var(--brand) 88%, var(--fg)); }
+#copy-go[aria-haspopup]::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline: 8px 1px;
+  margin-block-end: 2px;
+  border-block-end: 1.6px solid;
+  border-inline-end: 1.6px solid;
+  transform: rotate(45deg);
+}
+#copy-go[aria-haspopup]:dir(rtl)::after { transform: rotate(-45deg); }
+#copy-slot > #copy-note:not([hidden]) {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 8px 8px 9px;
+  border-block-start: 1px solid var(--accent-line);
+  background: var(--accent);
+}
+#tab-menu button:has(> small) { display: grid; gap: 0; overflow-wrap: anywhere; }
+#tab-menu small { color: var(--muted); font-size: 11px; }
 .note-link { color: var(--brand); text-underline-offset: 2px; cursor: pointer; }
 /* For screen readers, which can leave out a tooltip. */
 .spoken-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -1031,6 +1092,8 @@ ul { margin: 0; padding: 0; list-style: none; }
   .row[data-selected="true"] :is(.note-more, .note-link) { color: HighlightText; }
   .audio-toggle:hover .audio-icon { background: Highlight; }
   .note-marker::before { forced-color-adjust: none; background: currentColor; }
+  .copy-icon { forced-color-adjust: none; background: CanvasText; }
+  #copy-go { border-color: CanvasText; }
   .note-marker:hover { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   /* The signs of the box are background images, which forced colors remove. */
   #tree:not([data-fold-button="count"]) .twist {

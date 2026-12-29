@@ -28,7 +28,7 @@ bookmarkSetting.onchange = async () => {
   }
 };
 
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && SearchPreferences.key in changes) void refreshSearchSettings();
 });
 void refreshSearchSettings();

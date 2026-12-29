@@ -42,6 +42,7 @@
   "background": {
     "scripts": [
       "errors.js",
+      "storage-changes.js",
       "data-consent.js",
       "context-names.js",
       "drafts.js",
@@ -62,6 +63,7 @@
       "own-windows.js",
       "auto-save.js",
       "newer-pages.js",
+      "tab-copies.js",
       "analytics.js",
       "first-run.js",
       "review-access.js",

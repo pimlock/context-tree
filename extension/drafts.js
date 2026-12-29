@@ -15,7 +15,7 @@ const Drafts = {
   items: new Map(),
 
   async load() {
-    browser.storage.onChanged.addListener((changes, area) => {
+    watchStorage((changes, area) => {
       if (area !== "session") return;
       for (const [key, {newValue}] of Object.entries(changes)) {
         if (!key.startsWith(DRAFT_PREFIX)) continue;
@@ -46,6 +46,12 @@ const Drafts = {
       },
       Math.max(0, oldest + DRAFT_MS - Date.now()) + 1000,
     );
+  },
+
+  // Whether there is any, also one that was typed a moment ago in a page that is closed by now.
+  async exist() {
+    const stored = Object.entries(await browser.storage.session.get(null));
+    return stored.some(([key, item]) => key.startsWith(DRAFT_PREFIX) && Date.now() - item.at <= DRAFT_MS);
   },
 
   get(key) {

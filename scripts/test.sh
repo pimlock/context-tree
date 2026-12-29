@@ -56,7 +56,9 @@ run_pylint() {
 }
 
 run_lint() {
-  need web-ext
+  need npm
+  npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel error >/dev/null
+  local PATH="$PWD/scripts/web-ext/node_modules/.bin:$PATH"
   echo "==> web-ext lint (web-ext $(web-ext --version))"
   # As addons.mozilla.org does it for a listed add-on. The warning that may stay is about Firefox for Android, which
   # Context Tree does not support.

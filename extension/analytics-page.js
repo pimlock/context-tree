@@ -62,7 +62,7 @@ async function refreshAnalytics() {
 }
 
 $("analytics-range").addEventListener("change", refreshAnalytics);
-browser.storage.onChanged.addListener((changes, area) => {
+watchStorage((changes, area) => {
   if (area === "local" && changes[ANALYTICS_KEY]) refreshAnalytics();
 });
 refreshAnalytics();

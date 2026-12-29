@@ -1616,6 +1616,9 @@
   "analyticsActionTabClosedRestore": {
     "message": "Przywrócenie zamkniętej karty"
   },
+  "analyticsActionTabCopiesGo": {
+    "message": "Przejście do innej karty z tą samą stroną"
+  },
   "analyticsActionTabDuplicate": {
     "message": "Duplikowanie kart"
   },
@@ -2838,6 +2841,9 @@
   "error_noPreviousTab": {
     "message": "W tym oknie nie ma karty, do której można wrócić."
   },
+  "error_tabCopyGone": {
+    "message": "Tamta karta nie ma już tej strony, więc ta zostaje otwarta."
+  },
   "error_groupMissing": {
     "message": "Ta grupa kart nie jest już otwarta."
   },
@@ -3802,6 +3808,105 @@
   },
   "sidebarAlreadyOpen": {
     "message": "Te karty są już znowu otwarte."
+  },
+  "tabCopyHere": {
+    "message": "Już otwarta w tym oknie"
+  },
+  "tabCopyOpen": {
+    "message": "Już otwarta w „$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopyUnnamed": {
+    "message": "Już otwarta w innym oknie"
+  },
+  "tabCopySaved": {
+    "message": "Zapisana w „$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopySeveral_one": {
+    "message": "Już w $COUNT$ miejscu",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopySeveral_few": {
+    "message": "Już w $COUNT$ miejscach",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopySeveral_many": {
+    "message": "Już w $COUNT$ miejscach",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopySeveral_other": {
+    "message": "Już w $COUNT$ miejscach",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopyGo": {
+    "message": "Przejdź tam, zamknij tę kartę"
+  },
+  "tabCopyOpenSaved": {
+    "message": "Otwórz ją, zamknij tę kartę"
+  },
+  "tabCopyChoose": {
+    "message": "Wybierz inną, zamknij tę kartę"
+  },
+  "tabCopyDismiss": {
+    "message": "Ukryj"
+  },
+  "tabCopyThisWindow": {
+    "message": "To okno"
+  },
+  "tabCopyUnder": {
+    "message": "Pod „$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabCopyViewed": {
+    "message": "Oglądana $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "commandGoToCopy": {
+    "message": "Przejdź do drugiej karty z tą stroną"
+  },
+  "commandChooseCopy": {
+    "message": "Przejdź do innej karty z tą stroną…"
+  },
+  "commandGoToCopyDetail": {
+    "message": "$WHERE$. Zamyka tę kartę.",
+    "placeholders": {
+      "where": {
+        "content": "$1"
+      }
+    }
   },
   "sidebarSearchKeyTitle": {
     "message": "Naciśnij / lub $KEY$, aby szukać",
@@ -6326,6 +6431,12 @@
   },
   "fileHereArchived": {
     "message": "już jest w archiwum"
+  },
+  "fileHereWithoutContainers": {
+    "message": "już tu jest, bez swoich kontenerów"
+  },
+  "fileHereArchivedWithoutContainers": {
+    "message": "już jest w archiwum, bez swoich kontenerów"
   },
   "fileNewName": {
     "message": "otrzyma nazwę „$NAME$”",
