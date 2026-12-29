@@ -333,7 +333,7 @@ If you open a page in a new tab and another tab has it too, the new tab says so 
 
 Click × to keep the new tab as it is. The note also goes away when you go on to another page in the tab.
 
-Only exactly the same address counts, and a tab in another [container](https://pimlock.github.io/context-tree/pr-preview/pr-521/guides/groups-and-containers.md#containers) doesn't. Archived contexts are left out, and so are tabs you reopened or duplicated.
+Only exactly the same address counts, and a tab in another [container](https://pimlock.github.io/context-tree/pr-preview/pr-521/guides/groups-and-containers.md#containers) doesn't. Archived contexts are left out. A tab that you reopened or duplicated yourself doesn't get the note.
 
 The palette has the same as **Go to the other tab with this page**, for whichever tab you are viewing.
 
