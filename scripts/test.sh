@@ -56,7 +56,9 @@ run_pylint() {
 }
 
 run_lint() {
-  need web-ext
+  need npm
+  npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel error >/dev/null
+  local PATH="$PWD/scripts/web-ext/node_modules/.bin:$PATH"
   echo "==> web-ext lint (web-ext $(web-ext --version))"
   # --self-hosted: the add-on ships its own update_url (GitHub Pages), which AMO-hosted add-ons may not.
   web-ext lint --self-hosted --source-dir extension

@@ -5,3 +5,8 @@ rustflags = ["-C", "link-arg=-Wl,-headerpad_max_install_names"]
 
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "link-arg=-Wl,-headerpad_max_install_names"]
+
+# New versions in Cargo.lock are at least 7 days old, also those of indirect dependencies. Cargo reads this only when it
+# runs in native-rs; Renovate runs it elsewhere and sets the age itself (minimumReleaseAgePackageManagerSync).
+[registry]
+global-min-publish-age = "7 days"

@@ -1,0 +1,8 @@
+{
+  "name": "context-tree-sign",
+  "private": true,
+  "description": "The web-ext that scripts/sign.sh runs with the AMO secret, with every package it needs locked.",
+  "devDependencies": {
+    "web-ext": "10.8.0"
+  }
+}
