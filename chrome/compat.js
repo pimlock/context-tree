@@ -73,23 +73,29 @@ const browser = (() => {
 
   // Firefox keeps window and tab values in the session, including across restarts and Reopen Closed Window.
   // Chrome has no such store: these live in storage.session, which lasts until the browser quits, and a reopened
-  // window or tab gets a new ID, so its values are gone.
+  // window or tab gets a new ID. session-copy.js, in the worker, finds the values of those that came back.
   const sessionKey = (kind, id, key) => `${SESSION_PREFIX}${kind}.${id}.${key}`;
   const ensureWindow = id => chrome.windows.get(id).catch(() => Promise.reject(new Error(`Invalid window ID: ${id}`)));
   const ensureTab = id => chrome.tabs.get(id).catch(() => Promise.reject(new Error(`Invalid tab ID: ${id}`)));
+  // biome-ignore lint/correctness/noUndeclaredVariables: session-copy.js, which only the worker loads, has it.
+  const copy = inWorker && typeof sessionCopy === "function" ? sessionCopy(chrome, SESSION_PREFIX, sessionKey) : null;
   const sessionValues = (kind, ensure) => ({
     async set(id, key, value) {
       await ensure(id);
+      if (kind === "window") await copy?.take(id);
       await chrome.storage.session.set({[sessionKey(kind, id, key)]: value});
+      copy?.saveSoon();
     },
     async get(id, key) {
-      await ensure(id);
+      const owner = await ensure(id);
+      await copy?.ready(kind === "tab" ? owner.windowId : id);
       const name = sessionKey(kind, id, key);
       return (await chrome.storage.session.get(name))[name];
     },
     async remove(id, key) {
       await ensure(id);
       await chrome.storage.session.remove(sessionKey(kind, id, key));
+      copy?.saveSoon();
     },
   });
   const windowValues = sessionValues("window", ensureWindow);
@@ -246,7 +252,7 @@ const browser = (() => {
     return {
       addListener(listener) {
         const callback = (changes, area) => {
-          if (area !== "session") listener(changes, area);
+          if (area !== "session" && !(copy && Object.keys(changes).every(copy.owns))) listener(changes, area);
         };
         wrapped.set(listener, callback);
         event.addListener(callback);

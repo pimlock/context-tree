@@ -21,7 +21,7 @@ export default async function ownAddresses(ctx) {
     control.evaluate(async () => {
       const stored = Object.entries(await browser.storage.local.get(null));
       const kept = stored.filter(
-        ([key]) => !/^(contexts|contextUsage|actionAnalytics|closedTabParents|commandUsage|firstRun)\./.test(key),
+        ([key]) => !/^(contexts|contextUsage|actionAnalytics|closedTabParents|commandUsage|firstRun|ct)\./.test(key),
       );
       return JSON.stringify(kept.sort(([a], [b]) => a.localeCompare(b)));
     });

@@ -5,8 +5,6 @@ when the listing or the permissions change.
 
 ## Before submitting for review
 
-- **Restart:** the description tells people to park before they quit Chrome. Remove that paragraph once open contexts
-  survive a restart.
 - **The `context-tree` command** must allow the ID that the store gave the extension, or the paragraph about AI agents is
   not true. Leave that paragraph out until a release does.
 - **The privacy page** must be live with its Chrome section.
@@ -39,7 +37,7 @@ WORKS WITH AI AGENTS, IF YOU WANT (macOS and Linux)
 Install the separate context-tree command, and an agent on your computer can help you tidy up. It reads only the windows you allow, and asks you before it changes your tabs, unless you choose to let it work without asking. Nothing is connected until you set it up.
 
 GOOD TO KNOW
-Park your named windows before you quit Chrome. The names, notes and tree of windows that are still open are not put back when Chrome restarts.
+To get your open windows back after a restart, choose "Continue where you left off" in Chrome's settings, under "On startup". Context Tree then gives them their names, notes and trees again. If two windows have the same pages, it can't tell which is which, so park what matters to you.
 
 Free and open source (Apache 2.0), in English and Polish.
 Help: https://pimlock.github.io/context-tree/
