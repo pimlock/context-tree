@@ -248,7 +248,7 @@ function targetGroup() {
 }
 
 function windowTabsOf(group) {
-  return tabs.filter(tab => tab.windowId === windowId && tab.groupId === group.id);
+  return tabs.filter(tab => tab.windowId === group.windowId && tab.groupId === group.id);
 }
 
 // Picks the wording for the current tab, one selected tab, or several selected tabs.
@@ -611,20 +611,87 @@ function tabGroupItem(id, tabGroup, members) {
   const [first] = list;
   const saved = first.windowId === null;
   const label = groupName(tabGroup);
+  // Its window can have closed since the palette opened.
+  const target = {...tabGroup, windowId: first.windowId};
+  const reveal = () =>
+    finish(() => call("tab.reveal", {tabId: first.tabId, contextId: first.contextId, windowId: first.windowId}));
   return {
     kind: "tab-group",
     group: "tabs",
     id,
     icon: "group",
     tabs: list,
+    title: tabGroup.title,
     label,
     note: tabGroup.note,
     meta: joinTexts([countLabel(list.length), first.contextName]),
     haystack: `${label} ${first.contextName} ${tabGroup.note}`.toLowerCase(),
     primaryLabel: saved ? t("paletteReopenContext") : t("paletteGoToGroup"),
-    run: () =>
-      finish(() => call("tab.reveal", {tabId: first.tabId, contextId: first.contextId, windowId: first.windowId})),
+    run: reveal,
+    closeLabel: t("groupClose"),
+    ...(!saved && {close: () => closeTabGroup(target)}),
+    actions: () => tabGroupActions(target, list, reveal),
   };
+}
+
+// The actions of the sidebar's group menu. Those of a group in a parked context need its window.
+function tabGroupActions(group, list, reveal) {
+  const saved = group.windowId === null;
+  const link = groupLinkEntry(group);
+  const operations = {...groupOperations, close: () => closeTabGroup(group)};
+  const menu = saved ? [] : groupActionSections(group, list.length, operations).flat();
+  // Close group stays last, as in the menu.
+  const entries = [...menu.slice(0, -1), ...(link ? [link] : []), ...menu.slice(-1)];
+  return [
+    saved
+      ? action(t("paletteReopenContext"), "window", t("paletteReopenGroupDetail", list[0].contextName), reveal, {
+          shortcut: "Enter",
+        })
+      : action(t("paletteGoToGroup"), "window", t("paletteGoToGroupDetail"), reveal, {shortcut: "Enter"}),
+    ...entries.map(entry =>
+      action(entry.label, entry.icon, entry.detail, entry.run, {
+        shortcut: entry.id === "close-group" ? CLOSE_KEY : pageKey(entry.id, IS_MAC),
+        danger: entry.danger,
+      }),
+    ),
+  ];
+}
+
+// The action for the links in a group's note, if it has any.
+function groupLinkEntry(group) {
+  const urls = noteUrls(group.note);
+  if (!urls.length) return null;
+  return {
+    id: "group-note-link",
+    icon: "open",
+    label: urls.length === 1 ? t("groupNoteOpenLink") : t("groupNoteChooseLink"),
+    detail: urls.join(" "),
+    run: () => pickNoteLink(t("groupNoteChooseLink"), urls, url => groupOperations.openNoteLink(group, url)),
+  };
+}
+
+// Closes a group and stays open, as closeTab does.
+async function closeTabGroup(group) {
+  if (busy) return;
+  busy = true;
+  status.textContent = "";
+  try {
+    const {closed} = await keepKeyboard(windowId, () =>
+      call("group.close", {windowId: group.windowId, groupId: group.id}),
+    );
+    if (step) leaveSteps();
+    if (closed) branchUndoAvailable = true;
+    status.textContent = closedMessage(closed);
+    // A page can have asked to stay, and when the window closed, its context is parked.
+    [contexts] = await Promise.all([call("context.list"), loadTabs()]);
+    render({keepActive: true});
+    await refreshRecentlyClosed();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    busy = false;
+    search.focus();
+  }
 }
 
 function linkItemActions(context, ops) {
@@ -681,7 +748,7 @@ function closedItem({sessionId, title, url, closedAt}) {
   };
 }
 
-// More than one tab closed from one live result is a branch, which Undo close branch can restore.
+// More than one tab closed from one live result is a branch or a group, which Undo close branch can restore.
 function closedMessage(closed) {
   const message = tp("sidebarClosedTabs", closed);
   return closed > 1 ? `${message} ${t("paletteClosedBranchUndoHint", t("commandUndo"))}` : message;
@@ -919,15 +986,10 @@ function commandEntries() {
         .map(({id, label, detail, icon: iconName, run}) => [id, label, detail, iconName, run])
     : [];
   const groupRow = group?.note && inSidebar && !alwaysShowNotes ? {id: sidebar.groupRowId(group)} : null;
-  const groupUrls = noteUrls(group?.note);
-  if (groupUrls.length) {
-    groupCommands.push([
-      "group-note-link",
-      groupUrls.length === 1 ? t("groupNoteOpenLink") : t("groupNoteChooseLink"),
-      groupUrls.join(" "),
-      "open",
-      () => pickNoteLink(t("groupNoteChooseLink"), groupUrls, url => groupOperations.openNoteLink(group, url)),
-    ]);
+  const groupLink = group && groupLinkEntry(group);
+  if (groupLink) {
+    const {id, label, detail, icon: iconName, run} = groupLink;
+    groupCommands.push([id, label, detail, iconName, run]);
   }
   const contextUrls = noteUrls(current?.note);
   const fullGroupNote = group && sidebar?.fullNote?.(sidebar.groupRowId(group));
@@ -1313,15 +1375,26 @@ function commandEntries() {
 }
 
 // ---------- Tab groups ----------
+function updateGroup({id: groupId, windowId: id}, changes) {
+  return call("group.update", {windowId: id, groupId, ...changes});
+}
+
+// Opens a tab as the group's last one, and shows its window.
+async function openInGroup(group, url) {
+  const {windowId: id} = group;
+  const last = (await call("tree.get", {windowId: id})).findLast(tab => tab.groupId === group.id && !tab.parentId);
+  const opened = await call("tab.open", {windowId: id, url, afterId: last?.id});
+  if (id !== windowId) await call("tab.reveal", {windowId: id, tabId: opened.id});
+}
+
+// Each group has the `windowId` of its window, which can be another one than the palette's.
 const groupOperations = {
   newTab: group =>
     finish(async () => {
-      const tree = await call("tree.get");
-      const last = tree.findLast(tab => tab.groupId === group.id && !tab.parentId);
-      await call("tab.open", {url: "about:newtab", afterId: last?.id});
-      if (group.collapsed) await call("group.update", {groupId: group.id, collapsed: false});
+      await openInGroup(group, "about:newtab");
+      if (group.collapsed) await updateGroup(group, {collapsed: false});
     }),
-  collapse: (group, collapsed) => finish(() => call("group.update", {groupId: group.id, collapsed})),
+  collapse: (group, collapsed) => finish(() => updateGroup(group, {collapsed})),
   rename: group => {
     enterName({type: "tab-name", group}, `name:group:${group.id}`, group.title);
   },
@@ -1330,27 +1403,23 @@ const groupOperations = {
       type: "actions",
       item: {kind: "command", label: groupName(group), detail: t("groupChangeColor")},
       list: [...groupColors()].map(([color, label]) =>
-        action(label, group.color === color ? "check" : "group", "", () =>
-          finish(() => call("group.update", {groupId: group.id, color})),
-        ),
+        action(label, group.color === color ? "check" : "group", "", () => finish(() => updateGroup(group, {color}))),
       ),
     }),
   note: group => enter({type: "note", group, note: group.note, draft: openDraft(`note:group:${group.id}`, group.note)}),
   openNoteLink: (group, url) =>
-    finish(async () => {
-      const last = (await call("tree.get")).findLast(tab => tab.groupId === group.id && !tab.parentId);
-      await call("tab.open", {url, afterId: last?.id});
-    }),
+    // Links of a parked group open here.
+    finish(() => (group.windowId === null ? call("tab.open", {url}) : openInGroup(group, url))),
   move: group =>
     enter({
       type: "move",
       group,
       tabs: windowTabsOf(group).map(tab => ({id: tab.tabId, title: tab.title, url: tab.url})),
-      sourceWindowId: windowId,
+      sourceWindowId: group.windowId,
       descendants: false,
     }),
-  ungroup: group => finish(() => call("group.ungroup", {groupId: group.id})),
-  close: group => finish(() => call("group.close", {groupId: group.id})),
+  ungroup: group => finish(() => call("group.ungroup", {windowId: group.windowId, groupId: group.id})),
+  close: group => finish(() => call("group.close", {windowId: group.windowId, groupId: group.id})),
 };
 
 // Lists the values of a setting, with the current one checked.
@@ -1626,7 +1695,7 @@ function commitNote(note) {
     });
   }
   const save = () => {
-    if (group) return call("group.note.set", {groupId: group.id, note});
+    if (group) return call("group.note.set", {windowId: group.windowId, groupId: group.id, note});
     if (context) return call("context.note.set", {contextId: context.id, note});
     return call("tab.note.set", {tabId: tab.tabId, windowId: tab.windowId, contextId: tab.contextId, note});
   };
@@ -1668,7 +1737,7 @@ function commitTabName() {
   }
   const {tab, group, draft} = step;
   if (group) {
-    finish(() => draft.saving(() => call("group.update", {groupId: group.id, title: name})));
+    finish(() => draft.saving(() => updateGroup(group, {title: name})));
     return;
   }
   if (tabNameUnchanged()) return finish(() => {});
@@ -1891,13 +1960,15 @@ function tabItems() {
 }
 
 // Groups are listed only for a query, so that the last viewed tabs stay first without one. A group goes before the tabs
-// when the query names it. One that matches in another way, as "it" does in "Kitchen", goes after them.
-function foundTabs() {
+// when the query names it, but only the best `first` ones do. One that matches in another way, as "it" does in "Kitchen",
+// or that has no name, goes after them.
+function foundTabs(first = Infinity) {
   const found = filtered(tabItems());
   if (!terms().length) return found;
   const foundGroups = filtered(tabGroupItems(), true);
-  const isNamed = ({label}) => SearchMatch.namesWords(label, search.value);
-  return [...foundGroups.filter(isNamed), ...found, ...foundGroups.filter(item => !isNamed(item))];
+  const named = foundGroups.filter(({title}) => SearchMatch.namesWords(title, search.value));
+  const ahead = new Set(named.slice(0, first));
+  return [...ahead, ...found, ...foundGroups.filter(item => !ahead.has(item))];
 }
 
 function hasNoContexts() {
@@ -1927,7 +1998,7 @@ function computeMatches() {
   const cap = terms().length ? 5 : 3;
   return [
     ["contexts", filtered(contextItems(), true)],
-    ["tabs", foundTabs()],
+    ["tabs", foundTabs(2)],
     ["commands", foundCommands()],
   ].flatMap(([group, list]) => {
     groupTotals[group] = list.length;
@@ -2201,7 +2272,8 @@ function resultOption(item, index, now) {
   const meta = element("span", "meta", keys ? "" : (item.meta ?? ""));
   if (keys) meta.append(shortcutCaps(keys));
   row.append(meta);
-  if (item.close && (item.kind === "tab" || item.context?.windowId !== null)) {
+  // A group has no ×, as in the sidebar.
+  if (item.close && (item.kind === "tab" || (item.context && item.context.windowId !== null))) {
     const close = element("button", "close-row");
     close.type = "button";
     // Pointer shortcut. Keyboard users press Ctrl or Command+X on the highlighted option.
@@ -3149,7 +3221,7 @@ async function initialize() {
     Containers.load(),
     Drafts.ready,
   ]);
-  groups = open;
+  groups = open.map(group => ({...group, windowId}));
   contexts = items;
   contextsLoaded = true;
   commandUsage = usage;

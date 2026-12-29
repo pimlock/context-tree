@@ -36,9 +36,17 @@ const SearchMatch = (() => {
     return words.every(word => parts.some(part => part.startsWith(word)));
   }
 
-  // Whether each word of the query starts a word of the text, with or without Polish letters.
+  // Whether each word of the query starts a word of the text, with or without Polish letters. Both can have other
+  // characters, as in "To-do" or "C++", and an emoji can be anywhere.
   function namesWords(text, query) {
-    return startsWords(fold(text), terms(query).map(fold));
+    const label = fold(text);
+    const starts = word => {
+      for (let at = label.indexOf(word); at >= 0; at = label.indexOf(word, at + 1)) {
+        if (!/^[\p{L}\p{N}]/u.test(word) || !/[\p{L}\p{N}]$/u.test(label.slice(0, at))) return true;
+      }
+      return false;
+    };
+    return terms(query).map(fold).every(starts);
   }
 
   // Matches as typed come first, in the order they would have without folding. With `sortByStart`, better matches of the

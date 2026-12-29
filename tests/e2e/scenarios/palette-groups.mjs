@@ -75,6 +75,49 @@ export default async function paletteGroups(ctx) {
   await until("Enter goes to the first tab in the other window", ["Museum hours", true], shown);
   log("the group afterwards", await call("group.list", {windowId: away}));
 
+  // The → actions, in the group's window.
+  const inAway = async () => {
+    const [group] = await call("group.list", {windowId: away});
+    const titles = (await call("tree.get", {windowId: away})).filter(tab => tab.groupId).map(tab => tab.title);
+    return [group?.title, group?.color, titles.length];
+  };
+  const act = async (query, action, text) => {
+    page = await openPalette("tabs");
+    await search(page, query);
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector("body[data-step=actions]");
+    if (query === "lisbon") await ctx.shot(page, "group-actions");
+    await search(page, action);
+    await page.keyboard.press("Enter");
+    await ctx.settle();
+    if (!text) return;
+    await search(page, text);
+    await page.keyboard.press("Enter");
+  };
+  const label = key => sidebar.evaluate(`t(${JSON.stringify(key)})`);
+  await act("lisbon", await label("groupRename"), "Porto");
+  await until("renamed in the other window", ["Porto", "blue", 3], inAway);
+  await act("porto", await label("groupChangeColor"), await label("groupColorRed"));
+  await until("another color", ["Porto", "red", 3], inAway);
+  await act("porto", await label("groupNewTab"));
+  await until("a new tab in the group", ["Porto", "red", 4], inAway);
+  await until("in the window in front", true, async () => (await shown())[1]);
+  await act("porto", await label("groupRename"), "Lisbon");
+  await until("its name again", ["Lisbon", "red", 4], inAway);
+
+  page = await openPalette("tabs");
+  await search(page, "flat");
+  await page.keyboard.down("Control");
+  await page.keyboard.press("KeyX");
+  await page.keyboard.up("Control");
+  await until("Ctrl+X closes a group", [], () => call("group.list"));
+  await until("and the palette stays, without it", [], () => search(page, "flat"));
+  await ctx.shot(page, "group-closed");
+  await call("branch.undo");
+  await until("Undo close branch brings it back", ["Flat"], async () =>
+    (await call("group.list")).map(group => group.title),
+  );
+
   await call("context.park", {windowId: away});
   page = await openPalette("all");
   assert.ok(!(await search(page, "lisbon")).includes("tab-group: Lisbon"), "a parked group needs Parked contexts");

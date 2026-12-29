@@ -3814,6 +3814,37 @@ test("a group goes before the tabs only when the query starts words of its name 
   assert.deepEqual(h.sent("tab.reveal"), [{windowId: 73, contextId: "docs", tabId: "d1"}]);
 });
 
+test("groups without a name go after the tabs, and at most two others go before them in All (#512)", async () => {
+  const [home] = defaultTabs();
+  const group = (id, title) => ({
+    id,
+    title,
+    color: "red",
+    collapsed: false,
+    note: "",
+    windowId: WINDOW,
+    contextId: "here",
+  });
+  const page = (tabId, title, groupId) => ({...home, tabId, title, groupId, url: `https://${tabId}.test/`});
+  const open = (scope, titles) =>
+    palette({
+      scope,
+      allGroups: titles.map((title, index) => group(index + 1, title)),
+      tabs: [page("work", "Work unit"), ...titles.map((_, index) => page(`t${index}`, "Page", index + 1))],
+    });
+  const unnamed = await open("all", ["", ""]);
+  unnamed.type("un");
+  assert.deepEqual(unnamed.labels().slice(0, 3), ["Work unit", "Unnamed group", "Unnamed group"]);
+
+  const names = ["Work 1", "Work 2", "Work 3"];
+  const all = await open("all", names);
+  all.type("work");
+  assert.deepEqual(all.labels(), ["Work 1", "Work 2", "Work unit", "Work 3"]);
+  const tabs = await open("tabs", names);
+  tabs.type("work");
+  assert.deepEqual(tabs.labels(), [...names, "Work unit"]);
+});
+
 test("with Parked contexts on, a parked group opens its context at its first tab (#512)", async () => {
   const h = await palette({scope: "tabs", stored: {"searchIncludeSavedContexts.v1": true}, ...searchGroups()});
   h.type("lisbon");
@@ -3823,6 +3854,116 @@ test("with Parked contexts on, a parked group opens its context at its first tab
   h.key("Enter");
   await settle();
   assert.deepEqual(h.sent("tab.reveal"), [{windowId: null, contextId: "trip", tabId: "t1"}]);
+});
+
+// Finds the group "Kitchen", which is in another window than the palette.
+const kitchen = async (options = {}) => {
+  const data = searchGroups();
+  data.allGroups[1].note = options.note ?? "";
+  const h = await palette({scope: "tabs", ...data, ...options});
+  h.type("kitchen");
+  assert.deepEqual(h.labels(), ["Kitchen"]);
+  return h;
+};
+
+test("→ on a group lists the actions of the sidebar's group menu, and they act in the group's window (#512)", async () => {
+  const listed = await kitchen({note: "https://paint.test/"});
+  listed.key("ArrowRight");
+  assert.deepEqual(listed.labels(), [
+    "Go to group",
+    "New tab in group",
+    "Expand group",
+    "Rename group…",
+    "Change group color…",
+    "Edit group note…",
+    "Move group to…",
+    "Ungroup",
+    "Open link in group note",
+    "Close group",
+  ]);
+
+  const run = async (label, then = () => {}, options = {}) => {
+    const h = await kitchen(options);
+    chooseAction(h, label);
+    await settle();
+    then(h);
+    await settle();
+    return h;
+  };
+  const enter = text => h => {
+    h.type(text);
+    h.key("Enter");
+  };
+  const target = {windowId: 73, groupId: 8};
+  for (const [label, then, method, params] of [
+    ["Go to group", undefined, "tab.reveal", {windowId: 73, contextId: "docs", tabId: "d1"}],
+    ["Expand group", undefined, "group.update", {...target, collapsed: false}],
+    ["Rename group…", enter("Bath"), "group.update", {...target, title: "Bath"}],
+    ["Change group color…", enter("Blue"), "group.update", {...target, color: "blue"}],
+    ["Move group to…", enter("Trip"), "group.move", {...target, contextId: "trip"}],
+    ["Ungroup", undefined, "group.ungroup", target],
+  ]) {
+    const h = await run(label, then);
+    assert.deepEqual(h.sent(method), [params], label);
+    assert.equal(h.state.closed, true, label);
+  }
+  const note = await run("Add group note…", h => {
+    h.get("note").value = "Paint";
+    h.get("note").onkeydown({key: "Enter", ctrlKey: true, preventDefault() {}});
+  });
+  assert.deepEqual(note.sent("group.note.set"), [{...target, note: "Paint"}]);
+
+  const replies = {
+    "tree.get": () => ({ok: true, result: [{id: "d1", groupId: 8, parentId: null}]}),
+    "tab.open": () => ({ok: true, result: {id: "new"}}),
+  };
+  const opened = await run("New tab in group", undefined, {replies});
+  assert.deepEqual(opened.sent("tree.get"), [{windowId: 73}]);
+  assert.deepEqual(opened.sent("tab.open"), [{windowId: 73, url: "about:newtab", afterId: "d1"}]);
+  assert.deepEqual(opened.sent("tab.reveal"), [{windowId: 73, tabId: "new"}]);
+  assert.deepEqual(opened.sent("group.update"), [{...target, collapsed: false}]);
+});
+
+test("the keys for a tab's actions work on a group, and Ctrl+X closes it and keeps the palette open (#512)", async () => {
+  const rename = await kitchen();
+  rename.windowKey({key: "e", code: "KeyE"});
+  assert.equal(rename.run("step.type"), "tab-name");
+
+  let closed = false;
+  const {tabs} = searchGroups();
+  const h = await kitchen({
+    replies: {
+      "group.close": () => {
+        closed = true;
+        return {ok: true, result: {closed: 2}};
+      },
+      "palette.tabs": () => ({ok: true, result: closed ? tabs.filter(tab => tab.groupId !== 8) : tabs}),
+    },
+  });
+  assert.ok(!h.rows()[0].children.some(child => child.className === "close-row"), "no ×, as in the sidebar");
+  assert.match(h.get("preview").textContent, /Close group/);
+  h.windowKey({key: "x", code: "KeyX"});
+  await settle();
+  assert.deepEqual(h.sent("group.close"), [{windowId: 73, groupId: 8}]);
+  assert.deepEqual(h.labels(), []);
+  assert.equal(h.state.closed, false);
+  assert.match(h.get("status").textContent, /^Closed 2 tabs\. .*Undo close branch/);
+});
+
+test("a parked group has only the actions that need no window (#512)", async () => {
+  const data = searchGroups();
+  data.allGroups[3].note = "https://trains.test/";
+  const h = await palette({scope: "tabs", stored: {"searchIncludeSavedContexts.v1": true}, ...data});
+  h.type("train");
+  h.key("ArrowRight");
+  assert.deepEqual(h.labels(), ["Reopen context", "Open link in group note"]);
+  h.key("ArrowLeft");
+  h.windowKey({key: "x", code: "KeyX"});
+  await settle();
+  assert.deepEqual(h.sent("group.close"), []);
+  chooseAction(h, "Open link in group note");
+  await settle();
+  assert.deepEqual(h.sent("tab.open"), [{windowId: WINDOW, url: "https://trains.test/"}]);
 });
 
 test("tabs are listed also when their groups can't be read (#512)", async () => {

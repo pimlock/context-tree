@@ -2889,6 +2889,17 @@
   "paletteGoToGroup": {
     "message": "Go to group"
   },
+  "paletteGoToGroupDetail": {
+    "message": "Go to the group's first tab."
+  },
+  "paletteReopenGroupDetail": {
+    "message": "Open $CONTEXT$ and go to the group's first tab.",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
   "paletteBadgeOpenGroup": {
     "message": "Open group"
   },

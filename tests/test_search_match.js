@@ -46,6 +46,14 @@ test("namesWords tells whether each word of the query starts a word of the text"
     ["Trip to Łódź", "lodz tr", true],
     ["Trip to Łódź", "rip", false],
     ["Kitchen", "it", false],
+    ["Kitchen items", "it", true],
+    ["To-do", "to-do", true],
+    ["To-do", "do", true],
+    ["Q&A", "q&a", true],
+    ["C++", "c++", true],
+    ["🔥", "🔥", true],
+    ["Hot🔥 news", "🔥 news", true],
+    ["", "un", false],
   ])
     assert.equal(SearchMatch.namesWords(text, query), named, `${query} in ${text}`);
 });

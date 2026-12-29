@@ -3427,6 +3427,17 @@
   "paletteGoToGroup": {
     "message": "Przejdź do grupy"
   },
+  "paletteGoToGroupDetail": {
+    "message": "Przejdź do pierwszej karty grupy."
+  },
+  "paletteReopenGroupDetail": {
+    "message": "Otwórz $CONTEXT$ i przejdź do pierwszej karty grupy.",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
   "paletteBadgeOpenGroup": {
     "message": "Otwarta grupa"
   },
