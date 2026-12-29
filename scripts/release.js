@@ -4,12 +4,15 @@
 // placeholder 0.0.0; the release workflow writes the tag's version into its own checkout before signing.
 //   node scripts/release.js next-version [auto|patch|minor|major|preview] [COMMIT]
 //                                                    # print the next version; auto reads Conventional Commits
-//   node scripts/release.js verify-tag vX.Y.Z        # valid, and newer than every other release tag
+//   node scripts/release.js verify-tag vX.Y.Z        # valid, and newer than every other release tag; a stable version
+//                                                    # than every other stable one
 //   node scripts/release.js verify-promotion vX.Y.Z.N
 //                                                    # a preview that is newer than every stable version
 //   node scripts/release.js tag-version vX.Y.Z       # print X.Y.Z, or fail if the tag is not a release tag
 //   node scripts/release.js channel vX.Y.Z           # print stable, or preview for vX.Y.Z.N
-//   node scripts/release.js previous-tag vX.Y.Z      # print the newest tag before it, of a stable version for a stable one
+//   RELEASED=... node scripts/release.js previous-tag vX.Y.Z
+//                                                    # newline list in, the newest published version before it out, for
+//                                                    # a stable version the newest stable one
 //   node scripts/release.js stamp vX.Y.Z             # write the tag's version into extension/manifest.json, and for a
 //                                                    # preview the address of its updates
 //   TAGS=... RELEASED=... node scripts/release.js unreleased-tags
@@ -95,8 +98,9 @@ function latestReleased(tags, {except, counts = () => true} = {}) {
   return latest;
 }
 
+// A stable version can be older than previews of the next one: those can be tagged before its release is retried.
 function checkNewer(version, tags, options) {
-  const latest = latestReleased(tags, options);
+  const latest = latestReleased(tags, {...options, ...(isStable(version) && {counts: isStable})});
   if (latest !== null && compareVersions(version, latest) <= 0) {
     throw new Error(
       `Version ${version} must be newer than the last release ${latest}. AMO refuses to sign a version twice.`,
@@ -118,6 +122,8 @@ function setManifestVersion(text, version) {
 function previewManifest(text) {
   const manifest = JSON.parse(text);
   const url = new URL(PREVIEW_UPDATES, manifest.homepage_url).href;
+  // From another preview in the same checkout.
+  if (manifest.browser_specific_settings.gecko.update_url === url) return text;
   const updated = text.replace(/^( {6})"id": "[^"]*",\n/m, `$&$1"update_url": "${url}",\n`);
   manifest.browser_specific_settings.gecko.update_url = url;
   const sorted = value => JSON.stringify(Object.entries(value.browser_specific_settings.gecko).sort());
@@ -348,6 +354,12 @@ function checkPromotion(version, tags) {
   }
 }
 
+const lines = value =>
+  (value ?? "")
+    .split("\n")
+    .map(line => line.trim())
+    .filter(Boolean);
+
 function main([command, ...args]) {
   switch (command) {
     case "verify-promotion": {
@@ -363,7 +375,7 @@ function main([command, ...args]) {
     case "previous-tag": {
       const version = versionFromTag(args[0]);
       const counts = other => compareVersions(other, version) < 0 && (isPreview(version) || isStable(other));
-      const previous = latestReleased(gitTags(), {counts});
+      const previous = latestReleased(lines(process.env.RELEASED), {counts});
       if (previous !== null) console.log(`v${previous}`);
       return;
     }
@@ -417,11 +429,6 @@ function main([command, ...args]) {
       return;
     }
     case "unreleased-tags": {
-      const lines = value =>
-        (value ?? "")
-          .split("\n")
-          .map(line => line.trim())
-          .filter(Boolean);
       for (const tag of unreleasedTags(lines(process.env.TAGS), lines(process.env.RELEASED))) console.log(tag);
       return;
     }

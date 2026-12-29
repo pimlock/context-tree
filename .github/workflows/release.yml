@@ -12,7 +12,8 @@ name: Release
 #
 # AMO can approve a version within minutes, or take hours or days. The sign job uploads and waits up to 10 minutes. After
 # that the run ends successfully without publishing anything, and .github/workflows/collect.yml re-runs this workflow with
-# collect_only until AMO approves or rejects the version. A newer upload cancels a version that still waits.
+# collect_only until AMO approves or rejects the version. A newer stable version cancels one that still waits; a preview
+# doesn't.
 # To retry a failed release, run this workflow manually and pick the tag under "Use workflow from".
 #
 # After publish, the bridge job builds the context-tree binary for macOS and Linux with GoReleaser
@@ -162,9 +163,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # For the tag before this one.
-          fetch-depth: 0
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.12.5
@@ -188,7 +186,9 @@ jobs:
             if [ "$CHANNEL" = preview ]; then
               options=(--title "Context Tree $VERSION (preview)" --prerelease --latest=false)
             fi
-            # Without it, GitHub lists only the changes since the last preview for a stable version too.
+            # By itself, GitHub lists only the changes since the last tag, also when that was a preview or never published.
+            RELEASED="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+            export RELEASED
             previous="$(node scripts/release.js previous-tag "$TAG")"
             gh release create "$TAG" "${files[@]}" --verify-tag "${options[@]}" \
               --notes-file notes.md --generate-notes ${previous:+--notes-start-tag "$previous"}

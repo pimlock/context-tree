@@ -50,7 +50,14 @@ if [ -n "$from" ]; then
       ;;
   esac
   node scripts/release.js verify-promotion "$from" >/dev/null
-  commit="$(git rev-parse --verify "refs/tags/$from^{commit}")"
+  if ! commit="$(git rev-parse --quiet --verify "refs/tags/$from^{commit}")"; then
+    echo "There is no tag $from." >&2
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor "$commit" HEAD; then
+    echo "$from is not on main." >&2
+    exit 1
+  fi
 fi
 case "$version" in
   auto | patch | minor | major | preview) version="$(node scripts/release.js next-version "$version" "$commit")" ;;

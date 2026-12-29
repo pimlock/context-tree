@@ -238,7 +238,10 @@ There are two kinds of releases:
 | On GitHub | a release, which can be the latest one | a pre-release, never the latest one |
 | `context-tree` binary | yes | no, it works with the one of the last stable version |
 
-Firefox takes only numbers in a version, so four of them mean a preview. A preview only updates to newer previews. After a stable version that wasn't promoted from the newest preview, release a preview too, so that these people get what is new. To leave the previews, they install the file of the latest stable release over theirs. They must not remove Context Tree first, as that deletes all contexts.
+Firefox takes only numbers in a version, so four of them mean a preview. A preview only updates to newer previews. To leave the previews, people install the file of the latest stable release over theirs. They must not remove Context Tree first, as that deletes all contexts. Two rules follow:
+
+- **Don't leave preview users behind.** After a stable version that wasn't promoted from the newest preview, release a preview too, above all when it fixes a security problem. Nothing reminds you. It needs a new commit on `main`: the start of the next version's release notes is enough. If there won't be another preview, or it can't wait, list the stable version in `updates-preview.json` as well, with `release.js add-update` (see [Manual signing](#manual-signing)). Everyone with a preview then moves to that version, and to the store.
+- **The last stable version must be able to read what a preview stores,** as people go back to it. It doesn't notice data from a newer version: if a preview kept the contexts in another place, the older version would show none. Such a change needs a stable version first that can read both.
 
 This repository was called `firefox-context-tree` before. Versions released under that name look for updates at `https://pimlock.github.io/firefox-context-tree/updates.json`, and nothing can change that in an installed copy. The folder `firefox-context-tree/` in the repository [`pimlock/pimlock.github.io`](https://github.com/pimlock/pimlock.github.io) serves that address, with the install script and redirects for the docs. Keep it alive for good, and keep the release that its `updates.json` lists first:
 
@@ -280,7 +283,7 @@ scripts/release.sh X.Y.Z --push   # or auto, patch, minor, major, preview
 scripts/release.sh auto --from v0.35.0.2 --push   # promote a preview
 ```
 
-Without `--push`, the script creates the annotated tag locally and prints the push command. Versions must be plain `X.Y.Z` integers, or `X.Y.Z.N` for a preview, newer than all previous `v*` tags (Firefox rejects suffixes like `-beta`, and AMO refuses to sign a version twice).
+Without `--push`, the script creates the annotated tag locally and prints the push command. Versions must be plain `X.Y.Z` integers, or `X.Y.Z.N` for a preview, newer than all previous `v*` tags, or for a stable version than all previous stable ones (Firefox rejects suffixes like `-beta`, and AMO refuses to sign a version twice).
 
 ### Release pipeline (`.github/workflows/release.yml`)
 
@@ -291,7 +294,7 @@ Without `--push`, the script creates the annotated tag locally and prints the pu
 
 For a preview, the same jobs run with these differences: AMO only signs it, it goes in `updates-preview.json` instead of `updates.json`, and there is no fourth job.
 
-**While Mozilla reviews a version,** which can take hours or days, nothing is published: no GitHub Release, no entry in `updates.json`, no `context-tree` binary. Everyone keeps the version they have. The run ends without an error, and `.github/workflows/collect.yml` (**Collect signed release**) checks every hour and publishes the release after the approval. The store itself offers the version at once, so for up to an hour (or longer, as GitHub can start scheduled runs late) the rest is behind. To shorten that, start **Collect signed release** by hand when Mozilla's email comes. Don't tag another version until the waiting one is published. AMO would cancel it, and **Collect signed release** would warn about its tag until the newer one is out.
+**While Mozilla reviews a version,** which can take hours or days, nothing is published: no GitHub Release, no entry in `updates.json`, no `context-tree` binary. Everyone keeps the version they have. The run ends without an error, and `.github/workflows/collect.yml` (**Collect signed release**) checks every hour and publishes the release after the approval. The store itself offers the version at once, so for up to an hour (or longer, as GitHub can start scheduled runs late) the rest is behind. To shorten that, start **Collect signed release** by hand when Mozilla's email comes. Don't tag another stable version until the waiting one is published. AMO would cancel it, and **Collect signed release** would warn about its tag until the newer one is out. A preview is fine: by AMO's source, only a listed version cancels a waiting one.
 
 **If Mozilla rejects a version,** the next check fails and says so, and nothing is published. Fix it, change the version in `release-notes.md` to the next patch, merge that, and release it. If Mozilla rejects a version only after it was approved and published, do the same soon: `updates.json` still offers it to people who come from an older version.
 

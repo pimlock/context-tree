@@ -54,6 +54,10 @@ test("a release must be newer than every earlier release tag", () => {
   // The tag being released is excluded when verifying it.
   assert.doesNotThrow(() => release.checkNewer("0.10.0", tags, {except: "v0.10.0"}));
   assert.doesNotThrow(() => release.checkNewer("0.1.0", []));
+  assert.throws(() => release.checkNewer("0.35.0.1", ["v0.36.0"]), /newer than the last release 0\.36\.0/);
+  assert.throws(() => release.checkNewer("0.35.0.1", ["v0.35.0.2"]), /newer than the last release 0\.35\.0\.2/);
+  // A failed release can be run again after a preview of the next version is tagged.
+  assert.doesNotThrow(() => release.checkNewer("0.36.0", ["v0.35.0", "v0.36.0", "v0.36.0.1"], {except: "v0.36.0"}));
 });
 
 test("main keeps the placeholder version and stamping rewrites only that line", () => {
@@ -72,6 +76,7 @@ test("only a preview gets an update_url, of an address where no other version lo
   const preview = release.previewManifest(text);
   const added = preview.split("\n").filter(line => !text.split("\n").includes(line));
   assert.deepEqual(added, ['      "update_url": "https://pimlock.github.io/context-tree/updates-preview.json",']);
+  assert.equal(release.previewManifest(preview), preview, "also for a second preview in one checkout");
   const {update_url: _, ...gecko} = JSON.parse(preview).browser_specific_settings.gecko;
   assert.deepEqual(gecko, JSON.parse(text).browser_specific_settings.gecko);
 });
@@ -369,6 +374,17 @@ test("a stable version that waits for its review is still collected after a newe
   assert.deepEqual(release.unreleasedTags(["v0.35.0.1"], ["v0.36.0"]), [], "a preview that is no longer ahead");
 });
 
+test("GitHub lists the changes since the last published version, for a stable one since the last stable one", () => {
+  const RELEASED = "v1.0.0\nv1.0.0.1\nv1.0.0.2\nv1.1.0";
+  const previous = tag =>
+    execFileSync(process.execPath, [join(ROOT, "scripts", "release.js"), "previous-tag", tag], {
+      encoding: "utf8",
+      env: {...process.env, RELEASED},
+    }).trim();
+  assert.deepEqual(["v1.0.0", "v1.0.0.2", "v1.1.0", "v1.1.0.1"].map(previous), ["", "v1.0.0.1", "v1.0.0", "v1.1.0"]);
+  assert.equal(previous("v1.1.2"), "v1.1.0", "Mozilla rejected 1.1.1");
+});
+
 test("release.sh tags previews and promotes one by tagging its commit", () => {
   const folder = mkdtempSync(join(tmpdir(), "release-"));
   const work = join(folder, "work");
@@ -406,6 +422,13 @@ test("release.sh tags previews and promotes one by tagging its commit", () => {
     commit("feat!: not in a preview yet", "2.0.0");
 
     assert.throws(() => release("preview", "--from", "v1.0.0.2"), /only for a stable version/);
+    assert.throws(() => release("auto", "--from", "v1.0.0.7"), /There is no tag v1\.0\.0\.7/);
+    git("checkout", "-q", "--detach", "v1.0.0.1");
+    git("commit", "-q", "--allow-empty", "-m", "fix: elsewhere");
+    git("tag", "v1.0.0.3");
+    git("checkout", "-q", "main");
+    assert.throws(() => release("auto", "--from", "v1.0.0.3"), /v1\.0\.0\.3 is not on main/);
+    git("tag", "-d", "v1.0.0.3");
     assert.match(
       release("auto", "--from", "v1.0.0.2", "--push"),
       /^Releasing 1\.1\.0, the same commit as v1\.0\.0\.2$/m,
@@ -416,8 +439,6 @@ test("release.sh tags previews and promotes one by tagging its commit", () => {
 
     assert.match(release("preview"), /^Releasing 1\.1\.0\.1$/m);
     assert.equal(at("v1.1.0.1"), at("main"));
-    const previous = tag => run("node", "scripts/release.js", "previous-tag", tag);
-    assert.deepEqual(["v1.0.0", "v1.0.0.2", "v1.1.0", "v1.1.0.1"].map(previous), ["", "v1.0.0.1", "v1.0.0", "v1.1.0"]);
   } finally {
     rmSync(folder, {recursive: true});
   }
