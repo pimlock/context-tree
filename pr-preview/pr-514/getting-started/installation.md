@@ -23,12 +23,12 @@ If Firefox saves the file instead of asking, open the **Add-ons Manager**: type 
 
 A **preview** has what comes in the next version, and can have more bugs.
 
-1. Look at the [list of versions on GitHub](https://github.com/pimlock/context-tree/releases). A preview is marked **Pre-release**. Take the one with the highest number, and only if that is higher than the number marked **Latest**: `0.36.0.1` is newer than `0.36.0`, but `0.35.0.9` is older. If there is no such preview, there is nothing new to try yet.
+1. Look at the [list of versions on GitHub](https://github.com/pimlock/context-tree/releases). A preview is marked **Pre-release**. Take the one with the highest number, and only if that is higher than the number marked **Latest** and the one you have: `0.36.0.1` is newer than `0.36.0`, but `0.35.0.9` is older. To see which one you have, open the **Add-ons Manager** (`about:addons`) and click **Context Tree**. If there is no higher preview, there is nothing new to try yet.
 2. [Save your contexts to a file](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/save-to-file.md).
-3. Close all pages of Context Tree, such as Settings. While one is open, the preview waits until you start Firefox again.
+3. Close all pages of Context Tree, such as Settings. The preview waits while one is open.
 4. Install the file that ends in `.xpi`, as above. Your contexts stay, and Firefox keeps you on the previews.
 
-To go back, save your contexts to a file again. Then install the [latest version](https://github.com/pimlock/context-tree/releases/latest) in the same way. **Don't remove Context Tree first**, as that deletes all your contexts.
+To go back, save your contexts to a file again and close all pages of Context Tree. Then install the [latest version](https://github.com/pimlock/context-tree/releases/latest) in the same way. **Don't remove Context Tree first**, as that deletes all your contexts.
 
 **How it stays up to date**
 
