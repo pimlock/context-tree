@@ -6,6 +6,16 @@ The sidebar shows the tabs of the window you are in. A link that you open in a n
 
 To find a tab, type in the search field at the top. It looks in this window only. The [command palette](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/command-palette.md) searches all windows.
 
+## When the page is already open
+
+If you open a page in a new tab and another tab has it too, the new tab says so in the sidebar, for example **Already open in “Payments”**. Click **Go there, close this tab** to go to the other tab. If the page is in several tabs, you choose one. If it is in a [parked context](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/contexts.md#park-open-and-switch), that context opens in its own window.
+
+Click × to keep the new tab as it is. The note also goes away when you go on to another page in the tab.
+
+Only exactly the same address counts, and a tab in another [container](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/groups-and-containers.md#containers) doesn't. Archived contexts are left out. A tab that you reopened or duplicated yourself doesn't get the note.
+
+The palette has the same as **Go to the other tab with this page**, for whichever tab you are viewing.
+
 ## Collapse a branch
 
 A tab with child tabs has a small **−** or **+** on its icon. Click **−** to hide the child tabs, and **+** to show them again. You can also click the tab itself once more while you are viewing it.

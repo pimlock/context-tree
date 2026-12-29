@@ -52,6 +52,10 @@ A tab goes into the container that has the same name, color and icon as before. 
 
 If you already have the container, its tabs open with the logins you have there. Context Tree names such containers before you load, so look at them if the file is from someone else.
 
+**Pages of other add-ons**
+
+The address of another add-on's page, such as a reader or a dashboard, works only in the Firefox it was made in. On another computer it opens as a **Saved page** with its title and address. So it does in the same Firefox after you removed Context Tree and installed it again, unless a tab there has a page of the same add-on.
+
 ## When a file can't be loaded
 
 If something is wrong with the whole file, a message says so, and nothing is changed:

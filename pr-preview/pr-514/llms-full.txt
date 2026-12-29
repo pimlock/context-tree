@@ -59,7 +59,7 @@ To go back, save your contexts to a file again and close all pages of Context Tr
 
 **How it stays up to date**
 
-Firefox updates its add-ons by itself. To check, open the **Add-ons Manager** (`about:addons`), click the gear, and look at **Update Add-ons Automatically**. While a page of Context Tree is open in a tab, such as Settings, an update waits until you start Firefox again.
+Firefox updates its add-ons by itself. To check, open the **Add-ons Manager** (`about:addons`), click the gear, and look at **Update Add-ons Automatically**. While a page of Context Tree is open in a tab, such as Settings, an update waits until you close it or start Firefox again. It also waits while a name or note that you typed [isn't saved yet](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/names-and-notes.md#text-you-didnt-save), for a day at most.
 
 ## Quick start
 
@@ -344,6 +344,16 @@ The sidebar shows the tabs of the window you are in. A link that you open in a n
 
 To find a tab, type in the search field at the top. It looks in this window only. The [command palette](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/command-palette.md) searches all windows.
 
+## When the page is already open
+
+If you open a page in a new tab and another tab has it too, the new tab says so in the sidebar, for example **Already open in “Payments”**. Click **Go there, close this tab** to go to the other tab. If the page is in several tabs, you choose one. If it is in a [parked context](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/contexts.md#park-open-and-switch), that context opens in its own window.
+
+Click × to keep the new tab as it is. The note also goes away when you go on to another page in the tab.
+
+Only exactly the same address counts, and a tab in another [container](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/groups-and-containers.md#containers) doesn't. Archived contexts are left out. A tab that you reopened or duplicated yourself doesn't get the note.
+
+The palette has the same as **Go to the other tab with this page**, for whichever tab you are viewing.
+
 ## Collapse a branch
 
 A tab with child tabs has a small **−** or **+** on its icon. Click **−** to hide the child tabs, and **+** to show them again. You can also click the tab itself once more while you are viewing it.
@@ -603,6 +613,7 @@ The palette leaves out many commands that have nothing to do right now. Commands
 | **Unload tab** | A selected tab is loaded, and it isn't the one you are viewing |
 | **Show note**, **Select tab**, **Select visible tabs** | The sidebar is open |
 | **Undo close branch** | There is a closed branch or group to bring back |
+| **Go to the other tab with this page** | [Another tab](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/tab-tree.md#when-the-page-is-already-open), open or saved, has the page you are viewing |
 | Commands for a group | The tab is in a group |
 | Commands for containers | Firefox has containers |
 
@@ -688,6 +699,10 @@ You still have to log in to websites again, and settings and tools have to be se
 A tab goes into the container that has the same name, color and icon as before. If a container is missing, Context Tree says how many tabs that concerns. Tick **Create the missing container** to have it made. Otherwise these tabs are added without a container. At most 100 containers are created at once.
 
 If you already have the container, its tabs open with the logins you have there. Context Tree names such containers before you load, so look at them if the file is from someone else.
+
+**Pages of other add-ons**
+
+The address of another add-on's page, such as a reader or a dashboard, works only in the Firefox it was made in. On another computer it opens as a **Saved page** with its title and address. So it does in the same Firefox after you removed Context Tree and installed it again, unless a tab there has a page of the same add-on.
 
 ## When a file can't be loaded
 
@@ -1855,6 +1870,7 @@ The file is JSON in UTF-8. This is version 1 of the format:
 - **A field that has nothing to say is left out**, such as `note` without a note, or `pinned` for a tab that isn't.
 - **IDs are whole numbers from 1.** They only connect things: those of tabs and groups within one context, those of containers in the whole file. What is loaded gets new IDs.
 - **Times** are written as `2026-08-01T09:30:00.000Z`. When a name or note was last changed is not in the file: what is loaded has no older state to compare it with.
+- **A file over 40 MB** is written without line breaks and spaces.
 - **Texts** can have up to 10,000 characters, and addresses up to 2 million. A file can have up to 50 MB, 5,000 contexts and 50,000 tabs.
 
 ## The file
@@ -1891,6 +1907,10 @@ The file is JSON in UTF-8. This is version 1 of the format:
 | `pinned`, `collapsed`, `selected` | No | `true` if it is |
 | `group`, `container` | No | The `id` of its tab group and container |
 | `openedAt`, `lastViewedAt` | No | Times |
+
+## Pages of other add-ons
+
+Their addresses, such as `moz-extension://…/page.html`, are different in each browser profile, and nothing in the file says which one it is from. Context Tree keeps a list of the add-ons whose pages it saved to a file, in its own storage. A page of any other add-on opens as a [**Saved page**](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/contexts.md#what-a-parked-context-keeps), unless a tab here has a page of the same add-on. An add-on's background page always does.
 
 ## What Context Tree puts right
 
@@ -1939,6 +1959,9 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `tab.mute` | `windowId`, `tabIds`, `muted` |
 | `tab.close` | `windowId` or `contextId`, `tabIds`, optional `includeFoldedBranches` or `includeDescendants` |
 | `tab.focus` | `windowId`, `tabId` |
+| `tab.copies` | `windowId`; the other tabs, open or in parked contexts, with the page of the current tab there, if that is a new tab on its first page. With `any: true`, of any current tab |
+| `tab.copies.go` | `windowId`, `tabId`, `copy` (one of `tab.copies`). Goes to that tab, then closes `tabId`. Fails with `tabCopyGone` if it no longer has the page |
+| `tab.copies.dismiss` | `windowId`, `tabId`; the tab no longer counts as new |
 | `tab.previous` | `windowId`; shows the tab viewed before the current one there |
 | `tab.pin` | `windowId`, `tabId` or `tabIds`, `pinned`. A pinned child leaves its unpinned branch with its own children |
 | `tab.fold` | `windowId`, `tabId`, `folded` |
