@@ -71,6 +71,7 @@ The palette leaves out many commands that have nothing to do right now. Commands
 | **Unload tab** | A selected tab is loaded, and it isn't the one you are viewing |
 | **Show note**, **Select tab**, **Select visible tabs** | The sidebar is open |
 | **Undo close branch** | There is a closed branch or group to bring back |
+| **Go to the other tab with this page** | [Another tab](https://pimlock.github.io/context-tree/guides/tab-tree.md#when-the-page-is-already-open), open or saved, has the page you are viewing |
 | Commands for a group | The tab is in a group |
 | Commands for containers | Firefox has containers |
 
