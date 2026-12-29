@@ -32,6 +32,8 @@ If `doctor` fails, stop: a loop that cannot verify only produces unchecked work 
 - If the user named issues, use those.
 - Otherwise candidates are open issues with no open PR (`gh pr list --search "linked:issue"` / closing
   references), the user's stated priorities first.
+- Skip Renovate's **Dependency Dashboard** issue (by `app/renovate`). It is a control panel, not work: never close or
+  edit it, and don't tick its boxes, which open PRs.
 - Skip issues whose "Open questions" are unanswered: ask the user instead, batching all questions at once.
 - Group related issues that share code or a flow into one PR (it may close several issues).
 - Work in small batches. Issues touching the same files run one after another, never in parallel.
