@@ -1,5 +1,5 @@
 # The toolchain for local work, CI and releases. Run `mise install` once; CI installs only what each job needs.
-# mise takes a release once it is 7 days old. To update these, see "Update dependencies" in CONTRIBUTING.md.
+# Renovate proposes updates (renovate.json), and both wait until a release is 7 days old.
 
 [settings]
 minimum_release_age = "7d"

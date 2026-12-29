@@ -315,8 +315,9 @@ node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha25
 
 Every dependency is locked, and a new version waits until it is 7 days old. Most broken or malicious releases are found and pulled before that.
 
-- **npm, Cargo, uv and GitHub Actions**: Dependabot opens a PR per ecosystem every Monday (see [`.github/dependabot.yml`](.github/dependabot.yml)). Security updates don't wait for the 7 days.
-- **`mise.toml`**: Dependabot doesn't know it. Run `mise outdated --bump`, then `mise upgrade --bump`. The mise version itself is in each workflow, next to `jdx/mise-action`.
+Renovate opens the update PRs on Mondays, for `mise.toml` and the mise version in the workflows as well as npm, Cargo, uv and GitHub Actions (see [`renovate.json`](renovate.json)). It has npm leave out newer versions of indirect packages too; for Cargo and uv, `native-rs/.cargo/config.toml` and `pyproject.toml` do that. Its security updates don't wait for the 7 days. Renovate can't look up `biome` and `goreleaser` in `mise.toml`: use `mise outdated --bump` for those.
+
+If no PRs come, check that the repository is in **Interactive** mode on <https://developer.mend.io>. In **Silent** mode, the default when the app is installed for all repositories, Renovate opens nothing.
 
 To update a lockfile by hand, use `uv lock --upgrade`, or `cargo update` in `native-rs/`: both leave out newer versions. The npm that comes with the pinned Node.js doesn't, so give it the date:
 

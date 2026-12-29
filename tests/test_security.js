@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
 const {readFileSync} = require("node:fs");
-const {basename, dirname, join} = require("node:path");
+const {join} = require("node:path");
 const {test} = require("node:test");
 
 const ROOT = join(__dirname, "..");
@@ -41,25 +41,20 @@ test("web-ext has one version, in a lockfile with a checksum for each package", 
   }
 });
 
-test("every lockfile gets updates, and only with releases that are at least 7 days old", () => {
-  const files = execFileSync("git", ["ls-files", "*package-lock.json", "*Cargo.lock", "*uv.lock"], {
-    cwd: ROOT,
-    encoding: "utf8",
-  });
-  const config = readFileSync(join(ROOT, ".github", "dependabot.yml"), "utf8");
-  const updates = config.split("  - package-ecosystem: ").slice(1);
-  for (const update of updates) assert.match(update, /^ {4}cooldown: \{default-days: 7\}$/m);
-  const ages = {
-    "package-lock.json": ["npm", ".npmrc", /^min-release-age=7$/m],
-    "Cargo.lock": ["cargo", ".cargo/config.toml", /^global-min-publish-age = "7 days"$/m],
-    "uv.lock": ["uv", "pyproject.toml", /^exclude-newer = "7 days"$/m],
-  };
-  for (const file of files.trim().split("\n")) {
-    const [ecosystem, settings, age] = ages[basename(file)];
-    const folder = dirname(file);
-    assert.match(readFileSync(join(ROOT, folder, settings), "utf8"), age, file);
-    const update = updates.find(text => text.startsWith(`${ecosystem}\n`));
-    const [, list] = /^ {4}director(?:y|ies): \[?([^\]\n]+)\]?$/m.exec(update);
-    assert.ok(list.split(", ").includes(folder === "." ? "/" : `/${folder}`), file);
-  }
+test("dependency updates cover every lockfile, and wait until a release is 7 days old", () => {
+  const renovate = JSON.parse(readFileSync(join(ROOT, "renovate.json"), "utf8"));
+  assert.equal(renovate.minimumReleaseAge, "7 days");
+  assert.equal(renovate.internalChecksFilter, "strict");
+  for (const rule of renovate.packageRules) assert.ok(!("minimumReleaseAge" in rule), rule.groupName);
+  // config:recommended ignores each folder named tests, and two lockfiles are in one.
+  assert.deepEqual(renovate.ignorePaths, ["**/node_modules/**"]);
+  // Renovate gives npm the date itself, unless .npmrc sets an age, which the npm of the pinned Node.js ignores.
+  const npmrc = execFileSync("git", ["ls-files", "*.npmrc"], {cwd: ROOT, encoding: "utf8"});
+  assert.equal(npmrc, "");
+  // Cargo and uv need their own setting for the packages that a dependency brings in.
+  assert.match(
+    readFileSync(join(ROOT, "native-rs", ".cargo", "config.toml"), "utf8"),
+    /^global-min-publish-age = "7 days"$/m,
+  );
+  assert.match(readFileSync(join(ROOT, "pyproject.toml"), "utf8"), /^exclude-newer = "7 days"$/m);
 });
