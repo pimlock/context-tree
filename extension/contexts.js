@@ -66,6 +66,8 @@ let gettingStartedShown = false;
 // Whether paired tools get nothing because Firefox's data permission is missing.
 let dataBlocked = false;
 let branchUndoAvailable = false;
+// The other tabs with the current tab's page (see tab-copies.js).
+let pageCopies = {tabId: null, copies: []};
 let bookmarkEntries = [];
 let bookmarkLoad;
 let bookmarkBusy = false;
@@ -909,6 +911,17 @@ function commandEntries() {
       "plus",
       () => finish(() => call("tab.open", {url: "about:newtab"})),
     ],
+    ...(pageCopies.copies.length
+      ? [
+          [
+            "go-to-copy",
+            pageCopies.copies.length > 1 ? t("commandChooseCopy") : t("commandGoToCopy"),
+            t("commandGoToCopyDetail", copiesText(pageCopies.copies, windowId)),
+            "open",
+            goToCopy,
+          ],
+        ]
+      : []),
     ...tabCommands.filter(([id]) => !SIDEBAR_TAB_COMMANDS.has(id)),
     ...groupCommands,
     ["new-context", t("commandNewContext"), t("commandNewContextDetail"), "plus", () => startCreate()],
@@ -1329,6 +1342,26 @@ function pickNoteLink(label, urls, open) {
     type: "actions",
     item: {kind: "command", label, detail: ""},
     list: urls.map(url => action(url, "open", "", () => open(url))),
+  });
+}
+
+// The palette opens without waiting for this.
+async function refreshCopies() {
+  const found = await call("tab.copies", {any: true}).catch(() => null);
+  if (!found?.copies?.length) return;
+  pageCopies = found;
+  if (!step) renderLoaded();
+}
+
+// Goes to the only other tab with the current tab's page, or asks to which one, and closes the current tab.
+function goToCopy() {
+  const {tabId, copies} = pageCopies;
+  const go = copy => finish(() => call("tab.copies.go", {tabId, copy}));
+  if (copies.length === 1) return go(copies[0]);
+  enter({
+    type: "actions",
+    item: {kind: "command", label: t("commandChooseCopy"), detail: ""},
+    list: copies.map(copy => action(copyName(copy, windowId), "open", copyDetail(copy), () => go(copy))),
   });
 }
 
@@ -1821,8 +1854,8 @@ function hasNoContexts() {
 }
 
 // These came later than other commands with words like "show" and "note". Until they are used, they stay behind them, so
-// that a search somebody knows still runs what it ran before.
-const LATE_COMMANDS = new Set(["full-note", "full-group-note"]);
+// that a search somebody knows still runs what it ran before. So does one that closes the tab and has "go" in its name.
+const LATE_COMMANDS = new Set(["full-note", "full-group-note", "go-to-copy"]);
 function foundCommands() {
   const found = filtered(commandEntries(), true);
   const late = ({id}) => LATE_COMMANDS.has(id) && !commandUsage[id];
@@ -3097,7 +3130,7 @@ async function initialize() {
   );
   renderLoaded();
   search.focus();
-  await Promise.all([refreshBookmarks(), refreshRecentlyClosed()]);
+  await Promise.all([refreshBookmarks(), refreshRecentlyClosed(), refreshCopies()]);
 }
 
 // A park that closes this window closes the palette first, so it does not cover a page's leave prompt.

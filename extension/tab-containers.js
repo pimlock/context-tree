@@ -100,6 +100,7 @@ async function replaceTab(target, index, windowId, containerId) {
     ...(target.url !== "about:newtab" && {url: target.url}),
     ...(discarded && {discarded, title: pageTitle ?? target.url}),
   });
+  givenTabs.add(tab.id);
   seedPageTitle(tab.id, target.url, pageTitle);
   if (target.url !== "about:newtab") rememberAddress(tab.id, target.url);
   // Firefox reopens a closed tab with the ID it closed with. So the tab that closes, whichever it is, first gets an ID of

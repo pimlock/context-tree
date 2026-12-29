@@ -66,6 +66,7 @@ const ERROR_MESSAGES = Object.freeze({
   noClosedBranch: "No closed branch to restore.",
   noClosedTab: "No closed tab to reopen in this window.",
   noPreviousTab: "There is no tab to go back to in this window.",
+  tabCopyGone: "That tab no longer has this page, so this one stays open.",
   // Moving tabs
   moveFailed: 'Firefox could not move "$1".',
   moveSelection: "Select at least one tab to move.",

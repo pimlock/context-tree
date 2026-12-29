@@ -131,6 +131,7 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
 | `new-tab` | Ctrl+T opens a top-level tab, a link a child; Settings' place for new tabs, also after a worker stop |
 | `duplicate-tab` | Duplicate tab from the sidebar and the palette: after the branch, unpinned, in the group, and a selection |
+| `firefox-other-tabs-with-page` | a new tab whose page another tab has: the note in the sidebar, its menu, going to an open and a saved one |
 | `reopen-closed-tab` | Reopen closed tab from the sidebar and the palette brings back the last closed tab, at its place |
 | `reopen-own-window` | Reopen closed tab leaves tabs of another open window alone, also when tabs of both closed at once |
 | `reopen-after-opening` | after a saved context was opened, Reopen closed tab skips the blank tab that its window started with |
@@ -163,6 +164,8 @@ DevTools attached to the worker stops Chrome from restarting it.
   still saved in the window's context gets them back: the extension finds it by its address and title, if exactly one such
   saved tab isn't open. When the title has changed since, the context has the tab twice. Chrome's own Ctrl+Shift+T looks
   for no saved tab.
+- **The note about another tab with the page can go away early, or show for a reopened tab.** Which tabs are new is known only
+  until Chrome stops the worker, and Chrome's own Ctrl+Shift+T and Duplicate open tabs that look new.
 - **Closed items cannot be forgotten.** `forgetClosedTab/Window` do nothing, so the approval popup and branches that
   were undone stay in Chrome's recently closed list and its History menu.
 - **Pages that failed to load are not marked.** Context Tree knows them by the icon of Firefox's error pages, and Chrome's have

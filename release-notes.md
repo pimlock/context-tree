@@ -3,6 +3,7 @@
 You don't have to do anything for this update.
 
 ## New
+- When a new tab opens a page that another tab already has, the sidebar says where it is, also in a parked context. One click goes there and closes the new tab. The palette has the same as **Go to the other tab with this page**.
 - When you park, switch or archive in a window that is older than its context, Context Tree asks before it replaces newer pages. You can keep them.
 
 ## Fixed

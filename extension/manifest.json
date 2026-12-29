@@ -64,6 +64,7 @@
       "own-windows.js",
       "auto-save.js",
       "newer-pages.js",
+      "tab-copies.js",
       "analytics.js",
       "first-run.js",
       "review-access.js",

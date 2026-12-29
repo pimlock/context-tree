@@ -380,6 +380,7 @@ async function palette({
     "key-caps.js",
     "menu-keys.js",
     "host-commands.js",
+    "copy-texts.js",
     "contexts.js",
   ]) {
     vm.runInContext(source(file), sandbox, {filename: file});
@@ -4957,4 +4958,56 @@ test("a second Enter does not save a draft that nobody has seen again (#460)", a
     (isNote ? noteField(clicked) : clicked.search).onpointerdown();
     assert.equal(await press(clicked, 150), 1, `${start}: after a click in the field`);
   }
+});
+
+test("a command goes to the other tab with the current tab's page, and asks which one if there are several (#517)", async () => {
+  const saved = {
+    tabId: "t9",
+    windowId: null,
+    contextId: "trip",
+    contextName: "Trip",
+    parentTitle: null,
+    lastUsedAt: null,
+  };
+  const open = {
+    tabId: "d2",
+    windowId: 73,
+    contextId: "docs",
+    contextName: "Docs",
+    parentTitle: "Index",
+    lastUsedAt: null,
+  };
+  const find = async copies => {
+    const h = await palette({
+      scope: "commands",
+      replies: {"tab.copies": () => ({ok: true, result: {tabId: "h1", copies}})},
+    });
+    h.type("tab with this page");
+    return h;
+  };
+  const one = await find([open]);
+  assert.deepEqual(one.sent("tab.copies"), [{windowId: WINDOW, any: true}]);
+  assert.equal(one.labels()[0], "Go to the other tab with this page");
+  assert.equal(one.run("matches[0].detail"), "Already open in “Docs”. Closes this tab.");
+  one.key("Enter");
+  await settle();
+  assert.deepEqual(one.sent("tab.copies.go"), [{windowId: WINDOW, tabId: "h1", copy: open}]);
+  assert.equal(one.state.closed, true);
+
+  const several = await find([open, saved]);
+  assert.equal(several.labels()[0], "Go to another tab with this page…");
+  several.key("Enter");
+  assert.deepEqual(several.labels(), ["Docs", "Trip"]);
+  assert.deepEqual([...several.run("matches.map(item => item.detail)")], ["Under “Index”", "Saved"]);
+  several.type("trip");
+  several.key("Enter");
+  await settle();
+  assert.deepEqual(several.sent("tab.copies.go"), [{windowId: WINDOW, tabId: "h1", copy: saved}]);
+
+  const known = await find([open]);
+  known.type("go to");
+  assert.deepEqual(known.labels().slice(0, 2), ["Go to previous tab", "Go to the other tab with this page"]);
+
+  const none = await find([]);
+  assert.ok(!none.labels().some(label => label.includes("with this page")));
 });

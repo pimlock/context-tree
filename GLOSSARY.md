@@ -89,6 +89,10 @@ _Avoid_: Description, window note
 A name the user gives a **Tab node**, shown instead of its page title until removed. It travels with the tab across moves and parking. Stored as the node's `label`. A **Group page** keeps its name in its own URL instead.
 _Avoid_: Label (in the UI), alias, custom title
 
+**Page copy**:
+Another tab with exactly the same address as a tab, in the same **Container**, open or in a **Parked context**. The sidebar shows a note about it for a new tab on its first page. The interface says **the other tab with this page**.
+_Avoid_: Duplicate (in the interface, **Duplicate tab** makes a copy with the same history, name and note)
+
 **Tab group**:
 A named, colored set of neighboring tabs that Firefox itself keeps, with a note added by Context Tree. It is not a **Tab node**: it sits at the top level and holds its own **Tab tree**.
 _Avoid_: Folder, section, **Branch** (a parent tab with its descendants)
