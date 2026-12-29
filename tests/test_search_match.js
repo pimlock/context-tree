@@ -41,6 +41,23 @@ test("sortByStart ranks a label by how much of it the query names, above a match
   assert.equal(labels(SearchMatch.filter(list, "open f", true))[0], "Open files");
 });
 
+test("namesWords tells whether each word of the query starts a word of the text", () => {
+  for (const [text, query, named] of [
+    ["Trip to Łódź", "lodz tr", true],
+    ["Trip to Łódź", "rip", false],
+    ["Kitchen", "it", false],
+    ["Kitchen items", "it", true],
+    ["To-do", "to-do", true],
+    ["To-do", "do", true],
+    ["Q&A", "q&a", true],
+    ["C++", "c++", true],
+    ["🔥", "🔥", true],
+    ["Hot🔥 news", "🔥 news", true],
+    ["", "un", false],
+  ])
+    assert.equal(SearchMatch.namesWords(text, query), named, `${query} in ${text}`);
+});
+
 test("terms splits a query into lowercase words", () => {
   assert.deepEqual(SearchMatch.terms(" Foo  bAR "), ["foo", "bar"]);
   assert.deepEqual(SearchMatch.terms(""), []);
