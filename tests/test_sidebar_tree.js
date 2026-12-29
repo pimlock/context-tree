@@ -4432,7 +4432,17 @@ test("the note about a page's copies scrolls its row into view only if the user 
     return scrolled;
   };
   assert.deepEqual(await appear(() => {}), ["t1"], "the end of the note can be below the list");
-  assert.deepEqual(await appear(({run}) => run("touchList()")), [], "the user has just scrolled or moved the mouse");
+  const page = await copiesSidebar([]);
+  const scrolled = [];
+  Object.getPrototypeOf(page.main).scrollIntoView = function () {
+    scrolled.push(this.parentNode.dataset.tabId);
+  };
+  page.run("touchList()");
+  page.find([COPY]);
+  await page.render();
+  assert.deepEqual(scrolled, [], "the user has just clicked, scrolled or moved the mouse");
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.deepEqual(scrolled, ["t1"], "a moment later");
   const away = ({run}) => {
     run('rowCache.get("t1").row').getBoundingClientRect = () => ({top: 900, bottom: 928});
   };
@@ -4461,6 +4471,13 @@ test("when the note about a page's copies moves the rows, a press works only on 
   assert.equal(fire("mousedown", tabOf("t2")), true);
   stats.now += 700;
   assert.equal(fire("mousedown", get("copy-go")), true, "a moment later");
+
+  document.elementFromPoint = () => (get("copy-note").hidden ? tabOf("t2") : get("copy-dismiss"));
+  get("copy-dismiss").onclick();
+  assert.equal(fire("mousedown", tabOf("t2")), false, "the second click of a double click on ×");
+  stats.now += 700;
+  assert.equal(fire("mousedown", tabOf("t2")), true);
+  await settle();
 });
 
 test("dismissing the note about a page's copies passes the focus on (#517)", async () => {

@@ -204,8 +204,18 @@ export default async function otherTabsWithPage(ctx) {
     return copy.id;
   };
   const copy = await copied("Duplicate tab", () => call("tab.duplicate", {windowId: reopened, tabIds: [docs.id]}));
-  for (let round = 0; ctx.inFirefox && round < 5; round++) {
+  const source = ctx.inFirefox && (await ctx.openedPage(DOCS));
+  for (let round = 0; ctx.inFirefox && round < 8; round++) {
     await call("tab.focus", {windowId: reopened, tabId: docs.id});
+    // While its page works, Firefox gives a copy the other tab's stored value late.
+    if (round > 3) {
+      await source.evaluate(() => {
+        setTimeout(() => {
+          const end = performance.now() + 100;
+          while (performance.now() < end);
+        }, 0);
+      });
+    }
     const id = await copied("Firefox's own Duplicate Tab", () =>
       ctx.inFirefox(`{
         const {ExtensionParent} = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");

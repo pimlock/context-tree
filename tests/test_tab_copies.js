@@ -273,3 +273,35 @@ test("a tab that takes another one's place in a container is not new", async () 
   assert.equal(await h.isNew(windowId), false);
   assert.equal((await h.copies(windowId, {any: true})).length, 1, "though the page is in both");
 });
+
+test("a tab that Firefox duplicated while its page worked has the background's own value, and is not new", async () => {
+  const h = setup();
+  const {windowId, tabIds} = h.firefox.openWindow([page("source", DOCS, {active: true})]);
+  const id = await h.open(windowId, DOCS, {openerTabId: tabIds[0]});
+  assert.ok((await h.send("tree.get", {windowId})).find(item => item.tabId === id).id !== "source");
+  assert.equal(await h.isNew(windowId), false);
+  assert.deepEqual(await h.copies(windowId), []);
+
+  h.firefox.openWindow([page("other", "https://docs.test/next")]);
+  await h.firefox.browser.tabs.update(tabIds[0], {active: true});
+  await h.open(windowId, "https://docs.test/next", {openerTabId: tabIds[0]});
+  assert.equal((await h.copies(windowId)).length, 1, "a link from it to another page");
+});
+
+test("a new tab stays new when its value is written, fails to be written, and is read again", async () => {
+  const h = setup();
+  h.firefox.openWindow([page("other", DOCS)]);
+  const {windowId} = h.firefox.openWindow([page("top", "https://other.test/", {active: true})]);
+  await h.open(windowId, DOCS);
+  const {tabId} = await h.send("tab.copies", {windowId});
+  await h.send("tab.note.set", {windowId, tabId, note: "Read this"});
+  const {sessions} = h.firefox.browser;
+  const {setTabValue} = sessions;
+  sessions.setTabValue = async () => {
+    throw new Error("Not now");
+  };
+  assert.equal((await h.request("tab.note.set", {windowId, tabId, note: "Later"})).ok, false);
+  sessions.setTabValue = setTabValue;
+  assert.equal((await h.send("tab.note.get", {windowId, tabId})).note, "Read this");
+  assert.equal(await h.isNew(windowId), true);
+});

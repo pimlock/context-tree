@@ -1676,7 +1676,13 @@ function revealCurrentTab(tabs) {
     revealedTop = mainElement.scrollTop;
     return;
   }
-  if (ownChange || listInUse()) return;
+  if (!ownChange) revealRow(id);
+}
+
+// Scrolls to the tab's row, or the one that hides it, once the user leaves the list alone.
+function revealRow(id) {
+  clearTimeout(revealTimer);
+  if (listInUse()) return;
   const wait = touchedAt + TOUCH_PAUSE - Date.now();
   if (wait <= 0) {
     scrollToRow(rowHolding(id));
@@ -2786,10 +2792,10 @@ function showCopies(next) {
   const aim = aimAtMouse();
   // The row's description has it too.
   renderTree(lastTree);
-  if (!isNew) return;
+  // Also when the note goes away: a double click on its × must not close the tab below.
   if (aimAtMouse() !== aim) holdAim(aim);
   // The note makes the row taller, which can end below the list. The user may have scrolled away from the row meanwhile.
-  if (wasInView && !listInUse() && Date.now() - touchedAt > TOUCH_PAUSE) scrollToRow(next.tab.id);
+  if (wasInView) revealRow(next.tab.id);
 }
 
 function isInView(row) {

@@ -7,7 +7,7 @@
 // A link can lead through other addresses before the page that it is for. Those that come this soon after the first one are
 // part of opening the tab.
 const REDIRECT_MS = 5000;
-// Native ID of a tab that opened since the background started -> {url, until}: its first page, or null before that, and
+// Native ID of a tab that opened since the background started -> {url, until, openerTabId}: its first page, or null before that, and
 // until when another address replaces it. The tab leaves the map when it goes on to another page. With `isAlone`, no other tab
 // had the page when the user came to it, and it is not looked up again.
 const newPages = new Map();
@@ -18,10 +18,21 @@ const COPY_URL = /^(https?|file):/;
 function noteNewPage(tabId, url) {
   const page = newPages.get(tabId);
   if (!page || page.url === url) return;
+  const {openerTabId} = page;
   if (!page.url) {
-    if (COPY_URL.test(url)) newPages.set(tabId, {url, until: Date.now() + REDIRECT_MS});
+    if (!COPY_URL.test(url)) return;
+    newPages.set(tabId, {url, until: Date.now() + REDIRECT_MS});
+    if (openerTabId !== undefined) void leaveOutDuplicate(tabId, url, openerTabId);
   } else if (COPY_URL.test(url) && Date.now() <= page.until) newPages.set(tabId, {url, until: page.until});
   else newPages.delete(tabId);
+}
+
+// Firefox's own Duplicate Tab makes the copied tab the opener. It gives the copy the other tab's stored value only once the
+// page answers, and while that works, the background has stored one of its own before. So the address tells. A link from
+// a page to itself looks the same, and there the user knows where the page is.
+async function leaveOutDuplicate(tabId, url, openerTabId) {
+  const opener = await browser.tabs.get(openerTabId).catch(() => null);
+  if (opener && treeUrl(opener.url) === url && newPages.has(tabId)) givenTabs.add(tabId);
 }
 
 function hasNewPage(tabId) {
@@ -31,7 +42,7 @@ function hasNewPage(tabId) {
 
 browser.tabs.onCreated.addListener(tab => {
   if (tab.incognito || isReopenedUnloaded(tab)) return;
-  newPages.set(tab.id, {url: null, until: 0});
+  newPages.set(tab.id, {url: null, until: 0, openerTabId: tab.openerTabId});
   noteNewPage(tab.id, tab.url);
 });
 browser.tabs.onUpdated.addListener(
