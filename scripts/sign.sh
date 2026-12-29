@@ -21,7 +21,7 @@ if [ "$(node -p 'require("./extension/manifest.json").version')" = "0.0.0" ]; th
   echo "Set the release version first: node scripts/release.js stamp vX.Y.Z" >&2
   exit 1
 fi
-env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET npm --prefix scripts/web-ext ci --ignore-scripts --no-audit --no-fund
+env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund
 env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET "$web_ext" lint --source-dir extension --self-hosted --warnings-as-errors=false
 "$web_ext" sign \
   --source-dir extension \
