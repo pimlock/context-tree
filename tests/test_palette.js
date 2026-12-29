@@ -3950,6 +3950,40 @@ test("the keys for a tab's actions work on a group, and Ctrl+X closes it and kee
   assert.match(h.get("status").textContent, /^Closed 2 tabs\. .*Undo close branch/);
 });
 
+test("closing a group from its → list goes back to the results, highlights a tab and offers Undo (#512)", async () => {
+  let closed = false;
+  const [home] = defaultTabs();
+  const page = (tabId, title, groupId) => ({...home, tabId, title, groupId, active: false});
+  const tabs = [page("a", "Note alone"), page("b", "Note b", 7), page("c", "Note c", 7)];
+  const h = await palette({
+    allGroups: [{...TRIP, note: "A note", windowId: WINDOW, contextId: "here"}],
+    scope: "all",
+    replies: {
+      "group.close": () => {
+        closed = true;
+        return {ok: true, result: {closed: 2}};
+      },
+      "palette.tabs": () => ({ok: true, result: closed ? tabs.slice(0, 1) : tabs}),
+    },
+  });
+  h.type("note");
+  assert.deepEqual(h.labels().slice(0, 4), ["Note alone", "Note b", "Note c", "Lisbon"]);
+  for (let i = 0; i < 3; i++) h.key("ArrowDown");
+  chooseAction(h, "Close group");
+  await settle();
+  assert.equal(h.run("step"), null);
+  assert.equal(h.search.value, "note");
+  assert.equal(h.run("matches[active].label"), "Note alone", "no command is highlighted");
+  h.type("undo close");
+  assert.ok(h.labels().includes("Undo close branch"));
+});
+
+test("Move group to… names the tabs of a group in another window (#512)", async () => {
+  const h = await kitchen();
+  chooseAction(h, "Move group to…");
+  assert.match(h.get("preview").textContent, /Docs child.*Docs index|Docs index.*Docs child/);
+});
+
 test("a parked group has only the actions that need no window (#512)", async () => {
   const data = searchGroups();
   data.allGroups[3].note = "https://trains.test/";

@@ -675,6 +675,7 @@ async function closeTabGroup(group) {
   if (busy) return;
   busy = true;
   status.textContent = "";
+  const from = step ? step.origin?.from : highlightedResult();
   try {
     const {closed} = await keepKeyboard(windowId, () =>
       call("group.close", {windowId: group.windowId, groupId: group.id}),
@@ -684,7 +685,8 @@ async function closeTabGroup(group) {
     status.textContent = closedMessage(closed);
     // A page can have asked to stay, and when the window closed, its context is parked.
     [contexts] = await Promise.all([call("context.list"), loadTabs()]);
-    render({keepActive: true});
+    // Its tabs can be results too, so the highlight goes to the nearest one that is left.
+    render({from});
     await refreshRecentlyClosed();
   } catch (error) {
     status.textContent = error.message;
