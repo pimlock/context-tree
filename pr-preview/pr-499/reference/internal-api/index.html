@@ -191,6 +191,18 @@
 <td><code dir="auto">windowId</code>, <code dir="auto">tabId</code></td>
 </tr>
 <tr>
+<td><code dir="auto">tab.copies</code></td>
+<td><code dir="auto">windowId</code>; the other tabs, open or in parked contexts, with the page of the current tab there, if that is a new tab on its first page. With <code dir="auto">any: true</code>, of any current tab</td>
+</tr>
+<tr>
+<td><code dir="auto">tab.copies.go</code></td>
+<td><code dir="auto">windowId</code>, <code dir="auto">tabId</code>, <code dir="auto">copy</code> (one of <code dir="auto">tab.copies</code>). Goes to that tab, then closes <code dir="auto">tabId</code>. Fails with <code dir="auto">tabCopyGone</code> if it no longer has the page</td>
+</tr>
+<tr>
+<td><code dir="auto">tab.copies.dismiss</code></td>
+<td><code dir="auto">windowId</code>, <code dir="auto">tabId</code>; the tab no longer counts as new</td>
+</tr>
+<tr>
 <td><code dir="auto">tab.previous</code></td>
 <td><code dir="auto">windowId</code>; shows the tab viewed before the current one there</td>
 </tr>
