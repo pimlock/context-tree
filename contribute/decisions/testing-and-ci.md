@@ -70,25 +70,24 @@ The JavaScript suite grows from 83 to 147 tests and runs in about 0.2 s. Spot mu
 **Rationale.** It sits next to the existing `scripts/sign.sh`. It works without npm. Local runs and CI cannot drift apart, because the commands exist in one place.
 
 **Alternatives.**
-- npm scripts in `package.json` (see 6).
+- npm scripts in a root `package.json`.
 - A `Makefile`, as Tree Style Tab uses. `make` is less familiar for Python and uv users and adds nothing here.
 - `just` or `task`. These are extra tools to install.
 
 **Status.** Proposed – awaiting user review.
 
-## 6. No `package.json`; pin web-ext through `npx`
+## 6. Lock web-ext in `scripts/web-ext`
 
-**Decision.** Do not add a `package.json`. `scripts/test.sh lint` runs `npx --yes web-ext@10.8.0 lint --source-dir extension`. Override the version with `WEB_EXT_VERSION`.
+**Decision.** `scripts/web-ext` has a `package.json` with web-ext 10.8.0 and its `package-lock.json`. `scripts/sign.sh`, `scripts/test.sh lint` and `scripts/build-listed.sh` install it with `npm ci --ignore-scripts`. Nothing else in the root uses npm.
 
-**Rationale.** The tests need only Node's built-in `node:test`. web-ext is the only npm tool, and it brings hundreds of transitive packages. Sidebery lists web-ext as a dev dependency, pinned to the same 10.8.0. For this project, that would add `node_modules/`, a large lockfile, and Dependabot noise for one CLI. An exact `npx` pin gives the same lint behaviour for each version. `npx` caches the package after the first run.
+**Rationale.** This replaces an exact `npx` pin, and later a pin in `mise.toml`. Both fix only web-ext itself: the hundreds of packages it needs came in their newest release. On 2026-12-29 the 0.35.0 release failed on one of them, published four minutes earlier, in the job that holds the AMO secret. A lockfile fixes them all, with checksums, and Renovate updates it.
 
 **Alternatives.**
-- A minimal `package.json` with `"devDependencies": {"web-ext": "10.8.0"}`, a lockfile, and `npm test` and `npm run lint`. This gives fully reproducible transitive versions and Dependabot updates. Prefer it if ESLint or jsdom are ever added.
+- `npx` or mise with an exact version. Neither locks indirect packages, and mise's `minimum_release_age` did not hold them back.
+- `mise.lock`. It can lock them too, but for the whole toolchain at once.
 - Add ESLint now. `web-ext lint` already runs addons-linter's JavaScript checks (unsafe assignments, `eval`, manifest validation). ESLint would mainly enforce style, so it was deferred. Biome now covers JavaScript lint and format (see 9).
 
-**Follow-up for review.** `scripts/sign.sh` is pinned to `web-ext@8.10.0` (security review), while lint uses `10.8.0`. Signing therefore lints with a different addons-linter than CI. The versions were not unified because a signing change across major versions can't be verified without AMO credentials. Move `sign.sh` to the same pin after one manual signing run.
-
-**Status.** Proposed – awaiting user review.
+**Follow-up.** Signing moved from web-ext 8.10.0 to 10.8.0 here. It was tried against a local stand-in for the AMO API, so the next release is its first run against AMO.
 
 ## 7. GitHub Actions workflow
 

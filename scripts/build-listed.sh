@@ -23,9 +23,12 @@ else
   node scripts/release.js listed-manifest "$tag" >"$work/extension/manifest.json"
 fi
 
+npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel error >/dev/null
+web_ext="$PWD/scripts/web-ext/node_modules/.bin/web-ext"
+
 # Without --self-hosted, these are AMO's rules for listed add-ons. The one warning let through is about Firefox for
 # Android, which Context Tree does not support.
-lint="$(web-ext lint --output json --source-dir "$work/extension" || true)"
+lint="$("$web_ext" lint --output json --source-dir "$work/extension" || true)"
 node -e '
   const {errors, warnings} = JSON.parse(process.argv[1]);
   const found = [...errors, ...warnings].filter(({code}) => code !== "KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION");
@@ -35,5 +38,5 @@ node -e '
 [ "$tag" != --check ] || exit 0
 
 package="context_tree-$version-listed.zip"
-web-ext build --source-dir "$work/extension" --artifacts-dir dist --filename "$package" --overwrite-dest >/dev/null
+"$web_ext" build --source-dir "$work/extension" --artifacts-dir dist --filename "$package" --overwrite-dest >/dev/null
 echo "dist/$package"

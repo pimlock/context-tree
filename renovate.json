@@ -2,8 +2,10 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "minimumReleaseAge": "7 days",
+  "minimumReleaseAgePackageManagerSync": true,
   "internalChecksFilter": "strict",
   "schedule": ["* 0-5 * * 1"],
+  "ignorePaths": ["**/node_modules/**"],
   "packageRules": [
     {
       "description": "The toolchain in mise.toml and the mise version the workflows install",
@@ -33,7 +35,7 @@
     },
     {
       "matchManagers": ["npm"],
-      "matchFileNames": ["tests/e2e/**"],
+      "matchFileNames": ["tests/e2e/**", "tests/chrome/**"],
       "groupName": "end-to-end harness"
     }
   ],
@@ -46,14 +48,6 @@
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "jdx/mise",
       "extractVersionTemplate": "^v(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "The web-ext release sign.sh runs with the AMO secret",
-      "managerFilePatterns": ["/^scripts/sign\\.sh$/"],
-      "matchStrings": ["WEB_EXT_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
-      "datasourceTemplate": "npm",
-      "depNameTemplate": "web-ext"
     }
   ]
 }

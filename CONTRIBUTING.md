@@ -3,13 +3,13 @@
 ## Prerequisites
 
 - **Firefox** (for manual testing)
-- **[mise](https://mise.jdx.dev/)**, which installs the rest at the versions in [`mise.toml`](mise.toml): Node.js, Python with uv, Rust with `rustfmt` and `clippy`, biome, web-ext, actionlint and hk, plus zig, cargo-zigbuild and GoReleaser for release builds. CI and the release workflow use the same file.
+- **[mise](https://mise.jdx.dev/)**, which installs the rest at the versions in [`mise.toml`](mise.toml): Node.js, Python with uv, Rust with `rustfmt` and `clippy`, biome, actionlint and hk, plus zig, cargo-zigbuild and GoReleaser for release builds. CI and the release workflow use the same file.
 
 ```sh
 mise install
 ```
 
-Then run commands through mise (`mise exec -- scripts/test.sh`), or [activate it in your shell](https://mise.jdx.dev/getting-started.html#activate-mise) so the pinned tools are on `PATH` inside the checkout. mise and Renovate only take a release once it is 7 days old. Renovate opens the update PRs, for `mise.toml` as well as GitHub Actions, npm, Cargo and uv (see [`renovate.json`](renovate.json)).
+Then run commands through mise (`mise exec -- scripts/test.sh`), or [activate it in your shell](https://mise.jdx.dev/getting-started.html#activate-mise) so the pinned tools are on `PATH` inside the checkout.
 
 ## Test in a temporary Firefox profile
 
@@ -18,6 +18,7 @@ This section is for a person who looks at the extension by hand. Agents don't ru
 Run from the repository root:
 
 ```sh
+mise exec -- npm --prefix scripts/web-ext ci --ignore-scripts   # once, and after an update of web-ext
 mise exec -- web-ext run --source-dir extension
 ```
 
@@ -80,7 +81,7 @@ Or run individual checks by name, e.g. `scripts/test.sh js python`:
 | `jslint` | `biome check --error-on-warnings` | biome |
 | `python` | `PYTHONPATH=bridge:tests uv run --locked python -m unittest discover -s tests` | Python, uv |
 | `pylint` | `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` | Python, uv |
-| `lint` | `web-ext lint --self-hosted --source-dir extension`, then `scripts/build-listed.sh --check` | web-ext, Node.js |
+| `lint` | `web-ext lint --self-hosted --source-dir extension`, then `scripts/build-listed.sh --check`. Installs the locked web-ext from `scripts/web-ext` first | Node.js |
 | `rust` (opt-in) | `cargo fmt --check`, `cargo clippy`, `cargo test` and `cargo build --release` in `native-rs/`, then the Python contract, MCP, Alfred and install-script tests against the release binary | Rust, Python, uv |
 
 All of them come from `mise.toml`.
@@ -298,7 +299,7 @@ node scripts/release.js stamp vX.Y.Z
 scripts/sign.sh
 ```
 
-`sign.sh` refuses `0.0.0`, waits up to 15 minutes, and writes the signed `.xpi` to `dist/`. If AMO holds the version, collect it later with:
+`sign.sh` installs web-ext from `scripts/web-ext/package-lock.json`, refuses `0.0.0`, waits up to 15 minutes, and writes the signed `.xpi` to `dist/`. If AMO holds the version, collect it later with:
 
 ```sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
@@ -308,4 +309,18 @@ Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z
 
 ```sh
 node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>
+```
+
+## Update dependencies
+
+Every dependency is locked, and a new version waits until it is 7 days old. Most broken or malicious releases are found and pulled before that.
+
+Renovate opens the update PRs on Mondays, for `mise.toml` and the mise version in the workflows as well as npm, Cargo, uv and GitHub Actions (see [`renovate.json`](renovate.json)). It has npm and Cargo leave out newer versions of indirect packages too, and `exclude-newer` in `pyproject.toml` does that for uv. Its security updates for npm, Cargo and GitHub Actions don't wait for the 7 days. Those for uv fail until then: to take one sooner, add the package to `exclude-newer-package` in `pyproject.toml`. Renovate can't look up `biome` and `goreleaser` in `mise.toml`: use `mise outdated --bump` for those.
+
+If no PRs come, check the repository's settings on <https://developer.mend.io>: **Silent mode** must be off. It is on by default when the app is installed for all repositories, and Renovate then opens no PRs or issues.
+
+To update a lockfile by hand, use `uv lock --upgrade`, or `cargo update` in `native-rs/`: both leave out newer versions. The npm that comes with the pinned Node.js doesn't, so give it the date:
+
+```sh
+npm --prefix scripts/web-ext update --package-lock-only --before "$(node -p 'new Date(Date.now() - 7 * 864e5).toISOString()')"
 ```
