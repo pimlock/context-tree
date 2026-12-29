@@ -649,8 +649,11 @@ async function saveNote() {
 let archiveDraft;
 // What the open question says that would go. The sidebar can learn of more meanwhile, which the user has not agreed to.
 let archiveLoss;
+// When the question can be answered. One that is asked again needs a moment to be read: a double or long press that answered
+// it before must not agree to what it says now.
+let archiveAnswersFrom = 0;
 const archiveKey = $("archive-key");
-function showArchiveDialog() {
+function showArchiveDialog(isAgain = false) {
   showNamed($("archive-title"), t("archiveTitle", "{0}"), savedContextName);
   archiveDraft = openDraft(`archive:context:${savedContextId}`, savedContextNote);
   $("archive-note").oninput = editDraft($("archive-note"), $("archive-draft"), archiveDraft);
@@ -668,6 +671,7 @@ function showArchiveDialog() {
   (canKeep ? $("archive-keep") : confirm).append(" ", archiveKey);
   $("archive-dialog").showModal();
   $("archive-note").focus();
+  archiveAnswersFrom = isAgain ? performance.now() + SEEN_AFTER : 0;
 }
 
 function archivePlan() {
@@ -695,7 +699,7 @@ async function archiveThisContext(keeps = false) {
   });
   savingContext = false;
   updateSaveButtons();
-  if (isStale && (await refreshLoss(archivePlan))) showArchiveDialog();
+  if (isStale && (await refreshLoss(archivePlan))) showArchiveDialog(true);
 }
 
 // Closes the question and opens the saved tabs in this window.
@@ -723,13 +727,16 @@ $("cancel-archive").onclick = () => {
   archiveDraft.cancel();
   $("archive-dialog").close();
 };
+const isArchiveAnswer = event => !event.repeat && !(event.timeStamp < archiveAnswersFrom);
 $("archive-form").onsubmit = event => {
   event.preventDefault();
+  if (!isArchiveAnswer(event)) return;
   void archiveThisContext(event.submitter === $("archive-keep"));
 };
 $("archive-form").onkeydown = event => {
   if (event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
   event.preventDefault();
+  if (!isArchiveAnswer(event)) return;
   void archiveThisContext(!$("archive-keep").hidden);
 };
 

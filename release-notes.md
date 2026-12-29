@@ -7,7 +7,7 @@ You don't have to do anything for this update.
 
 ## Fixed
 - With many windows open, the sidebar keeps up when you close a tab, instead of following a moment later.
-- If saved tabs would go that the question before parking or archiving doesn't name yet, Context Tree asks again.
+- If saved tabs would go that the question before parking or archiving doesn't name yet, Context Tree asks again. Keys that you hold down or press twice don't answer that second question.
 - Saving takes far less memory when you have thousands of tabs, most of all while Settings or the sidebar is open.
 - If you load the same file with contexts twice, Context Tree now also recognizes the contexts whose containers are missing.
 - A page of another add-on opens as a **Saved page** when its file comes from another computer, instead of an empty tab.

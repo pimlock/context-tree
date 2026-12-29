@@ -2330,6 +2330,44 @@ for (const kind of ["park", "archive"]) {
   });
 }
 
+test("a press that answered the archive question doesn't answer it when it is asked again (#515)", async () => {
+  const contexts = [{id: "work", windowId: 7, name: "Work", drops: []}];
+  const page = sidebar({
+    contexts,
+    replies: {
+      "context.archive": ({drops = []}) => {
+        contexts[0].drops = lostTabs(2);
+        if (!drops.length) throw Object.assign(new Error("2"), {code: "savedTabsNotOpen", params: ["2"]});
+        return {id: "work"};
+      },
+    },
+  });
+  const get = id => page.document.getElementById(id);
+  Object.assign(get("archive-dialog"), {showModal: () => {}, close: () => {}});
+  const sent = () => page.messages.filter(({method}) => method === "context.archive").map(({params}) => params.drops);
+  const at = {preventDefault() {}, key: "Enter", ctrlKey: true};
+  const press = async (timeStamp, extra) => {
+    get("archive-form").onkeydown({...at, timeStamp, ...extra});
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  page.run("windowId = 7");
+  await page.run("render()");
+  page.run("showArchiveDialog()");
+  const {now} = page.stats;
+  await press(now, {repeat: true});
+  assert.equal(sent().length, 0, "keys that are held since before the question");
+  await press(now);
+  assert.deepEqual(sent(), [undefined], "the first question can be answered at once");
+  assert.match(get("archive-loss").textContent, /^2 saved tabs aren't open/);
+
+  await press(now + 400);
+  await press(now + 5000, {repeat: true});
+  get("archive-form").onsubmit({...at, timeStamp: now + 400, submitter: get("archive-confirm")});
+  assert.equal(sent().length, 1, "nobody has read it yet");
+  await press(now + 700);
+  assert.deepEqual(structuredClone(sent().at(-1)), ["x1", "x2"]);
+});
+
 test("archiving an older window names the saved tabs that would go (#423)", async () => {
   const page = sidebar({
     contexts: [{id: "work", windowId: 7, name: "Work", note: "Plan", drops: lostTabs(2)}],
