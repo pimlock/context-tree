@@ -1,4 +1,4 @@
 {
-  "commit": "69abd0afe7c7bfd582f83cf5bcce1899f4a2f1e5",
-  "reason": "Auto-save (#332) saves an open context with every field of its tabs, so storage.local is about 32% larger at 1000 tabs. The background's memory is measured while a save can be running."
+  "commit": "cf72d99fb7a26c65ba3152282fde6f0f8483ddc6",
+  "reason": "Closing a tab with many windows open is about twice as fast (#513), and branches move into and out of groups up to ten times as fast (#426), so losing that is reported. The background takes about 40% more memory than at the last reference (#471): there is more code, and it remembers the places of closed tabs. What it kept for no reason is gone (#536). The palette opens 10 to 25 ms later."
 }
