@@ -315,7 +315,7 @@ node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha25
 
 Every dependency is locked, and a new version waits until it is 7 days old. Most broken or malicious releases are found and pulled before that.
 
-Renovate opens the update PRs on Mondays, for `mise.toml` and the mise version in the workflows as well as npm, Cargo, uv and GitHub Actions (see [`renovate.json`](renovate.json)). It has npm leave out newer versions of indirect packages too; for Cargo and uv, `native-rs/.cargo/config.toml` and `pyproject.toml` do that. Its security updates don't wait for the 7 days. Renovate can't look up `biome` and `goreleaser` in `mise.toml`: use `mise outdated --bump` for those.
+Renovate opens the update PRs on Mondays, for `mise.toml` and the mise version in the workflows as well as npm, Cargo, uv and GitHub Actions (see [`renovate.json`](renovate.json)). It has npm and Cargo leave out newer versions of indirect packages too, and `exclude-newer` in `pyproject.toml` does that for uv. Its security updates for npm, Cargo and GitHub Actions don't wait for the 7 days. Those for uv fail until then: to take one sooner, add the package to `exclude-newer-package` in `pyproject.toml`. Renovate can't look up `biome` and `goreleaser` in `mise.toml`: use `mise outdated --bump` for those.
 
 If no PRs come, check the repository's settings on <https://developer.mend.io>: **Silent mode** must be off. It is on by default when the app is installed for all repositories, and Renovate then opens no PRs or issues.
 
