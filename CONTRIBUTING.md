@@ -240,7 +240,7 @@ There are two kinds of releases:
 
 Firefox takes only numbers in a version, so four of them mean a preview. A preview only updates to newer previews. To leave the previews, people install the file of the latest stable release over theirs. They must not remove Context Tree first, as that deletes all contexts. Two rules follow:
 
-- **Don't leave preview users behind.** After a stable version that wasn't promoted from the newest preview, release a preview too, above all when it fixes a security problem. Nothing reminds you. It needs a new commit on `main`: the start of the next version's release notes is enough. If there won't be another preview, or it can't wait, list the stable version in `updates-preview.json` as well, with `release.js add-update` (see [Manual signing](#manual-signing)). Everyone with a preview then moves to that version, and to the store.
+- **Don't leave preview users behind.** After a stable version that wasn't promoted from the newest preview, release a preview too, above all when it fixes a security problem. Nothing reminds you. It needs a new commit on `main`: the start of the next version's release notes is enough. If there won't be another preview, or it can't wait, [list the stable version in `updates-preview.json`](#list-a-version-for-updates-by-hand) as well. Everyone with a preview then moves to that version, and to the store.
 - **The last stable version must be able to read what a preview stores,** as people go back to it. It doesn't notice data from a newer version: if a preview kept the contexts in another place, the older version would show none. Such a change needs a stable version first that can read both.
 
 This repository was called `firefox-context-tree` before. Versions released under that name look for updates at `https://pimlock.github.io/firefox-context-tree/updates.json`, and nothing can change that in an installed copy. The folder `firefox-context-tree/` in the repository [`pimlock/pimlock.github.io`](https://github.com/pimlock/pimlock.github.io) serves that address, with the install script and redirects for the docs. Keep it alive for good, and keep the release that its `updates.json` lists first:
@@ -323,8 +323,19 @@ scripts/sign.sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
 ```
 
-This puts a stable version in the store. Then update `updates.json` (for a preview, `updates-preview.json`) on `gh-pages`, which also writes `release-notes/X.Y.Z.html` next to it:
+This puts a stable version in the store. Then attach the file to its GitHub release, and list it for updates.
+
+### List a version for updates by hand
+
+The file is `updates.json` for a stable version and `updates-preview.json` for a preview, or for a stable version that everyone with a preview should move to. Run this in a checkout of the version's tag, as the release notes come from there. The address is that of the `.xpi` in its GitHub release, and the SHA-256 is in `SHA256SUMS` there.
 
 ```sh
-node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>
+git switch --detach vX.Y.Z
+git fetch origin gh-pages
+git worktree add --detach pages origin/gh-pages
+node scripts/release.js add-update pages/updates-preview.json X.Y.Z <release-asset-url> <sha256>
+git -C pages add updates-preview.json release-notes
+git -C pages commit -m "updates: X.Y.Z"
+git -C pages push origin HEAD:gh-pages
+git worktree remove pages
 ```

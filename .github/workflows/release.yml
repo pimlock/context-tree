@@ -187,7 +187,7 @@ jobs:
               options=(--title "Context Tree $VERSION (preview)" --prerelease --latest=false)
             fi
             # By itself, GitHub lists only the changes since the last tag, also when that was a preview or never published.
-            RELEASED="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+            RELEASED="$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')"
             export RELEASED
             previous="$(node scripts/release.js previous-tag "$TAG")"
             gh release create "$TAG" "${files[@]}" --verify-tag "${options[@]}" \
