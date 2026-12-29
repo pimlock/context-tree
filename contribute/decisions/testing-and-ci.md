@@ -87,6 +87,8 @@ The JavaScript suite grows from 83 to 147 tests and runs in about 0.2 s. Spot mu
 - `mise.lock`. It can lock them too, but for the whole toolchain at once.
 - Add ESLint now. `web-ext lint` already runs addons-linter's JavaScript checks (unsafe assignments, `eval`, manifest validation). ESLint would mainly enforce style, so it was deferred. Biome now covers JavaScript lint and format (see 9).
 
+**Overrides.** `css-what` is forced to 8, which fixes an advisory. `domutils` can't be forced to 4, as in `docs/`: addons-linter reads HTML with cheerio, whose `css-select` 5 calls functions that `domutils` 4 no longer has, and `cheerio-select` calls one that `css-select` 7 no longer has. Every `web-ext lint` then fails. The `domutils` advisories are about slow handling of untrusted HTML, and web-ext only reads this repository's own.
+
 **Follow-up.** Signing moved from web-ext 8.10.0 to 10.8.0 here. It was tried against a local stand-in for the AMO API, so the next release is its first run against AMO.
 
 ## 7. GitHub Actions workflow
