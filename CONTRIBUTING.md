@@ -317,7 +317,7 @@ Every dependency is locked, and a new version waits until it is 7 days old. Most
 
 Renovate opens the update PRs on Mondays, for `mise.toml` and the mise version in the workflows as well as npm, Cargo, uv and GitHub Actions (see [`renovate.json`](renovate.json)). It has npm leave out newer versions of indirect packages too; for Cargo and uv, `native-rs/.cargo/config.toml` and `pyproject.toml` do that. Its security updates don't wait for the 7 days. Renovate can't look up `biome` and `goreleaser` in `mise.toml`: use `mise outdated --bump` for those.
 
-If no PRs come, check that the repository is in **Interactive** mode on <https://developer.mend.io>. In **Silent** mode, the default when the app is installed for all repositories, Renovate opens nothing.
+If no PRs come, check the repository's settings on <https://developer.mend.io>: **Silent mode** must be off. It is on by default when the app is installed for all repositories, and Renovate then opens no PRs or issues.
 
 To update a lockfile by hand, use `uv lock --upgrade`, or `cargo update` in `native-rs/`: both leave out newer versions. The npm that comes with the pinned Node.js doesn't, so give it the date:
 
