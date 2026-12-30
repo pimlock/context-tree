@@ -3,7 +3,7 @@
 // real presses of manifest shortcuts, and screenshots of the whole screen.
 import assert from "node:assert/strict";
 import {execFile, execFileSync, spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
@@ -89,12 +89,12 @@ export async function launch({
   const userDataDir = join(root, "home", ".config", "chromium");
   mkdirSync(userDataDir, {recursive: true});
   const host = nativeHost(userDataDir, root);
-  const start = () =>
+  const start = ({fromStart = false, flags = []} = {}) =>
     puppeteer.launch({
       executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
       headless: false,
       pipe: true,
-      enableExtensions: [extensionDir],
+      enableExtensions: fromStart ? true : [extensionDir],
       userDataDir,
       defaultViewport: viewport,
       ...(!attachWorker && {targetFilter: target => target.type() !== "service_worker"}),
@@ -109,6 +109,9 @@ export async function launch({
         "--window-size=1280,860",
         ...(plain ? ["--test-type"] : []),
         ...args,
+        // Loads the extension as the browser starts, and not only once its windows are back.
+        ...(fromStart ? [`--load-extension=${extensionDir}`] : []),
+        ...flags,
       ],
     });
   let browser = await start();
@@ -278,11 +281,21 @@ export async function launch({
 
     /**
      * Quits Chromium, starts it again with the same profile and opens an extension page. Only for a scenario with
-     * attachWorker: false.
+     * attachWorker: false. `restore` brings the open windows back, as "Continue where you left off" does.
+     * With `crash`, Chromium is killed instead, and the windows come back as after a click on Restore.
      */
-    async restart(path) {
-      await browser.close();
-      browser = await start();
+    async restart(path, {restore = false, crash = false} = {}) {
+      if (crash) {
+        const child = browser.process();
+        const gone = new Promise(done => child.once("exit", done));
+        child.kill("SIGKILL");
+        await gone;
+        const file = join(userDataDir, "Default", "Preferences");
+        const preferences = JSON.parse(readFileSync(file, "utf8"));
+        preferences.profile.exit_type = "Normal";
+        writeFileSync(file, JSON.stringify(preferences));
+      } else await browser.close();
+      browser = await start(restore ? {fromStart: true, flags: ["--restore-last-session"]} : {});
       session.browser = browser;
       const page = watch(await browser.newPage(), path);
       // Until Chromium has loaded the extension, it blocks its pages. A second tab would end up among the closed ones.

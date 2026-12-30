@@ -100,7 +100,7 @@ test("an outdated extension is updated on Chrome's extensions page, not in Firef
 test("the service worker loads the compatibility layer, then the Firefox background scripts in order", async () => {
   const {serviceWorker} = await load();
   const imported = JSON.parse(`[${serviceWorker(firefox.background.scripts).match(/importScripts\((.*)\);/)[1]}]`);
-  assert.deepEqual(imported, ["compat.js", ...firefox.background.scripts]);
+  assert.deepEqual(imported, ["session-copy.js", "compat.js", ...firefox.background.scripts]);
 });
 
 test("every page loads the compatibility layer before its own scripts", async () => {

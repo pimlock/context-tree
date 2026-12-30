@@ -20,7 +20,7 @@ a fork. `chrome/build.mjs` writes `dist/chrome` with these changes:
 
   | Firefox | Chrome stand-in |
   | --- | --- |
-  | `sessions.get/setWindowValue`, `get/setTabValue` | `storage.session`, checked against live IDs and cleared on close |
+  | `sessions.get/setWindowValue`, `get/setTabValue` | `storage.session`, checked against live IDs and cleared on close; `session-copy.js` keeps a copy for restarts |
   | `runtime.onMessage` returning a promise | `sendResponse`; a rejection becomes an error for the sender |
   | `port.error` on native disconnect | copied from `runtime.lastError`; Chrome's "not found" and "forbidden" become Firefox's one message for both |
   | `sidebarAction.toggle` | `sidePanel.open` for the page's window (it can only open the panel) |
@@ -137,6 +137,7 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `reopen-closed-tab` | Reopen closed tab from the sidebar and the palette brings back the last closed tab, at its place |
 | `reopen-own-window` | Reopen closed tab leaves tabs of another open window alone, also when tabs of both closed at once |
 | `reopen-after-opening` | after a saved context was opened, Reopen closed tab skips the blank tab that its window started with |
+| `restart-keeps-tree` | contexts, trees, names and notes after restarts, a crash, a reload of the extension and Reopen Closed Window; windows that look alike are left alone |
 | `reopen-after-restart` | a closed tab whose window is gone comes back in the window that asked, also as its saved tab with its note |
 | `firefox-own-addresses` | an imported context opens any address of the extension's own pages; Space and Enter then use no control that it names |
 | `reopen-own-pages` | a reopened context opens Settings and a group page again, not the placeholder |
@@ -149,12 +150,14 @@ DevTools attached to the worker stops Chrome from restarting it.
 
 ### Data
 
-- **Restarts and Reopen Closed Window lose window and tab values.** `storage.session` empties when Chrome quits, and
-  reopened windows and tabs get new IDs. Besides each window's context binding, the tab values hold every tab's stable
-  ID, parent, fold state, label, note and opened time. So after a restart, open contexts come back as unnamed windows
-  with a flat tree and without their notes. Parked contexts are not affected: they live in `storage.local`. Firefox
-  keeps these values. A real port needs to persist them and match windows and tabs again by their URLs on startup and
-  on `sessions.onChanged`.
+- **After a restart, windows are recognized by their pages.** Chrome gives windows and tabs new IDs when it brings them
+  back, so `session-copy.js` compares them with its copy, by address, title and order. A window that shares less than half
+  of its pages with the copy, or that could be either of two, comes back without its name, notes and tree. Its context is
+  still saved, and can be opened next to it. The same goes for a reload of the extension and for Reopen Closed Window.
+- **Windows come back only if Chrome brings them back,** with "Continue where you left off", Restore after a crash, or
+  Reopen Closed Window. Changes of about the last second before a crash can be missing.
+- **The copy is in the profile.** It has hashes of addresses and titles instead of the texts, and the values as they are,
+  with names and notes. It covers all open windows, and up to 25 that closed in the last 7 days.
 - **No containers.** `cookieStoreId` is absent, the container icons and commands do not show, and Sidebery imports drop container assignments.
 - **Recently closed holds at most 25 entries,** Chrome's limit, so undo and closed branches reach less far back than
   in Firefox.

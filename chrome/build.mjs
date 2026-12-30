@@ -80,7 +80,7 @@ export function storeManifest(manifest, version) {
 }
 
 export function serviceWorker(scripts) {
-  return `"use strict";\nimportScripts(${["compat.js", ...scripts].map(name => JSON.stringify(name)).join(", ")});\n`;
+  return `"use strict";\nimportScripts(${["session-copy.js", "compat.js", ...scripts].map(name => JSON.stringify(name)).join(", ")});\n`;
 }
 
 // compat.js has to run before the page's own scripts, which are all deferred.
@@ -139,7 +139,14 @@ function clearOutput(out) {
 export function build(out) {
   clearOutput(out);
   cpSync(SOURCE, out, {recursive: true});
-  for (const file of ["compat.js", "host-commands.js", "keep-keyboard.js", "menu-keys.js", "site-icons.js"])
+  for (const file of [
+    "compat.js",
+    "host-commands.js",
+    "keep-keyboard.js",
+    "menu-keys.js",
+    "session-copy.js",
+    "site-icons.js",
+  ])
     cpSync(join(ROOT, "chrome", file), join(out, file));
   for (const locale of readdirSync(join(out, "_locales"))) {
     const file = join(out, "_locales", locale, "messages.json");
