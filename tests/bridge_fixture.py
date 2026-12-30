@@ -31,6 +31,7 @@ BIN = Path(os.environ.get("CONTEXT_TREE_BIN", REPO / "native-rs/target/release/c
 SCHEMA = json.loads((REPO / "api/v3.schema.json").read_text())
 EXTENSION = "context-tree@pimlock.github.io"
 CHROME_ORIGIN = "chrome-extension://dlnnjcldaipfcbliieliajbkgbbkhfpb/"
+CHROME_STORE_ORIGIN = "chrome-extension://hpdomopjhoclgoocnieamaakbfghnoho/"
 MESSAGES = json.loads((REPO / "extension/_locales/en/messages.json").read_text())
 # The switch that connects the host, as Settings labels it and its page.
 CONNECT_SWITCH = (

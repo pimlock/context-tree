@@ -200,7 +200,8 @@ DevTools attached to the worker stops Chrome from restarting it.
 - **One native host at a time.** Firefox's and Chrome's hosts share `~/.context-tree/api.sock` and its lock, so only
   the browser that starts first gets the CLI. The other's bridge reports that another host is running. Setting
   `CONTEXT_TREE_SOCKET` in a wrapper script for one of them keeps them apart; `setup` cannot do this yet.
-- **The native host allows one extension ID,** the unpacked build's `dlnnjcldaipfcbliieliajbkgbbkhfpb`.
+- **The native host allows two extension IDs:** the store's `hpdomopjhoclgoocnieamaakbfghnoho`, and the unpacked
+  build's `dlnnjcldaipfcbliieliajbkgbbkhfpb`. Chrome treats them as two extensions with separate data.
 
 ### Distribution
 
