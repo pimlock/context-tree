@@ -125,6 +125,15 @@ test("comments that turn the check off are refused, except @ts-expect-error with
       "// @ts-expect-error todo",
       "// @ts-expect-error booleans subtract as 0 and 1",
       "const text = '@ts-ignore in a text is not a comment';",
+      "/* @ts-ignore */",
+      "/** @ts-ignore */",
+      "/* @ts-expect-error */",
+      "/* @ts-expect-error dates subtract as their times */",
+      "/*",
+      " * @ts-ignore */",
+      "const later = 1; // @ts-ignore",
+      "///@ts-ignore",
+      "/* @ts-nocheck */",
     ].join("\n"),
   );
   assert.deepEqual(directiveProblems([file], basename), {
@@ -133,8 +142,15 @@ test("comments that turn the check off are refused, except @ts-expect-error with
       "page.js(2): @ts-ignore is not allowed",
       "page.js(3): @ts-expect-error needs its reason on the same line",
       "page.js(4): @ts-expect-error needs its reason on the same line",
+      "page.js(7): @ts-ignore is not allowed",
+      "page.js(8): @ts-ignore is not allowed",
+      "page.js(9): @ts-expect-error needs its reason on the same line",
+      "page.js(12): @ts-ignore is not allowed",
+      "page.js(13): @ts-ignore is not allowed",
+      "page.js(14): @ts-ignore is not allowed",
+      "page.js(15): @ts-nocheck is not allowed",
     ],
-    expected: 1,
+    expected: 2,
   });
 });
 
@@ -229,10 +245,17 @@ test("a script that nothing loads, and a comment that turns the check off, fail"
   assert.match(unloaded.output, /No page and no background list loads .*left-over\.js, so nothing checks it\./);
 
   rmSync(join(extension, "left-over.js"));
-  appendFileSync(join(extension, "tabs-page.js"), "// @ts-ignore\nnotDeclaredAnywhere();\n");
+  // Each of these hides the error on the next line from TypeScript.
+  const hidden = ["// @ts-ignore", "/* @ts-ignore */", "/** @ts-ignore */", "/* @ts-expect-error */"];
+  appendFileSync(
+    join(extension, "tabs-page.js"),
+    hidden.map(comment => `${comment}\nnotDeclaredAnywhere();\n`).join(""),
+  );
   const ignored = check("--extension", extension, "tabs");
   assert.equal(ignored.status, 1, ignored.output);
-  assert.match(ignored.output, /tabs-page\.js\(\d+\): @ts-ignore is not allowed/);
+  assert.equal(ignored.output.match(/tabs-page\.js\(\d+\): @ts-ignore is not allowed/g).length, 3, ignored.output);
+  assert.match(ignored.output, /tabs-page\.js\(\d+\): @ts-expect-error needs its reason on the same line/);
+  assert.doesNotMatch(ignored.output, /error TS/);
 });
 
 test("a project that does not exist is refused", () => {

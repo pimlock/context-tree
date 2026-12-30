@@ -132,6 +132,10 @@ export function projects(extensionDir) {
   return [...firefox, ...chrome];
 }
 
+// A comment that TypeScript obeys starts with the directive: after `//`, after `/*` or `/**`, or on the last line of a
+// longer block comment. This also finds one on any other line of a block comment, which TypeScript ignores.
+const DIRECTIVE = /(?:\/\/+|\/\*+|^[\s*]*)\s*@ts-(nocheck|ignore|expect-error)\b(.*)$/;
+
 // The rules for the comments that turn the check off. Returns the problems, and counts every @ts-expect-error.
 export function directiveProblems(files, shown = file => file) {
   const problems = [];
@@ -140,12 +144,12 @@ export function directiveProblems(files, shown = file => file) {
     readFileSync(file, "utf8")
       .split("\n")
       .forEach((line, index) => {
-        const [, directive, reason = ""] = /\/\/\s*@ts-(nocheck|ignore|expect-error)\b(.*)$/.exec(line) ?? [];
+        const [, directive, rest = ""] = DIRECTIVE.exec(line) ?? [];
         if (!directive) return;
+        const reason = rest.replace(/\*\/.*$/, "").trim();
         const where = `${shown(file)}(${index + 1})`;
         if (directive !== "expect-error") problems.push(`${where}: @ts-${directive} is not allowed`);
-        else if (reason.trim().length < 10)
-          problems.push(`${where}: @ts-expect-error needs its reason on the same line`);
+        else if (reason.length < 10) problems.push(`${where}: @ts-expect-error needs its reason on the same line`);
         else expected++;
       });
   }
