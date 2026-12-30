@@ -1145,7 +1145,7 @@ Without Homebrew, delete `~/.local/bin/context-tree` instead of the second line.
 
 What this page says about Firefox is true of Chrome and your Chrome profile too, with these differences:
 
-- **Chrome doesn't remember names, notes and the tree with your tabs.** Context Tree keeps them for open tabs in memory, until you quit Chrome, and those of your contexts in your Chrome profile as well.
+- **Chrome doesn't remember names, notes and the tree with your tabs.** Context Tree keeps them in your Chrome profile itself, so that they are back after a restart. It does this for all open windows, also those without a name, and for up to 25 windows that you closed in the last 7 days. To find the right tab again, it stores a code made from each tab's address and title, not the address and title themselves. Someone who already suspects a page could check whether its code is there. For your contexts, addresses and titles are stored as described above.
 - **There is no separate permission for tools.** Chrome doesn't ask about browsing activity and website content. You allow a tool to read your tabs when you approve it in Context Tree's Settings, and take that back with **Remove access**.
 - **Chrome says that Context Tree can read your browsing history.** This is how Chrome describes access to the titles and addresses of your tabs, and to the ones you closed lately. Context Tree still can't read the list of pages you visited.
 - **To remove Context Tree,** open `chrome://extensions` and click **Remove**. Chrome then deletes everything that Context Tree stored, and keeps no names or notes with your tabs.
