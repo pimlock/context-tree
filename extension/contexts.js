@@ -323,7 +323,9 @@ function parkThrough(context, labels, method, params, {saving = save => save(), 
       }),
     );
     const known = isStale && (await refreshParked(parked, view));
-    if (known) parkThrough(known, labels, method, params, {saving, view, isAgain: true});
+    if (!known) return;
+    status.textContent = "";
+    parkThrough(known, labels, method, params, {saving, view, isAgain: true});
   };
   if (!hasParkLoss(loss)) return run();
   const dialog = $("park-dialog");

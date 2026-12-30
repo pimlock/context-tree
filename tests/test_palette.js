@@ -1007,6 +1007,35 @@ test("the archive step says that every window of the context closes, and asks ab
   }
 });
 
+test("the message of a refused answer goes when Archive is asked again, but stays when nothing is asked (#523)", async () => {
+  for (const isKnown of [true, false]) {
+    const contexts = olderContexts();
+    contexts[0].drops = [];
+    const h = await palette({
+      contexts,
+      replies: {
+        "context.archive": () => {
+          if (isKnown) contexts[0].drops = [{id: "x1", title: "Later"}];
+          return {ok: false, error: "1", code: "savedTabsNotOpen", params: ["1"]};
+        },
+      },
+    });
+    let opened = 0;
+    h.get("park-dialog").showModal = () => opened++;
+    h.run(`parkThrough(contexts.find(item => item.id === "here"), ["Archive", "Archive as it is"], "context.archive", {
+      contextId: "here",
+      note: "",
+    })`);
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(opened, isKnown ? 1 : 0);
+    assert.equal(h.get("status").textContent === "", isKnown);
+    if (!isKnown) continue;
+    h.get("park-dialog").returnValue = "cancel";
+    await h.get("park-dialog").onclose();
+    assert.equal(h.get("status").textContent, "", "nor does it come back after Cancel");
+  }
+});
+
 test("Switch asks again when the background finds saved tabs to lose that the palette did not know (#423)", async () => {
   const contexts = olderContexts();
   contexts[0].drops = [];
@@ -1030,6 +1059,7 @@ test("Switch asks again when the background finds saved tabs to lose that the pa
   await settle();
   assert.equal(opened, 1);
   assert.equal(h.state.closed, false);
+  assert.equal(h.get("status").textContent, "", "the question says it now (#523)");
   // The second half of a double click that answered the question before (#515).
   const allows = timeStamp => {
     let isAllowed = true;
