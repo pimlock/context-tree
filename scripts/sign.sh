@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sign Context Tree through addons.mozilla.org as an unlisted (self-distributed) add-on.
+# Sign Context Tree through addons.mozilla.org for its listing there. Firefox then updates it from there.
 # Requires AMO API credentials: https://addons.mozilla.org/developers/addon/api/key/
 #   node scripts/release.js stamp vX.Y.Z   # main keeps the placeholder version 0.0.0
 #   WEB_EXT_API_KEY=user:... WEB_EXT_API_SECRET=... scripts/sign.sh
@@ -21,12 +21,16 @@ if [ "$(node -p 'require("./extension/manifest.json").version')" = "0.0.0" ]; th
   echo "Set the release version first: node scripts/release.js stamp vX.Y.Z" >&2
   exit 1
 fi
+metadata="$(mktemp)"
+trap 'rm -f "$metadata"' EXIT
+node scripts/release.js amo-metadata "v$(node -p 'require("./extension/manifest.json").version')" >"$metadata"
 env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund
-env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET "$web_ext" lint --source-dir extension --self-hosted --warnings-as-errors=false
+env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET "$web_ext" lint --source-dir extension --warnings-as-errors=false
 "$web_ext" sign \
   --source-dir extension \
   --artifacts-dir dist \
-  --channel unlisted \
+  --channel listed \
+  --amo-metadata "$metadata" \
   --approval-timeout "$APPROVAL_TIMEOUT"
 if [ "$APPROVAL_TIMEOUT" != 0 ]; then
   ls -1t dist/*.xpi | head -1

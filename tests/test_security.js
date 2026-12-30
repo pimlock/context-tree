@@ -28,12 +28,10 @@ test("the signing script runs a locked web-ext, and installs and lints without A
   assert.doesNotMatch(script, /set -x|echo .*WEB_EXT_API_SECRET/);
 });
 
-test("the checks and the store build install web-ext from its lockfile", () => {
-  for (const name of ["test.sh", "build-listed.sh"]) {
-    const script = readFileSync(join(ROOT, "scripts", name), "utf8");
-    assert.match(script, /^ *npm --prefix scripts\/web-ext ci --ignore-scripts /m, name);
-    assert.doesNotMatch(script, /\bnpx\b|\bnpm (--prefix \S+ )?(install|i|exec|x)\b/, name);
-  }
+test("the checks install web-ext from its lockfile", () => {
+  const script = readFileSync(join(ROOT, "scripts", "test.sh"), "utf8");
+  assert.match(script, /^ *npm --prefix scripts\/web-ext ci --ignore-scripts /m);
+  assert.doesNotMatch(script, /\bnpx\b|\bnpm (--prefix \S+ )?(install|i|exec|x)\b/);
 });
 
 test("web-ext has one version, in a lockfile with a checksum for each package", () => {

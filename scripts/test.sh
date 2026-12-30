@@ -60,8 +60,18 @@ run_lint() {
   npm --prefix scripts/web-ext ci --ignore-scripts --prefer-offline --no-audit --no-fund --loglevel error >/dev/null
   local PATH="$PWD/scripts/web-ext/node_modules/.bin:$PATH"
   echo "==> web-ext lint (web-ext $(web-ext --version))"
-  # --self-hosted: the add-on ships its own update_url (GitHub Pages), which AMO-hosted add-ons may not.
-  web-ext lint --self-hosted --source-dir extension
+  # As addons.mozilla.org does it for a listed add-on. The warning that may stay is about Firefox for Android, which
+  # Context Tree does not support.
+  local found
+  found=$(web-ext lint --output json --source-dir extension || true)
+  node -e '
+    const {errors, warnings} = JSON.parse(process.argv[1]);
+    const other = [...errors, ...warnings].filter(
+      ({code}) => code !== "KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION",
+    );
+    for (const {code, file, line, message} of other) console.error(`${code} ${file ?? ""}:${line ?? ""} ${message}`);
+    process.exit(other.length ? 1 : 0);
+  ' "$found"
   echo "==> Firefox package holds exactly the tracked files in extension/"
   local artifacts
   artifacts=$(mktemp -d)
@@ -73,8 +83,6 @@ run_lint() {
     return 1
   fi
   rm -rf "$artifacts"
-  echo "==> The build without update_url, linted as addons.mozilla.org does for a listed add-on"
-  scripts/build-listed.sh --check
 }
 
 run_rust() {

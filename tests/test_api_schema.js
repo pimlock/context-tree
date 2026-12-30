@@ -79,14 +79,14 @@ test("lengths count characters, not UTF-16 code units, as JSON Schema requires",
   assert.deepEqual(SchemaCheck.errors(short, "X", "😀😀😀"), [{path: "", keyword: "maxLength"}]);
 });
 
-test("extension/api-schema.js is generated from the current schema", () => {
-  const generated = readFileSync(join(root, "extension/api-schema.js"), "utf8");
+test("api/v3.schema.json is a copy of the extension's schema", () => {
+  const source = readFileSync(join(root, "extension/api-schema.js"), "utf8");
   assert.equal(
-    generated,
-    render(readFileSync(join(root, "api/v3.schema.json"), "utf8")),
+    readFileSync(join(root, "api/v3.schema.json"), "utf8"),
+    render(source),
     "run: node scripts/api-schema.js",
   );
   const sandbox = vm.createContext({});
-  vm.runInContext(`${generated}\nthis.loaded = API_SCHEMA;`, sandbox);
+  vm.runInContext(`${source}\nthis.loaded = API_SCHEMA;`, sandbox);
   assert.deepEqual(JSON.parse(JSON.stringify(sandbox.loaded)), schema);
 });

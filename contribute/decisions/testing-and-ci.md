@@ -78,7 +78,7 @@ The JavaScript suite grows from 83 to 147 tests and runs in about 0.2 s. Spot mu
 
 ## 6. Lock web-ext in `scripts/web-ext`
 
-**Decision.** `scripts/web-ext` has a `package.json` with web-ext 10.8.0 and its `package-lock.json`. `scripts/sign.sh`, `scripts/test.sh lint` and `scripts/build-listed.sh` install it with `npm ci --ignore-scripts`. Nothing else in the root uses npm.
+**Decision.** `scripts/web-ext` has a `package.json` with web-ext 10.8.0 and its `package-lock.json`. `scripts/sign.sh` and `scripts/test.sh lint` install it with `npm ci --ignore-scripts`. Nothing else in the root uses npm.
 
 **Rationale.** This replaces an exact `npx` pin, and later a pin in `mise.toml`. Both fix only web-ext itself: the hundreds of packages it needs came in their newest release. On 2026-12-29 the 0.35.0 release failed on one of them, published four minutes earlier, in the job that holds the AMO secret. A lockfile fixes them all, with checksums, and Renovate updates it.
 

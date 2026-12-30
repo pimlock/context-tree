@@ -30,9 +30,7 @@ Context Tree treats each Firefox window as a **named context** backed by a colla
 
 ## Install
 
-Context Tree is distributed as a signed unlisted Firefox add-on with automatic updates:
-
-1. Open [GitHub Releases](https://github.com/pimlock/context-tree/releases/latest) in Firefox and click the latest `.xpi` file — Firefox will download it and prompt to install. (Fallback: open `about:addons` → gear menu → **Install Add-on From File…** and select the downloaded `.xpi`.)
+1. Open [Context Tree in Firefox's add-on store](https://addons.mozilla.org/firefox/addon/context-tree/) and click **Add to Firefox**. Firefox keeps it up to date.
 2. Open **Context Tree** from the Firefox sidebar and name your window.
 
 For the CLI, AI agents and Alfred, install the `context-tree` command and set it up.
