@@ -104,7 +104,10 @@ test("the switch that setup, doctor and the docs name is the one in Settings, an
     "README.md",
     "scripts/install.sh",
     ...["alfred", "native-rs/src"].flatMap(folder =>
-      readdirSync(join(__dirname, "..", folder)).map(file => `${folder}/${file}`),
+      // Files only: an ignored folder such as alfred/__pycache__ may be left in a checkout.
+      readdirSync(join(__dirname, "..", folder), {withFileTypes: true})
+        .filter(entry => entry.isFile())
+        .map(entry => `${folder}/${entry.name}`),
     ),
     ...readdirSync(docs, {recursive: true})
       // Its table of settings names the commands in a column. test_docs_settings.js checks it.
