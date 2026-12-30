@@ -228,6 +228,22 @@ Releases are cut from annotated `vX.Y.Z` tags. `extension/manifest.json` on `mai
 
 Releases go to Firefox's add-on store at addons.mozilla.org (AMO), and Firefox updates Context Tree from there. The manifest therefore has no `update_url`, which AMO refuses for a listed add-on. Versions from before the store still look for updates at `https://pimlock.github.io/context-tree/updates.json`. The release workflow lists the store's own file there, so they get it as a normal update and follow the store from then on. Keep that address, and at least one of those entries with its file.
 
+There are two kinds of releases:
+
+| | Stable | Preview |
+| --- | --- | --- |
+| Tag | `vX.Y.Z`, such as `v0.36.0` | `vX.Y.Z.N`: the last stable version and a counter, such as `v0.35.0.2` |
+| Who gets it | Everyone | People who installed a preview from its GitHub release |
+| Signed by AMO as | listed, in the store | unlisted, with an `update_url` |
+| Updates from | the store | `https://pimlock.github.io/context-tree/updates-preview.json` |
+| On GitHub | a release, which can be the latest one | a pre-release, never the latest one |
+| `context-tree` binary | yes | no, it works with the one of the last stable version |
+
+Firefox takes only numbers in a version, so four of them mean a preview. A preview only updates to newer previews. To leave the previews, people install the file of the latest stable release over theirs. They must not remove Context Tree first, as that deletes all contexts. Two rules follow:
+
+- **Don't leave preview users behind.** After a stable version that wasn't promoted from the newest preview, release a preview too, above all when it fixes a security problem. Nothing reminds you. It needs a new commit on `main`: the start of the next version's release notes is enough. If there won't be another preview, or it can't wait, [list the stable version in `updates-preview.json`](#list-a-version-for-updates-by-hand) as well. Everyone with a preview then moves to that version, and to the store.
+- **The last stable version must be able to read what a preview stores,** as people go back to it. It doesn't notice data from a newer version: if a preview kept the contexts in another place, the older version would show none. Such a change needs a stable version first that can read both.
+
 This repository was called `firefox-context-tree` before. Versions released under that name look for updates at `https://pimlock.github.io/firefox-context-tree/updates.json`, and nothing can change that in an installed copy. The folder `firefox-context-tree/` in the repository [`pimlock/pimlock.github.io`](https://github.com/pimlock/pimlock.github.io) serves that address, with the install script and redirects for the docs. Keep it alive for good, and keep the release that its `updates.json` lists first:
 
 - Never set a custom domain on that site: the old address would redirect to another domain.
@@ -240,17 +256,22 @@ This repository was called `firefox-context-tree` before. Versions released unde
 
 A release takes its notes from there: for the GitHub release, above GitHub's own list of changes, and for the **Release Notes** tab in Firefox's Add-ons Manager. If the file is for another version than the one to be tagged, the release stops before the tag, so write the version that **Tag release** will pick. People see the tab once they have updated, not after a new installation.
 
+A preview shows the same notes, below a line that says which version it is a preview of. So after a stable release, start the notes of the next version before you release a preview.
+
 The store gets the same notes with the version. It also gets [`scripts/reviewer-notes.txt`](scripts/reviewer-notes.txt), which tells Mozilla's reviewers what each permission is for and how to test. Update that file when a permission, or what tools can read, changes. AMO keeps neither from the version before.
 
 ### Tag via GitHub Actions (recommended)
 
 Run **Actions → Tag release → Run workflow** on `main`:
 
-- **`auto`** (default) computes the next version from Conventional Commits since the last tag:
+- **`auto`** (default) computes the next version from Conventional Commits since the last stable tag:
   - Breaking change (`feat!:` or `BREAKING CHANGE:`) bumps major (or minor before `1.0.0`).
   - `feat:` bumps minor.
   - Anything else bumps patch.
 - You can also choose `patch`, `minor`, or `major` explicitly.
+- **`preview`** tags the next preview.
+
+**To promote a preview,** put its tag, such as `v0.35.0.2`, in the second field. The stable version then gets a tag on the same commit, and nothing that was merged since goes along. It is built and signed again, as AMO takes a version number only once and the store refuses the preview's `update_url`. `release-notes.md` in that commit must already be for the new stable version.
 
 The workflow tags `main` via `scripts/release.sh` and explicitly dispatches `.github/workflows/release.yml`.
 
@@ -259,10 +280,11 @@ The workflow tags `main` via `scripts/release.sh` and explicitly dispatches `.gi
 On a clean `main` matching `origin/main`:
 
 ```sh
-scripts/release.sh X.Y.Z --push   # or auto, patch, minor, major
+scripts/release.sh X.Y.Z --push   # or auto, patch, minor, major, preview
+scripts/release.sh auto --from v0.35.0.2 --push   # promote a preview
 ```
 
-Without `--push`, the script creates the annotated tag locally and prints the push command. Versions must be plain `X.Y.Z` integers newer than all previous `v*` tags (Firefox rejects suffixes like `-beta`, and AMO refuses to sign a version twice).
+Without `--push`, the script creates the annotated tag locally and prints the push command. Versions must be plain `X.Y.Z` integers, or `X.Y.Z.N` for a preview, newer than all previous `v*` tags, or for a stable version than all previous stable ones (Firefox rejects suffixes like `-beta`, and AMO refuses to sign a version twice).
 
 ### Release pipeline (`.github/workflows/release.yml`)
 
@@ -271,7 +293,9 @@ Without `--push`, the script creates the annotated tag locally and prints the pu
 3. **Publish**: Runs only after AMO approval (write access, no AMO secrets). Publishes the GitHub Release with the signed `.xpi`, `SHA256SUMS`, the release notes and GitHub's list of changes, then prepends the version to `updates.json` on `gh-pages`, with the notes in `release-notes/X.Y.Z.html` next to it.
 4. **Release the context-tree binary**: runs after Publish succeeds, in the tag run or in the later `collect_only` run, so the binary and the cask never point at a release whose extension AMO may still reject. It runs `scripts/test.sh rust`, then GoReleaser (`native-rs/.goreleaser.yaml`) builds the binary for macOS and Linux (amd64 and arm64), attaches the archives, `checksums.txt` and `Firefox-Contexts.alfredworkflow` to the same release, and updates the `pimlock/homebrew-tap` cask. `scripts/install.sh` installs from these archives.
 
-**While Mozilla reviews a version,** which can take hours or days, nothing is published: no GitHub Release, no entry in `updates.json`, no `context-tree` binary. Everyone keeps the version they have. The run ends without an error, and `.github/workflows/collect.yml` (**Collect signed release**) checks every hour and publishes the release after the approval. The store itself offers the version at once, so for up to an hour (or longer, as GitHub can start scheduled runs late) the rest is behind. To shorten that, start **Collect signed release** by hand when Mozilla's email comes. Don't tag another version until the waiting one is published. AMO would cancel it, and **Collect signed release** would warn about its tag until the newer one is out.
+For a preview, the same jobs run with these differences: AMO only signs it, it goes in `updates-preview.json` instead of `updates.json`, and there is no fourth job.
+
+**While Mozilla reviews a version,** which can take hours or days, nothing is published: no GitHub Release, no entry in `updates.json`, no `context-tree` binary. Everyone keeps the version they have. The run ends without an error, and `.github/workflows/collect.yml` (**Collect signed release**) checks every hour and publishes the release after the approval. The store itself offers the version at once, so for up to an hour (or longer, as GitHub can start scheduled runs late) the rest is behind. To shorten that, start **Collect signed release** by hand when Mozilla's email comes. Don't tag another stable version until the waiting one is published. AMO would cancel it, and **Collect signed release** would warn about its tag until the newer one is out. A preview is fine: by AMO's source, only a listed version cancels a waiting one.
 
 **If Mozilla rejects a version,** the next check fails and says so, and nothing is published. Fix it, change the version in `release-notes.md` to the next patch, merge that, and release it. If Mozilla rejects a version only after it was approved and published, do the same soon: `updates.json` still offers it to people who come from an older version.
 
@@ -300,10 +324,21 @@ scripts/sign.sh
 node scripts/amo.js collect X.Y.Z dist/context_tree-X.Y.Z.xpi
 ```
 
-This puts the version in the store. Then update `updates.json` on `gh-pages`, which also writes `release-notes/X.Y.Z.html` next to it:
+This puts a stable version in the store. Then attach the file to its GitHub release, and list it for updates.
+
+### List a version for updates by hand
+
+The file is `updates.json` for a stable version and `updates-preview.json` for a preview, or for a stable version that everyone with a preview should move to. Run this in a checkout of the version's tag, as the release notes come from there. The address is that of the `.xpi` in its GitHub release, and the SHA-256 is in `SHA256SUMS` there.
 
 ```sh
-node scripts/release.js add-update updates.json X.Y.Z <release-asset-url> <sha256>
+git switch --detach vX.Y.Z
+git fetch origin gh-pages
+git worktree add --detach pages origin/gh-pages
+node scripts/release.js add-update pages/updates-preview.json X.Y.Z <release-asset-url> <sha256>
+git -C pages add updates-preview.json release-notes
+git -C pages commit -m "updates: X.Y.Z"
+git -C pages push origin HEAD:gh-pages
+git worktree remove pages
 ```
 
 ## Update dependencies

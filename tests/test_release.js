@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
-const {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} = require("node:fs");
+const {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} = require("node:fs");
 const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const {test} = require("node:test");
@@ -14,8 +14,9 @@ const SHA = "a".repeat(64);
 const LINK = "https://github.com/pimlock/context-tree/releases/download/v0.5.0/context_tree-0.5.0.xpi";
 
 test("release versions are plain X.Y.Z integers that Firefox accepts", () => {
-  assert.deepEqual(release.parseVersion("1.20.3"), [1, 20, 3]);
-  for (const bad of ["1.2", "1.2.3.4", "1.2.3-beta.1", "01.2.3", "v1.2.3", "1.2.x", ""]) {
+  assert.deepEqual(release.parseVersion("1.20.3"), [1, 20, 3, 0]);
+  assert.deepEqual(release.parseVersion("1.20.3.4"), [1, 20, 3, 4]);
+  for (const bad of ["1.2", "1.2.3.0", "1.2.3.4.5", "1.2.3-beta.1", "01.2.3", "v1.2.3", "1.2.x", ""]) {
     assert.throws(() => release.parseVersion(bad), /Invalid release version/, bad);
   }
   assert.equal(release.versionFromTag("v0.5.0"), "0.5.0");
@@ -28,6 +29,22 @@ test("versions compare numerically, not as strings", () => {
   assert.equal(release.compareVersions("1.0.0", "1.0.1"), -1);
 });
 
+test("a preview is above the stable version it follows, and below every later one", () => {
+  assert.equal(release.compareVersions("0.35.0.1", "0.35.0"), 1);
+  assert.equal(release.compareVersions("0.35.0.10", "0.35.0.9"), 1);
+  assert.equal(release.compareVersions("0.35.0.10", "0.35.1"), -1);
+  assert.deepEqual(["0.35.0", "0.35.0.1"].map(release.isPreview), [false, true]);
+  assert.equal(release.nextPreview(["v0.34.0.3", "v0.35.0"]), "0.35.0.1");
+  assert.equal(release.nextPreview(["v0.35.0", "v0.35.0.9", "v0.35.0.10"]), "0.35.0.11");
+});
+
+test("only a preview from after the last stable version can be promoted", () => {
+  const tags = ["v0.35.0", "v0.35.0.2", "v0.36.0"];
+  assert.doesNotThrow(() => release.checkPromotion("0.36.0.1", tags));
+  assert.throws(() => release.checkPromotion("0.35.0.2", tags), /older than the last stable version 0\.36\.0/);
+  assert.throws(() => release.checkPromotion("0.36.0", tags), /not a preview/);
+});
+
 test("a release must be newer than every earlier release tag", () => {
   const tags = ["v0.3.0", "v0.10.0", "v0.4.0", "nightly", "v1.0.0-rc"];
   assert.equal(release.latestReleased(tags), "0.10.0");
@@ -37,6 +54,10 @@ test("a release must be newer than every earlier release tag", () => {
   // The tag being released is excluded when verifying it.
   assert.doesNotThrow(() => release.checkNewer("0.10.0", tags, {except: "v0.10.0"}));
   assert.doesNotThrow(() => release.checkNewer("0.1.0", []));
+  assert.throws(() => release.checkNewer("0.35.0.1", ["v0.36.0"]), /newer than the last release 0\.36\.0/);
+  assert.throws(() => release.checkNewer("0.35.0.1", ["v0.35.0.2"]), /newer than the last release 0\.35\.0\.2/);
+  // A failed release can be run again after a preview of the next version is tagged.
+  assert.doesNotThrow(() => release.checkNewer("0.36.0", ["v0.35.0", "v0.36.0", "v0.36.0.1"], {except: "v0.36.0"}));
 });
 
 test("main keeps the placeholder version and stamping rewrites only that line", () => {
@@ -48,6 +69,16 @@ test("main keeps the placeholder version and stamping rewrites only that line", 
   const changed = updated.split("\n").filter((line, index) => line !== text.split("\n")[index]);
   assert.deepEqual(changed, ['  "version": "9.8.7",']);
   assert.throws(() => release.setManifestVersion(text, "9.8"), /Invalid/);
+});
+
+test("only a preview gets an update_url, of an address where no other version looks", () => {
+  const text = readFileSync(join(ROOT, "extension", "manifest.json"), "utf8");
+  const preview = release.previewManifest(text);
+  const added = preview.split("\n").filter(line => !text.split("\n").includes(line));
+  assert.deepEqual(added, ['      "update_url": "https://pimlock.github.io/context-tree/updates-preview.json",']);
+  assert.equal(release.previewManifest(preview), preview, "also for a second preview in one checkout");
+  const {update_url: _, ...gecko} = JSON.parse(preview).browser_specific_settings.gecko;
+  assert.deepEqual(gecko, JSON.parse(text).browser_specific_settings.gecko);
 });
 
 test("signing refuses the placeholder version, and every release job stamps it first", () => {
@@ -99,6 +130,16 @@ test("the release notes are for one version, and a release of another one stops 
   assert.ok(check > 0 && check < script.indexOf("git tag -a"));
 });
 
+test("a preview has the notes of the next stable version, and says what it is", () => {
+  const text = "# 0.36.0\n\n## New\n- One\n";
+  assert.equal(
+    release.releaseNotes(text, "0.35.0.2"),
+    "This is a preview of 0.36.0, which can still change.\n\n## New\n- One",
+  );
+  assert.throws(() => release.releaseNotes(text, "0.36.0.1"), /still for 0\.36\.0, which is out/);
+  assert.throws(() => release.releaseNotes("# 0.35.0.2\n\nOne\n"), /must be for a stable version/);
+});
+
 test("release-notes.md can be shown by Firefox and by addons.mozilla.org", () => {
   const notes = release.releaseNotes(readFileSync(join(ROOT, "release-notes.md"), "utf8"));
   assert.doesNotThrow(() => release.notesPage(notes, "1.0.0"));
@@ -132,8 +173,10 @@ test("a release publishes its notes with updates.json, and publishing the docs k
   const check = workflow.indexOf('release.js notes "$TAG"');
   assert.ok(check > 0 && check < workflow.indexOf("\n  sign:"), "missing notes stop the release before it is signed");
   assert.match(workflow, /--notes-file notes\.md --generate-notes/);
-  assert.match(workflow, /git -C pages add updates\.json release-notes\n/);
-  assert.match(read("docs.yml"), /! -name release-notes \\\n/);
+  assert.match(workflow, /git -C pages add "\$updates" release-notes\n/);
+  for (const kept of ["updates.json", "updates-preview.json", "release-notes"]) {
+    assert.ok(read("docs.yml").includes(`! -name ${kept} \\\n`), kept);
+  }
 });
 
 test("the manifest has no update_url, so Firefox updates the add-on from addons.mozilla.org", () => {
@@ -160,8 +203,8 @@ test("the add-on takes the docs address from the manifest's homepage_url alone",
 
 test("a release goes to the store with its release notes and the notes for the reviewer", () => {
   const sign = readFileSync(join(ROOT, "scripts", "sign.sh"), "utf8");
-  assert.match(sign, /--channel listed \\\n {2}--amo-metadata "\$metadata"/);
-  assert.doesNotMatch(sign, /self-hosted|upload-source-code/);
+  assert.match(sign, /--channel listed --amo-metadata "\$metadata"/);
+  assert.doesNotMatch(sign, /upload-source-code/);
   const reviewer = readFileSync(join(ROOT, "scripts", "reviewer-notes.txt"), "utf8");
   const {version} = release.amoMetadata("Nothing to do.\n\n## New\n- One", reviewer);
   assert.deepEqual(version.release_notes, {"en-US": "Nothing to do.\n\n**New**\n\n- One\n"});
@@ -199,8 +242,14 @@ test("the release workflow keeps AMO secrets and write access in separate jobs",
   }
   assert.deepEqual(Object.keys(jobs), ["checks", "sign", "publish", "bridge"]);
   // The binary and the cask follow the published extension, also when a later collect_only run publishes it.
-  assert.match(jobs.bridge, /needs: publish\n/);
-  assert.match(jobs.bridge, /if: always\(\) && needs\.publish\.result == 'success'/);
+  assert.match(jobs.bridge, /needs: \[sign, publish\]\n/);
+  assert.match(
+    jobs.bridge,
+    /if: always\(\) && needs\.publish\.result == 'success' && needs\.sign\.outputs\.channel == 'stable'/,
+  );
+  // install.sh, the Alfred guide and the install page use GitHub's latest release.
+  assert.match(jobs.publish, /"\$CHANNEL" = preview \]; then\n.*--prerelease --latest=false\)/);
+  assert.match(jobs.publish, /"\$CHANNEL" = preview \]; then\n\s+updates=updates-preview\.json/);
   const goreleaser = readFileSync(join(ROOT, "native-rs", ".goreleaser.yaml"), "utf8");
   assert.match(goreleaser, /^ {2}replace_existing_artifacts: true$/m, "a manual re-run replaces the binaries");
   // A newer tag can exist by the time AMO has approved this one, and its binary is still needed.
@@ -296,7 +345,8 @@ test("the tag workflow runs only on main, pushes only a tag, and dispatches the 
   assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /contents: write\n(\s+#.*\n)*\s+actions: write/);
   assert.doesNotMatch(workflow, /secrets\.|environment:/);
-  assert.match(workflow, /scripts\/release\.sh "\$version" --push/);
+  assert.match(workflow, /set -o pipefail\n/, "a failed release.sh ends the job");
+  assert.match(workflow, /scripts\/release\.sh "\$BUMP" \$\{FROM:\+--from "\$FROM"\} --push/);
   assert.match(workflow, /gh workflow run release\.yml --ref "v\$VERSION"/);
   for (const use of workflow.match(/uses: \S+/g)) assert.match(use, /@[0-9a-f]{40}$/, use);
   const script = readFileSync(join(ROOT, "scripts", "release.sh"), "utf8");
@@ -313,6 +363,85 @@ test("only tags newer than the latest GitHub Release await collection", () => {
   assert.deepEqual(release.unreleasedTags(tags, ["v0.4.0", "v0.6.0"]), ["v0.6.1", "v0.7.0"]);
   assert.deepEqual(release.unreleasedTags(tags, ["v0.7.0"]), []);
   assert.deepEqual(release.unreleasedTags(["v0.1.0"], []), ["v0.1.0"]);
+});
+
+test("a stable version that waits for its review is still collected after a newer preview is out", () => {
+  const released = ["v0.35.0", "v0.36.0.1"];
+  assert.deepEqual(release.unreleasedTags(["v0.35.0", "v0.36.0", "v0.36.0.1", "v0.36.0.2"], released), [
+    "v0.36.0",
+    "v0.36.0.2",
+  ]);
+  assert.deepEqual(release.unreleasedTags(["v0.35.0.1"], ["v0.36.0"]), [], "a preview that is no longer ahead");
+});
+
+test("GitHub lists the changes since the last published version, for a stable one since the last stable one", () => {
+  const RELEASED = "v1.0.0\nv1.0.0.1\nv1.0.0.2\nv1.1.0";
+  const previous = tag =>
+    execFileSync(process.execPath, [join(ROOT, "scripts", "release.js"), "previous-tag", tag], {
+      encoding: "utf8",
+      env: {...process.env, RELEASED},
+    }).trim();
+  assert.deepEqual(["v1.0.0", "v1.0.0.2", "v1.1.0", "v1.1.0.1"].map(previous), ["", "v1.0.0.1", "v1.0.0", "v1.1.0"]);
+  assert.equal(previous("v1.1.2"), "v1.1.0", "Mozilla rejected 1.1.1");
+});
+
+test("release.sh tags previews and promotes one by tagging its commit", () => {
+  const folder = mkdtempSync(join(tmpdir(), "release-"));
+  const work = join(folder, "work");
+  const env = {...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1"};
+  for (const role of ["AUTHOR", "COMMITTER"]) {
+    Object.assign(env, {[`GIT_${role}_NAME`]: "Test", [`GIT_${role}_EMAIL`]: "test@example.com"});
+  }
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[name];
+  const run = (command, ...args) =>
+    execFileSync(command, args, {cwd: work, encoding: "utf8", env, stdio: "pipe"}).trim();
+  const git = (...args) => run("git", ...args);
+  const commit = (message, notes) => {
+    writeFileSync(join(work, "release-notes.md"), `# ${notes}\n\n- ${message}\n`);
+    git("add", "-A");
+    git("commit", "-qm", message);
+    git("push", "-q", "origin", "main");
+  };
+  const release = (...args) => run("bash", "scripts/release.sh", ...args);
+  const at = ref => git("rev-parse", `${ref}^{commit}`);
+  try {
+    execFileSync("git", ["init", "-q", "--bare", join(folder, "origin")], {env});
+    mkdirSync(join(work, "scripts"), {recursive: true});
+    for (const file of ["release.js", "release.sh"]) cpSync(join(ROOT, "scripts", file), join(work, "scripts", file));
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", join(folder, "origin"));
+    commit("feat: one", "1.0.0");
+    release("1.0.0", "--push");
+    assert.throws(() => release("preview"), /No commits since v1\.0\.0/);
+    commit("fix: old notes", "1.0.0");
+    assert.throws(() => release("preview"), /still for 1\.0\.0/);
+    commit("feat: two", "1.1.0");
+    assert.match(release("preview", "--push"), /^Releasing 1\.0\.0\.1$/m);
+    commit("fix: three", "1.1.0");
+    assert.match(release("preview", "--push"), /^Releasing 1\.0\.0\.2$/m);
+    commit("feat!: not in a preview yet", "2.0.0");
+
+    assert.throws(() => release("preview", "--from", "v1.0.0.2"), /only for a stable version/);
+    assert.throws(() => release("auto", "--from", "v1.0.0.7"), /There is no tag v1\.0\.0\.7/);
+    git("checkout", "-q", "--detach", "v1.0.0.1");
+    git("commit", "-q", "--allow-empty", "-m", "fix: elsewhere");
+    git("tag", "v1.0.0.3");
+    git("checkout", "-q", "main");
+    assert.throws(() => release("auto", "--from", "v1.0.0.3"), /v1\.0\.0\.3 is not on main/);
+    git("tag", "-d", "v1.0.0.3");
+    assert.match(
+      release("auto", "--from", "v1.0.0.2", "--push"),
+      /^Releasing 1\.1\.0, the same commit as v1\.0\.0\.2$/m,
+    );
+    assert.equal(at("v1.1.0"), at("v1.0.0.2"));
+    assert.match(git("ls-remote", "origin", "refs/tags/v1.1.0"), /v1\.1\.0/);
+    assert.throws(() => release("auto", "--from", "v1.0.0.1"), /older than the last stable version 1\.1\.0/);
+
+    assert.match(release("preview"), /^Releasing 1\.1\.0\.1$/m);
+    assert.equal(at("v1.1.0.1"), at("main"));
+  } finally {
+    rmSync(folder, {recursive: true});
+  }
 });
 
 test("the collect workflow re-runs Release on held tags without touching AMO secrets", () => {

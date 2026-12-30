@@ -1,6 +1,7 @@
 name: Collect signed release
 
-# Publishes releases that AMO held for review. Finds release tags newer than the latest GitHub Release
+# Publishes releases that AMO held for review. Finds release tags newer than the latest GitHub Release (for a stable
+# version, than the latest stable one)
 # whose last Release run succeeded without publishing (AMO was still reviewing), and re-runs Release on
 # one of them, in turns, with collect_only. That run downloads the signed file if AMO approved it, and publishes it.
 # This job never sees the AMO credentials; the dispatched Release run gets them from the tag-only
