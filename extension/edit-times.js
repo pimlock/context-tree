@@ -32,6 +32,11 @@ function editTimes(previous, next, now = Date.now()) {
 // It is in doubt when no time tells, or when only one of two is in the future, from before the clock was changed. Within
 // one and the same tab, the times always tell (`isSameTab`). In doubt, the one that `prefers` names counts, but with
 // `keepsText`, a name or note is never replaced by none.
+/**
+ * @param {TabNode} saved @param {TabNode} live
+ * @param {{prefers?: string, since?: number, keepsText?: boolean, isSameTab?: boolean}} [options]
+ * @returns {Pick<TabNode, "label" | "note" | "folded" | "editedAt">}
+ */
 function newerEdits(saved, live, {prefers, since = 0, keepsText = false, isSameTab = false} = {}) {
   const next = {};
   const times = {};
@@ -63,4 +68,4 @@ function timesSince({window, savedAt}) {
   return isAhead(time) ? 0 : time;
 }
 
-if (typeof module === "object" && module.exports) module.exports = {editTimes, newerEdits, timesSince};
+if (typeof module === "object" && module.exports) Object.assign(module.exports, {editTimes, newerEdits, timesSince});

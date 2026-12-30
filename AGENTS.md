@@ -8,6 +8,8 @@ When adding or changing a user-facing action in a menu, button, or other control
 
 [`hk.pkl`](hk.pkl) defines fast staged-file lint and format checks (Biome for JS, Ruff for Python, `cargo fmt --check` for `native-rs/`) using the pinned tools in `mise.toml`. Run `mise exec -- hk check` (or `mise exec -- hk fix` to apply formatting/safe fixes), install the git hook with `mise exec -- hk install`, and run the full check suite with `mise exec -- scripts/test.sh`.
 
+`mise exec -- node scripts/typecheck/check.mjs` type-checks every script in `extension/` with TypeScript, one project for each place that loads scripts (the background's list in `manifest.json`, each page's script tags), so a page's script can only use names that the page loads; declarations go in `scripts/typecheck/types/`, never in `extension/` (see "Type check" in `CONTRIBUTING.md`).
+
 ## Real Firefox
 
 Tests never start Firefox or Chrome on macOS: many launches make the Mac unusable. Everything that needs a real browser runs in the Linux VM, through `node tests/e2e/vm.mjs` (scenarios, with `--browser chrome` those of the Chrome build, and the benchmark) or `node tests/desktop/desktop.mjs` (a whole desktop). `drive.mjs` and `bench.mjs run` refuse to run on macOS; never work around that. Agents don't run `web-ext run`, and run `scripts/try.sh` only when the user asks for it: both open a Firefox on the user's screen. The VM can't show macOS shortcuts, fonts, or menus, so report those as not verified.

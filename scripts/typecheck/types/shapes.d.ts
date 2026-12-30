@@ -1,0 +1,113 @@
+// The data shapes that cross files. They say what the scripts in extension/ rely on, and no more: a field that no
+// annotated function reads may be missing here. docs/src/content/docs/reference/internal-api.mdx describes the
+// methods that carry them, and GLOSSARY.md the words.
+
+/** When the user last changed a tab's name, note and folding (edit-times.js). */
+interface EditTimes {
+  label?: number;
+  note?: number;
+  folded?: number;
+}
+
+/** What a tab stores about itself as its session value (tab-node-store.js): the metadata of its Tab node. */
+interface TabNode {
+  /** The stable ID, which a tab keeps when Firefox reopens it. Never the native tab ID. */
+  id: string;
+  parentId?: string | null;
+  folded?: boolean;
+  /** The name the user gave the tab, or null. */
+  label?: string | null;
+  note?: string;
+  openedAt?: number | null;
+  lastUsedAt?: number | null;
+  editedAt?: EditTimes;
+}
+
+/** What tabs of every kind have besides their node: a row of `tree.get` and a tab that a context saved. */
+interface TreeNodeFields extends TabNode {
+  /** What a row shows: the name, else the page title, else the address. */
+  title?: string;
+  /** The page's own title, or null while it is unknown. */
+  pageTitle?: string | null;
+  url?: string;
+  pinned?: boolean;
+  active?: boolean;
+  cookieStoreId?: string;
+  /** Firefox's ID of the tab's group while its window is open; in a saved context, the `id` of one of its `groups`. */
+  groupId?: number;
+  /** Firefox's ID of the tab's split view. */
+  splitId?: number;
+  /** A placeholder page stands for a page of another add-on. */
+  elsewhere?: boolean;
+  /** The page did not load, and the title is an earlier one. */
+  failed?: boolean;
+}
+
+/** A row of `tree.get`: an open tab with its node (windowTree in background.js). */
+interface TreeTab extends TreeNodeFields {
+  /** The native tab ID, which Firefox gives anew in each session. */
+  tabId: number;
+  favIconUrl?: string | null;
+  discarded?: boolean;
+  muted?: boolean;
+  audible?: boolean;
+  /** The tab shows a group page (group.html), as Sidebery imports have them. */
+  group?: boolean;
+  newPage?: boolean;
+}
+
+/** A tab as a context saved it, in `contexts.v1`. It has a `tabId` only in a tree that mixes open and saved tabs. */
+interface SavedTab extends TreeNodeFields {
+  tabId?: number;
+  /** Only an auto-save has saved the tab (auto-save.js). */
+  autoSaved?: boolean;
+  /** Of a page that changed since its tab was first saved: the window's ID and the time, as one text (newer-pages.js). */
+  pageFrom?: string;
+}
+
+/** A tab group as a context saves it and as `tree.get` lists it (groupRecord in tab-groups.js). */
+interface GroupRecord {
+  id: number;
+  title: string;
+  color: browser.tabGroups.Color;
+  collapsed: boolean;
+  note: string;
+}
+
+/** A context as `contexts.v1` stores it under its ID. An archived one has `archivedAt`. */
+interface SavedContext {
+  id: string;
+  name: string;
+  note?: string;
+  /** ISO 8601. */
+  savedAt: string;
+  archivedAt?: string;
+  tabs: SavedTab[];
+  groups?: GroupRecord[];
+  /** The window that the context was last saved from (withWindow in auto-save.js). */
+  window?: {name: string; earlier?: string[]; savedAt: string; timesSince: number};
+}
+
+/**
+ * The `params` of a method of the internal API. Loose on purpose: any field of any type, until the internal API is a
+ * table of typed methods.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: loose on purpose, see above
+type MethodParams = any;
+
+/** A failed reply. Replies to the extension's own pages carry `code` and `params` (errors.js); the socket's do not. */
+interface ErrorReply {
+  ok: false;
+  error: string;
+  code?: string;
+  params?: (string | number)[];
+}
+
+/** The envelope of every reply of the internal API and of the local socket. */
+type Reply<Result = unknown> = {ok: true; result: Result} | ErrorReply;
+
+/** An error with a stable code and the values of its message (contextTreeError in errors.js). */
+interface ContextTreeError extends Error {
+  code: string;
+  params: (string | number)[];
+}

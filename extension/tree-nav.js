@@ -178,4 +178,4 @@ const TreeNav = (() => {
   return {keyAction, typeahead, canPlace, dropZone, menuPosition, parentIndex, previousSibling, nextSibling};
 })();
 
-if (typeof module === "object" && module.exports) module.exports = TreeNav;
+if (typeof module === "object" && module.exports) Object.assign(module.exports, TreeNav);

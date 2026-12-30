@@ -1,7 +1,8 @@
 "use strict";
 
 // The file with all contexts: how a stored context is written there, and how a file is read. Users read about the format
-// in docs/src/content/docs/reference/contexts-file.mdx. Reads and writes no browser state. Settings uses only the limits.
+// in docs/src/content/docs/reference/contexts-file.mdx. Reads and writes no browser state. Its limits are in
+// contexts-file-limits.js, which Settings loads too.
 //
 // The format can grow: a reader ignores fields that it doesn't know, so a new optional field needs no new version. The
 // version goes up only when an older Context Tree would misread the file, and every later one has to read all versions
@@ -9,26 +10,6 @@
 //
 // A file is untrusted, also when it looks like ours. What is read is built anew from known fields that match the schema.
 // IDs in a file only connect its own tabs, groups and containers: whatever is loaded gets new ones (contexts-file-store.js).
-
-const CONTEXTS_FILE = Object.freeze({
-  format: "context-tree-contexts",
-  version: 1,
-  maxBytes: 50 * 1024 * 1024,
-  maxContexts: 5000,
-  maxTabs: 50000,
-  // Walks down a tree call themselves once for each level. No tree that someone made is this deep.
-  maxLevels: 1000,
-  // A file longer than this is written without line breaks and spaces, which leaves room up to the limit: whatever was
-  // loaded can be saved and loaded again.
-  readableBytes: 40 * 1024 * 1024,
-  // Each object and list takes memory, also one that no version of the format has.
-  maxNesting: 100,
-  maxObjects: 1000000,
-  // How many missing containers one click can create.
-  maxNewContainers: 100,
-  // How many of the entries that can't be loaded are listed.
-  maxProblems: 100,
-});
 
 const FILE_ID = {type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER};
 const FILE_TEXT = {type: "string", maxLength: 10000};
@@ -144,6 +125,10 @@ function lacksAddress(node, waiting) {
 }
 
 // A stored context as it is in the file. `containerIds` has the file's ID of each container.
+/**
+ * @param {SavedContext} saved @param {Map<string, number>} containerIds
+ * @param {{lastUsedAt?: number, waiting?: Set<number>}} [options]
+ */
 function fileContext(saved, containerIds, {lastUsedAt, waiting = new Set()} = {}) {
   const lost = new Set(saved.tabs.flatMap(node => (lacksAddress(node, waiting) ? [node.id] : [])));
   const context = lost.size ? {...saved, tabs: pruneTree(saved.tabs, id => !lost.has(id))} : saved;

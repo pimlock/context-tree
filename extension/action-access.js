@@ -114,6 +114,7 @@ async function sameOpenedTree(left, right) {
 
 // The tabs with the addresses they have in `expected`, except where `matters` says that the tab's own address counts.
 // An address is a page's own business, so it tells nothing about a tab that a step has just opened.
+/** @param {SavedTab[]} expected @param {SavedTab[]} tabs @param {(tab: SavedTab) => boolean} [matters] */
 function withAddressesOf(expected, tabs, matters = () => false) {
   const addresses = new Map(expected.map(({id, url}) => [id, url]));
   return tabs.map(tab => (matters(tab) ? tab : {...tab, url: addresses.get(tab.id) ?? tab.url}));
@@ -697,6 +698,7 @@ async function createSavedContext({contextId, name, note}) {
 // Calls `lost` with the number of tabs that opened without their container, because it was deleted, and `dropped` with
 // that of saved tabs that weren't open and are gone, because the step left their context empty. Adds to
 // `landed` the addresses at which the tabs arrived that the step opened.
+/** @param {(tabs: SavedTab[]) => void} [lost] @param {(tabs: SavedTab[]) => void} [dropped] */
 async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed = new Map()) {
   const operation = step.operation;
   if (operation.type === "create") return createSavedContext(operation);
@@ -726,6 +728,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
     const groupIds = new Map(step.after.flatMap(({id}) => items[id].tabs.map(tab => [tab.id, tab.groupId])));
     // A page can have gone on since the batch was planned, and was saved where it arrived.
     const saves = new Map(step.after.flatMap(({id}) => items[id].tabs.map(tab => [tab.id, tab])));
+    /** @param {Partial<SavedTab>} tab */
     const movedOn = ({id, url}) => {
       const now = saves.get(id);
       return now && now.url !== url ? {url: now.url, title: now.title, pageTitle: now.pageTitle} : {};
@@ -913,6 +916,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
 
 // Runs approved steps in order, stopping at the first failure or when `check` throws before a step. Each completed step is stored before the next starts,
 // so a receipt never claims more than was done.
+/** @param {(record: object) => Promise<void>} [check] */
 async function runActionSteps(record, steps, store, check = async () => {}) {
   record.state = "running";
   record.startedAt = new Date().toISOString();
@@ -944,6 +948,7 @@ async function runActionSteps(record, steps, store, check = async () => {}) {
   await store(record);
 }
 
+/** @returns {Record<string, any>} */
 function actionReceipt(record) {
   const expired = ["pending", "approved"].includes(record.state) && record.expiresAt <= Date.now();
   const names = new Map((record.snapshots ?? []).map(context => [context.id, context.name]));
@@ -980,6 +985,7 @@ function actionReceipt(record) {
 
 // What only the event log shows: the code of a stored failure, to translate it, as socket receipts keep only the
 // English error, and the tabs that lost their container.
+/** @returns {Record<string, any>} */
 function actionLogDetails(record) {
   return {
     ...(record.errorCode && {errorCode: record.errorCode, errorParams: record.errorParams ?? []}),

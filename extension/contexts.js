@@ -3,6 +3,7 @@
 // Command palette: one search over contexts, tabs, and commands, with scopes, a preview pane,
 // and a → view of everything you can do with a context or tab.
 
+/** @type {typeof document.getElementById} */
 const $ = id => document.getElementById(id);
 const search = $("search");
 const results = $("results");
@@ -155,6 +156,7 @@ function ago(time) {
   if (!(time > 0) || isAhead(time)) return "";
   const minutes = (Date.now() - time) / 60000;
   if (minutes < 1) return t("paletteJustNow");
+  /** @type {[number, Intl.RelativeTimeFormatUnit]} */
   const [value, unit] =
     minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [minutes / 60, "hour"] : [minutes / 1440, "day"];
   return relativeTime.format(-Math.round(value), unit);
@@ -311,6 +313,11 @@ function openContext(context, replace = false) {
 
 // Runs a command that parks the window of `parked` on its way. It asks first when saved tabs or pages would be lost.
 // `view` gives what counts of a context for the command. `isAgain`: the question has just been answered.
+/**
+ * @param {{id: string, name: string}} context @param {string[]} labels @param {string} method
+ * @param {MethodParams} params
+ * @param {{saving?: (save: () => Promise<any>) => Promise<any>, view?: (item: any) => any, isAgain?: boolean}} [how]
+ */
 function parkThrough(context, labels, method, params, {saving = save => save(), view = item => item, isAgain} = {}) {
   const parked = view(context);
   const loss = parkLoss(parked);
@@ -335,7 +342,7 @@ function parkThrough(context, labels, method, params, {saving = save => save(), 
   const confirm = $("park-confirm");
   confirm.value = "park";
   showParkChoices(confirm, $("park-keep"), loss, labels, {isAgain});
-  const focused = document.activeElement;
+  const focused = /** @type {HTMLElement} */ (document.activeElement);
   dialog.returnValue = "";
   dialog.onclose = () => {
     focused?.focus?.();
@@ -1887,7 +1894,7 @@ async function refreshRecentlyClosed() {
 }
 
 async function toggleTabSource(source) {
-  const button = $(`toggle-${source}`);
+  const button = /** @type {HTMLButtonElement} */ ($(`toggle-${source}`));
   if (busy || button.disabled || !showsTabSources()) return;
   const revision = viewRevision;
   const enabled = !tabSources[source];
@@ -2117,7 +2124,7 @@ function renderChrome() {
   search.placeholder = placeholder;
   search.setAttribute("aria-label", placeholder);
   search.readOnly = step?.type === "note";
-  document.querySelector(".search-field").hidden = step?.type === "note";
+  /** @type {HTMLElement} */ (document.querySelector(".search-field")).hidden = step?.type === "note";
   if (step) document.body.dataset.step = step.type;
   else delete document.body.dataset.step;
   const glyph = $("glyph");
@@ -3297,6 +3304,7 @@ browser.runtime
 const requestedScope = location.hash.slice(1);
 if (Object.hasOwn(SCOPES, requestedScope)) scope = requestedScope;
 // Text can be in the field before this script runs.
+// @ts-expect-error the handler that this file sets takes no event
 if (search.value) search.oninput();
 else renderChrome();
 initialize().catch(error => {

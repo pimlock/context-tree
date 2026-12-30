@@ -71,7 +71,7 @@ async function settings({
   };
   get("pair-commands").children = [{children: [element(), element()]}, {children: [element(), element()]}];
   const sandbox = pageContext({document, browser});
-  for (const file of ["shortcuts.js", "key-caps.js", "host-commands.js", "host-messages.js"]) {
+  for (const file of ["shortcuts.js", "key-caps.js", "host-commands.js"]) {
     vm.runInContext(read(`extension/${file}`), sandbox);
   }
   vm.runInContext(read(table), sandbox);

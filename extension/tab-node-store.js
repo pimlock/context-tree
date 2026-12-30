@@ -314,7 +314,7 @@ async function finishedMoves() {
     await Promise.all(
       windowIds.map(async windowId => {
         const tabs = await browser.tabs.query({windowId}).catch(() => []);
-        return [windowId, new Set(tabs.map(tab => tab.id))];
+        return /** @type {[number, Set<number>]} */ ([windowId, new Set(tabs.map(tab => tab.id))]);
       }),
     ),
   );

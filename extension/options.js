@@ -1,6 +1,7 @@
 "use strict";
 
-const shortcutSettings = [...document.querySelectorAll(".shortcut-settings")];
+const shortcutSettings = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(".shortcut-settings")]);
+/** @type {typeof document.getElementById} */
 const $ = id => document.getElementById(id);
 let busy = false;
 
@@ -16,6 +17,7 @@ async function refreshShortcut() {
 }
 
 // The command's name in its row. Chrome gives no description for the toolbar button's command.
+/** @param {browser.commands.Command} command */
 function commandLabel({name}) {
   const row = shortcutSettings.find(item => item.dataset.command === name);
   return row.querySelector("[data-i18n]").textContent;
@@ -23,6 +25,7 @@ function commandLabel({name}) {
 
 // Says which keys don't do what the rows above show, right beside the button that changes them: those that open a
 // Firefox menu instead, and those that several commands have. A key that opens a menu runs none of its commands.
+/** @param {browser.commands.Command[]} commands @param {boolean} mac */
 function showKeyHints(commands, mac) {
   const assigned = commands.filter(({shortcut}) => shortcut);
   // The modifiers of the same key can come in any order.

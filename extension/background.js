@@ -18,6 +18,7 @@ const NEW_TAB_URLS = new Set([...OPENED_TAB_URLS, "about:home", "chrome://browse
 const WINDOW_CLOSE_WAIT_MS = 5000;
 const GROUP_RENAME_WAIT_MS = 2000;
 const GROUP_RENAME_POLL_MS = 20;
+/** @type {Promise<unknown>} */
 let pending = Promise.resolve();
 let nativePort;
 let nativeConnection;
@@ -52,6 +53,7 @@ const SHORTCUT_SCOPES = new Map([
   ["search-tabs", "tabs"],
 ]);
 
+/** @template Result @param {() => Result | Promise<Result>} action @returns {Promise<Result>} */
 function serialize(action) {
   const work = pending.then(action);
   pending = work.catch(() => {});
@@ -102,7 +104,7 @@ async function openWindows() {
     windows
       .filter(win => !win.incognito)
       .map(async win => {
-        const id = await browser.sessions.getWindowValue(win.id, WINDOW_KEY);
+        const id = /** @type {string} */ (await browser.sessions.getWindowValue(win.id, WINDOW_KEY));
         return {id: win.id, focused: win.focused, contextId: id && Object.hasOwn(items, id) ? id : null};
       }),
   );
@@ -221,6 +223,7 @@ async function gatherBranches(windowId, ids) {
 // Many of them wait for one check.
 const strays = new Map();
 
+/** @param {number} windowId @param {{tabId?: number, leftId?: string}} stray */
 function gatherStrays(windowId, {tabId, leftId}) {
   let waiting = strays.get(windowId);
   if (!waiting) {
@@ -594,6 +597,7 @@ function contextById(items, id) {
 // a parked context from its saved tabs. Without a context ID, reads the given window, named or not.
 // Returns {items, context, windowId, tabs}; windowId is null exactly when the context is parked.
 // persist = false reads the window without writing repaired tab metadata.
+/** @param {{contextId?: string, windowId?: number}} target */
 async function contextTabTree({contextId, windowId}, persist = true) {
   if (!contextId) {
     invariant(Number.isInteger(windowId), "contextOrWindowId");
@@ -994,6 +998,7 @@ async function duplicateTabs({windowId, tabIds}) {
 }
 
 // Places a tab with its branch beside a target tab, or beside or inside a Firefox tab group.
+/** @param {MethodParams} params */
 async function placeTab({windowId, tabId, targetId, targetGroupId, position}) {
   invariant(["before", "after", "inside"].includes(position), "invalidPlacement");
   if (targetGroupId !== undefined) return placeTabAtGroup({windowId, tabId, targetGroupId, position});
@@ -1080,6 +1085,7 @@ async function placeSplitPartner(windowId, tree, node, parentId) {
   return new Set([...placed, ...descendantIds(tree, placed)]);
 }
 
+/** @param {MethodParams} params @returns {Promise<{closed: number, record?: object}>} */
 async function closeTabs(params) {
   invariant(Array.isArray(params.tabIds) && params.tabIds.every(id => typeof id === "string"), "tabIdList");
   const ids = new Set(params.tabIds);
@@ -1307,8 +1313,10 @@ async function latestClosedTab(windowId) {
     .filter(({tab}) => tab?.sessionId && !tab.incognito && [windowId, 0].includes(tab.windowId))
     .sort(
       (a, b) =>
+        // @ts-expect-error booleans subtract as 0 and 1
         (b.tab.windowId === windowId) - (a.tab.windowId === windowId) ||
         b.lastModified - a.lastModified ||
+        // @ts-expect-error session IDs are strings, which this subtracts as numbers
         b.tab.sessionId - a.tab.sessionId,
     );
   invariant(closed.length, "noClosedTab");
@@ -1335,9 +1343,10 @@ async function restoreClosedTab(sessionId, windowId) {
 
 // A reopened tab without a node is the saved tab of the window's context with its address and title, if exactly one such
 // tab isn't open. It gets its place, name and note back, and is not saved a second time.
+/** @param {number} tabId @param {number} windowId @param {browser.tabs.Tab} closed */
 async function rejoinSavedTab(tabId, windowId, {url, title}) {
   if ((await readTabNode({id: tabId, windowId}))?.id) return;
-  const contextId = await browser.sessions.getWindowValue(windowId, WINDOW_KEY);
+  const contextId = /** @type {string} */ (await browser.sessions.getWindowValue(windowId, WINDOW_KEY));
   const order = (contextId && (await contexts())[contextId]?.tabs) || [];
   const open = await openTabNodeIds();
   const same = order.filter(node => node.url === url && savedPageTitle(node) === title && !open.has(node.id));
@@ -1375,6 +1384,7 @@ async function showPreviousTab(windowId) {
   return {};
 }
 
+/** @param {{windowId?: number, contextId?: string, tabId: string}} target */
 async function revealTab({windowId, contextId, tabId}) {
   const windows = await openWindows();
   const context = contextId ? contextById(await contexts(), contextId) : null;
@@ -1484,6 +1494,8 @@ async function followsMovedTabs({follow, targetWindowId}) {
   return targetWindowId === undefined && preferences["followMovedTabs.v1"] === true;
 }
 
+// `params` is loose (MethodParams) until the internal API is a table of typed methods.
+/** @param {{v?: number, method?: string, params?: MethodParams}} message */
 async function dispatch({v, method, params = {}} = {}) {
   invariant(v === 1, "apiVersion");
   switch (method) {
@@ -2345,6 +2357,7 @@ browser.tabs.onUpdated.addListener(
 );
 // The blank tab of an empty context that went to a page is used, also when it is back on the blank page before anything
 // reads the window.
+/** @param {browser.tabs.Tab} tab */
 async function noteBlankTabUsed({id, windowId}) {
   const blankId = await browser.sessions.getWindowValue(windowId, BLANK_TAB_KEY);
   if (blankId && (await readTabNode({id, windowId}))?.id === blankId) {
@@ -2391,6 +2404,7 @@ browser.tabs.onDetached.addListener((tabId, info) => {
 // At most one check for reopened tabs waits in the queue, however many tabs open or close at once.
 let reopenCheck = null;
 
+/** @param {{parents?: boolean, created?: browser.tabs.Tab}} reopened */
 function placeReopened({parents, created}) {
   if (!reopenCheck) {
     reopenCheck = {parents: false, created: []};

@@ -1,5 +1,6 @@
 "use strict";
 
+/** @type {typeof document.getElementById} */
 const $ = id => document.getElementById(id);
 let windowId;
 let refreshTimer;
@@ -59,14 +60,14 @@ function fitNamedStatus() {
   const status = $("status");
   const end = status.querySelector(".status-end");
   if (!end) return;
-  const [rest] = status.children;
-  const [lead, named, after] = end.children;
+  const [rest] = /** @type {HTMLCollectionOf<HTMLElement>} */ (status.children);
+  const [lead, named, after] = /** @type {HTMLCollectionOf<HTMLElement>} */ (end.children);
   status.classList.toggle("status-wraps", false);
   named.style.maxWidth = "";
   const width = (element = status) => element.getBoundingClientRect().width;
   const around = width(lead) + width(after);
   const line = status.clientWidth;
-  const minimum = STATUS_NAME_MIN_EM * Number.parseFloat(getComputedStyle(status).fontSize || 13);
+  const minimum = STATUS_NAME_MIN_EM * Number.parseFloat(getComputedStyle(status).fontSize || "13");
   const oneLine = line - width(rest) - around >= minimum;
   status.classList.toggle("status-wraps", !oneLine);
   named.style.maxWidth = `${Math.max(0, Math.floor(line - around - (oneLine ? width(rest) : 0)))}px`;
@@ -360,6 +361,7 @@ async function removeFromGroup(tabs) {
 let groupRequest;
 // Only a group that exists can be found again, so the name of a new one is no draft.
 let groupDraft;
+/** @param {{tabs?: TreeTab[], group?: GroupRecord}} target */
 function showGroupDialog({tabs, group}) {
   groupRequest = {tabIds: tabs?.map(tab => tab.id), group};
   $("group-title").textContent = group ? t("groupRenameTitle") : t("groupNewTitle");
@@ -1189,7 +1191,7 @@ function showMenu(event, sections, anchor, restoreFocus) {
   menu.style.left = left + "px";
   menu.style.top = top + "px";
   if (maxHeight !== null) menu.style.maxHeight = maxHeight + "px";
-  menu.querySelector("button:not(:disabled)")?.focus();
+  /** @type {HTMLElement} */ (menu.querySelector("button:not(:disabled)"))?.focus();
 }
 
 $("tab-menu").onkeydown = event => {
@@ -1199,14 +1201,16 @@ $("tab-menu").onkeydown = event => {
     return;
   }
   const pressed = pageKeyFromEvent(event, isMac);
-  const keyed = pressed && $("tab-menu").querySelector(`[aria-keyshortcuts="${pressed}"]`);
+  const keyed = pressed && /** @type {OwnButton} */ ($("tab-menu").querySelector(`[aria-keyshortcuts="${pressed}"]`));
   if (keyed) {
     event.preventDefault();
     if (!event.repeat && !keyed.disabled) keyed.onclick();
     return;
   }
-  const focused = document.activeElement;
-  const swatches = focused?.parentElement?.className === "menu-colors" ? [...focused.parentElement.children] : [];
+  const focused = /** @type {OwnButton} */ (document.activeElement);
+  const swatches = /** @type {OwnButton[]} */ (
+    focused?.parentElement?.className === "menu-colors" ? [...focused.parentElement.children] : []
+  );
   if (swatches.length && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     const back = (event.key === "ArrowLeft") !== (getComputedStyle(focused).direction === "rtl");
     swatches[(swatches.indexOf(focused) + (back ? -1 : 1) + swatches.length) % swatches.length].focus();
@@ -1219,7 +1223,7 @@ $("tab-menu").onkeydown = event => {
     return;
   }
   // The colors are one stop for the up and down keys.
-  const items = [...$("tab-menu").querySelectorAll("button:not(:disabled)")].filter(
+  const items = /** @type {OwnButton[]} */ ([...$("tab-menu").querySelectorAll("button:not(:disabled)")]).filter(
     item => item === focused || !swatches.includes(item),
   );
   const colors = items.filter(item => item !== focused && item.getAttribute("role") === "menuitemradio");
@@ -1239,13 +1243,13 @@ $("tab-menu").onkeydown = event => {
 };
 document.addEventListener("pointerdown", event => {
   touchList();
-  if (!$("tab-menu").contains(event.target)) closeTabMenu();
+  if (!$("tab-menu").contains(/** @type {Node} */ (event.target))) closeTabMenu();
 });
 window.addEventListener("resize", () => closeTabMenu());
 document.addEventListener(
   "scroll",
   event => {
-    if (!$("tab-menu").contains(event.target)) closeTabMenu();
+    if (!$("tab-menu").contains(/** @type {Node} */ (event.target))) closeTabMenu();
   },
   true,
 );
@@ -1394,7 +1398,7 @@ function groupDropTarget(event) {
 
 // Below the rows, a dragged tab goes after the last group. Without a group there, the last row takes the drop.
 function dropAfterLastGroup(event) {
-  const last = treeElement.lastElementChild;
+  const last = /** @type {HTMLElement} */ (treeElement.lastElementChild);
   const group = groupsById.get(last?.dataset.groupId);
   if (!group || tabsById.get(draggedTabId)?.pinned || event.clientY < last.getBoundingClientRect().bottom) return {};
   return {row: treeElement, group, position: "append"};
@@ -1659,7 +1663,7 @@ window.addEventListener(
     if (!event.buttons) pressed = false;
     // Rows that move under a still mouse can send this too.
     const moved = event.screenX !== screenX || event.screenY !== screenY;
-    if (moved && mainElement.contains(event.target)) touchList();
+    if (moved && mainElement.contains(/** @type {Node} */ (event.target))) touchList();
   },
   true,
 );
@@ -1719,7 +1723,7 @@ function focusNeighbor(id) {
 const treeElement = $("tree");
 const mainElement = treeElement.closest?.("main") ?? treeElement.parentElement;
 // Rows use delegated handlers so cached rows never hold stale tab objects.
-treeElement.ondragstart = event => {
+treeElement.ondragstart = (/** @type {ElementEvent<DragEvent>} */ event) => {
   const entry = rowEntry(event.target);
   if (!entry || selectionMode || !event.target.closest(".tab, .note-preview")) return;
   const tab = tabsById.get(entry.dataset.tabId);
@@ -1785,9 +1789,9 @@ function onDragLeave(event) {
 // When the pointer jumps out of the list, Firefox sends no dragleave: only a dragover elsewhere on the page, or dragexit
 // for the whole page.
 document.addEventListener("dragover", event => {
-  if (!mainElement.contains(event.target)) clearDropTarget();
+  if (!mainElement.contains(/** @type {Node} */ (event.target))) clearDropTarget();
 });
-document.addEventListener("dragexit", event => {
+document.addEventListener("dragexit", (/** @type {DragEvent} */ event) => {
   if (!event.relatedTarget) clearDropTarget();
 });
 function onDrop(event) {
@@ -1858,7 +1862,7 @@ if (mainElement && mainElement !== treeElement) {
     if (!event.defaultPrevented) openWindowMenu(event);
   };
 }
-treeElement.onmousedown = event => {
+treeElement.onmousedown = (/** @type {ElementEvent<MouseEvent>} */ event) => {
   // Row buttons are pointer shortcuts with keyboard equivalents; keep focus on the tree item.
   if (event.target.closest?.("[data-action]")) event.preventDefault();
 };
@@ -1881,7 +1885,7 @@ function repeatsMoreClick({detail, timeStamp, clientX, clientY}) {
 }
 document.addEventListener(
   "click",
-  event => {
+  (/** @type {ElementEvent<MouseEvent>} */ event) => {
     if (repeatsMoreClick(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -1889,11 +1893,11 @@ document.addEventListener(
   },
   true,
 );
-treeElement.onclick = event => {
+treeElement.onclick = (/** @type {ElementEvent<PointerEvent>} */ event) => {
   endTypeahead();
   if (followNoteLink(event)) return;
   const entry = rowEntry(event.target);
-  const command = event.target.closest("[data-action]")?.dataset.action;
+  const command = /** @type {HTMLElement} */ (event.target.closest("[data-action]"))?.dataset.action;
   const group = entry && groupsById.get(entry.dataset.groupId);
   if (group) {
     if (command === "note") toggleNote({id: entry.dataset.groupId});
@@ -1928,7 +1932,7 @@ treeElement.onclick = event => {
     }
   }
 };
-treeElement.oncontextmenu = event => {
+treeElement.oncontextmenu = (/** @type {ElementEvent<PointerEvent>} */ event) => {
   const entry = rowEntry(event.target);
   const group = entry && groupsById.get(entry.dataset.groupId);
   if (group && (event.target === entry || event.target.closest(".row"))) {
@@ -1969,6 +1973,7 @@ treeElement.onkeydown = event => {
     selectionMode,
     mac: isMac,
     rtl: getComputedStyle(treeElement).direction === "rtl",
+    // @ts-expect-error the list's parent is an element, which the DOM types do not promise of a parentNode
     pageSize: Math.max(1, Math.floor((treeElement.parentNode.clientHeight || window.innerHeight) / rowHeight) - 2),
   });
   if (!command) return;
@@ -2281,7 +2286,7 @@ function renderPinnedTabs(tabs) {
     );
     return button;
   });
-  const focused = document.activeElement;
+  const focused = /** @type {HTMLElement} */ (document.activeElement);
   const hadFocus = shortcuts.contains(focused);
   for (const id of pinnedButtons.keys()) {
     if (!tabsById.get(id)?.pinned) {
@@ -2482,7 +2487,9 @@ function renderTree(tabs) {
   const now = Date.now();
   const hadFocus = tree.contains(document.activeElement);
   // A row that is built again drops the note about the page's copies, which takes the focus away from its buttons.
-  const noteFocus = copyNote.contains(document.activeElement) ? document.activeElement : null;
+  const noteFocus = /** @type {HTMLElement} */ (
+    copyNote.contains(document.activeElement) ? document.activeElement : null
+  );
   const previousById = tabsById;
   lastTree = tabs;
   visibleTabs = [];
@@ -3016,7 +3023,7 @@ function toolbarHasName() {
 // An unnamed window keeps its row, since Firefox's header then just says "Context Tree".
 function layoutHeader() {
   const inToolbar = toolbarHasName();
-  const focused = document.activeElement;
+  const focused = /** @type {HTMLButtonElement} */ (document.activeElement);
   const buttons = [$("rename"), $("context-note"), $("park")];
   const place = inToolbar ? $("toolbar") : $("context-view");
   if (buttons[0].parentElement !== place) {
@@ -3122,8 +3129,8 @@ function confirmPark(name, explains, loss, isAgain) {
     dialog.onclose = () => resolve(["park", "keep"].includes(dialog.returnValue) ? dialog.returnValue : "");
     dialog.showModal();
     // In the sidebar panel Firefox showed no focus ring on the autofocused Cancel button, so focus it again with one.
-    document.activeElement?.blur?.();
-    dialog.querySelector("button[autofocus]")?.focus({focusVisible: true});
+    /** @type {HTMLElement} */ (document.activeElement)?.blur?.();
+    /** @type {HTMLElement} */ (dialog.querySelector("button[autofocus]"))?.focus({focusVisible: true});
   });
 }
 
@@ -3218,6 +3225,7 @@ $("filter").onkeydown = event => {
   if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || !$("filter").value) return;
   if (event.key === "Escape") {
     event.preventDefault();
+    // @ts-expect-error the handler that this file sets takes no event
     $("clear-filter").onclick();
   } else if (event.key === "Enter") {
     event.preventDefault();
@@ -3232,6 +3240,7 @@ function openFirstFound() {
 }
 $("clear-filter").onclick = () => {
   $("filter").value = "";
+  // @ts-expect-error the handler that this file sets takes no event
   $("filter").oninput();
   $("filter").focus();
 };
@@ -3242,7 +3251,7 @@ $("filter").setAttribute("aria-keyshortcuts", `/ ${pageKey("search", isMac)}`);
 // menu keeps all of them, and a text field "/" and undo.
 window.addEventListener(
   "keydown",
-  event => {
+  (/** @type {ElementEvent<KeyboardEvent>} */ event) => {
     const shortcut = shortcutFromEvent(event);
     const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
     const undo = shortcut === pageKey("undo", isMac);
@@ -3383,11 +3392,11 @@ browser.windows.getCurrent().then(async win => {
   // Firefox rejects unknown property names, so keep this list to tabs.UpdatePropertyName values.
   const filter = {
     windowId,
-    properties: [
+    properties: /** @type {browser.tabs.UpdatePropertyName[]} */ ([
       ...["title", "url", "favIconUrl", "pinned", "discarded", "hidden", "mutedInfo", "audible", "groupId"],
       // Since Firefox 149.
       ...("SPLIT_VIEW_ID_NONE" in browser.tabs ? ["splitViewId"] : []),
-    ],
+    ]),
   };
   try {
     browser.tabs.onUpdated.addListener(scheduleRender, filter);

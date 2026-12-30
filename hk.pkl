@@ -6,6 +6,7 @@ local linters = new Mapping {
       "extension/**/*.js",
       "scripts/**/*.js",
       "scripts/**/*.mjs",
+      "scripts/**/*.d.ts",
       "tests/**/*.js",
       "tests/**/*.mjs",
       "chrome/**/*.js",
@@ -14,6 +15,10 @@ local linters = new Mapping {
     exclude = List("tests/desktop/image/user.js")
     check = "biome check --error-on-warnings {{ files }}"
     fix = "biome check --write {{ files }}"
+  }
+  ["types"] {
+    glob = List("extension/**/*.js", "extension/*.html", "extension/manifest.json", "chrome/*.js", "scripts/typecheck/**")
+    check = "node scripts/typecheck/check.mjs"
   }
   ["ruff-check"] {
     glob = "**/*.py"

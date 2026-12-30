@@ -18,8 +18,13 @@ const CLOSED_GROUP_TAB_LIMIT = 500;
 // Moving many tabs in one call takes a fraction of the time of one call each, but Firefox's window does nothing else
 // meanwhile, so a large branch moves in parts.
 const MOVED_AT_ONCE = 50;
+/** @type {Set<browser.tabGroups.Color>} */
 const GROUP_COLORS = new Set(["blue", "purple", "cyan", "orange", "yellow", "pink", "green", "grey", "red"]);
 
+/**
+ * @param {{id: number, title?: string, color: browser.tabGroups.Color, collapsed?: boolean}} group
+ * @param {string} [note] @returns {GroupRecord}
+ */
 function groupRecord({id, title, color, collapsed}, note) {
   return {id, title: title ?? "", color, collapsed: collapsed === true, note: note ?? ""};
 }
@@ -179,6 +184,7 @@ async function dissolveGroups(windowId, closing) {
   const tabs = (await browser.tabs.query({windowId})).filter(tab => tab.groupId > 0);
   if (!tabs.length) return [];
   // Firefox still lists a tab that is closing already.
+  /** @param {browser.tabs.Tab} tab */
   const isStaying = ({id}) => !ids.has(id) && !removedTabIds.has(id);
   const staying = new Set(tabs.filter(isStaying).map(tab => tab.groupId));
   const groups = (await windowGroups(windowId)).filter(group => !staying.has(group.id));
@@ -307,6 +313,7 @@ async function setGroupTime(windowId, groupId, time) {
 }
 
 // Until a save has looked at the window, Firefox can still be bringing its groups back.
+/** @param {browser.tabGroups.TabGroup} group */
 function noteGroupTime({id, windowId, title}) {
   if (!savedWindows.has(windowId) || knownGroups.get(id)?.title === title) return;
   const now = Date.now();
@@ -347,6 +354,7 @@ async function keepNewerGroups(windowId, context, tree) {
 // IDs of the groups that are gone because their last tab closed. The user ungrouped the others.
 const closedGroupIds = new Set();
 
+/** @param {browser.tabs.Tab} tab */
 function noteTabGroup({id, groupId}) {
   if (groupId > 0) {
     tabGroupIds.set(id, groupId);
@@ -553,6 +561,7 @@ async function groupTargets(windowId, tabIds, includeDescendants) {
   return treeOrder(tree).filter(tab => ids.has(tab.id) && !tab.pinned);
 }
 
+/** @param {{title?: string, color?: browser.tabGroups.Color, collapsed?: boolean}} details */
 function groupDetails({title, color, collapsed}) {
   invariant(title === undefined || (typeof title === "string" && title.trim().length <= 200), "groupTitleLength");
   invariant(color === undefined || GROUP_COLORS.has(color), "groupColor");

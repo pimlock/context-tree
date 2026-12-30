@@ -205,6 +205,7 @@ async function reviewFocus(token, contextId, tabId) {
   return {};
 }
 
+/** @returns {Promise<Reply & {code?: string, params?: unknown[]}>} */
 function reviewResult(callback) {
   return serialize(async () => {
     try {

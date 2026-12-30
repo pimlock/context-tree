@@ -364,6 +364,10 @@ async function placeReopenedTabs() {
 // Moves the tabs of a close that are `open` again, and were not placed before, to their recorded places in the window. A
 // tab that is open in another window counts as placed, so it stays where the user puts it when it comes back here.
 // Returns the IDs of every tab placed so far, or null when there was none to place.
+/**
+ * @param {number} windowId @param {{order: SavedTab[], tabs: SavedTab[], placed?: string[]}} close
+ * @param {Set<string>} open
+ */
 async function placeBack(windowId, {order, tabs, placed: earlier}, open) {
   const closed = new Set(tabs.map(node => node.id));
   const placed = new Set(earlier);
