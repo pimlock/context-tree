@@ -120,16 +120,16 @@ You stay on the tab you are viewing, unless you had closed that one. If you clic
 | <kbd>Up</kbd>, <kbd>Down</kbd>, <kbd>Page Up</kbd>, <kbd>Page Down</kbd> | Move through the results |
 | <kbd>Enter</kbd> | Choose the highlighted one |
 | <kbd>Command+Enter</kbd> (macOS) / <kbd>Ctrl+Enter</kbd> (Windows/Linux) | **Switch** to a parked context |
-| <kbd>Right</kbd>, at the end of the text | See all actions for a context or tab |
+| <kbd>Right</kbd>, at the end of the text | See all actions for a context, tab or tab group |
 | <kbd>Left</kbd>, at the start of the text | Go back from the actions |
 | <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) | Close the palette. A name or note that you are typing is not saved, but [offered again](https://pimlock.github.io/context-tree/pr-preview/pr-499/guides/names-and-notes.md#text-you-didnt-save) |
 | <kbd>Shift+Tab</kbd>, then <kbd>Enter</kbd> | Go back while you type a name or note |
 | `@`, `>`, `#`, in an empty field | Search contexts, commands or tabs |
 | <kbd>Tab</kbd>, <kbd>Shift+Tab</kbd> | Change what to search. In **All**, see all results of this kind |
 | <kbd>Backspace</kbd>, in an empty field | Search everything |
-| <kbd>Command+X</kbd> (macOS) / <kbd>Ctrl+X</kbd> (Windows/Linux) | Close the tab, or park the open context. With selected text, cut it |
+| <kbd>Command+X</kbd> (macOS) / <kbd>Ctrl+X</kbd> (Windows/Linux) | Close the tab or tab group, or park the open context. With selected text, cut it |
 | <kbd>Command+D</kbd> (macOS) / <kbd>Ctrl+D</kbd> (Windows/Linux) | Duplicate the tab. While moving, take the child tabs along or not |
-| <kbd>Command+E</kbd> (macOS) / <kbd>Ctrl+E</kbd> (Windows/Linux) or <kbd>F2</kbd> | Rename the tab or context |
+| <kbd>Command+E</kbd> (macOS) / <kbd>Ctrl+E</kbd> (Windows/Linux) or <kbd>F2</kbd> | Rename the tab, tab group or context |
 | <kbd>Command+I</kbd> (macOS) / <kbd>Ctrl+I</kbd> (Windows/Linux) | Add or edit its note |
 | <kbd>Command+Shift+M</kbd> (macOS) / <kbd>Ctrl+Shift+M</kbd> (Windows/Linux) | **Move to…** |
 | <kbd>Command+B</kbd> (macOS) / <kbd>Ctrl+B</kbd> (Windows/Linux) | Search **Bookmarks** too, or not |
