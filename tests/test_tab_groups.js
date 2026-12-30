@@ -216,6 +216,7 @@ test("a failed move puts the group back", async () => {
   const groupId = await group("G", ["b", "c"]);
   await request("group.note.set", {groupId, note: "Kept"});
   firefox.fault.storageSet = values => "contexts.v1" in values;
+  background.expectReports("openContext: save the window's name: Error: Simulated storageSet failure");
   const reply = await background.request("group.move", {windowId, groupId, contextId: "away"});
   assert.equal(reply.ok, false);
   firefox.fault.storageSet = null;

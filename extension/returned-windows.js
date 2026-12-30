@@ -412,9 +412,9 @@ async function saveReturnedContexts() {
   if (!empty && !returningWindows.size) return;
   for (const {id, contextId} of await openWindows()) {
     // A window can close at any moment. The others are still saved.
-    await saveReturnedWindow(id, contextId).catch(() => {});
+    await saveReturnedWindow(id, contextId).catch(reportUnlessGone("saveReturnedContexts: a window"));
   }
-  await saveMovedTabs().catch(() => {});
+  await saveMovedTabs().catch(reportUnlessGone("saveReturnedContexts: moved tabs"));
 }
 
 // At most one check waits in the queue, however many tabs change at once.
@@ -426,7 +426,7 @@ function checkReturnedContexts() {
   void serialize(() => {
     returnedCheckQueued = false;
     return saveReturnedContexts();
-  }).catch(() => {});
+  }).catch(reportUnlessGone("checkReturnedContexts"));
 }
 
 const closedTabIds = new Set();
@@ -439,7 +439,7 @@ function noteReturnedTabClosed(windowId, id) {
       const ids = new Set(closedTabIds);
       closedTabIds.clear();
       return forgetUnopenedTabs(ids);
-    }).catch(() => {});
+    }).catch(reportUnlessGone("noteReturnedTabClosed"));
   }
   const watch = returningWindows.get(windowId);
   if (!watch) return;

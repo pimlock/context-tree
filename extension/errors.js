@@ -259,3 +259,53 @@ function errorReply(error) {
       Object.hasOwn(ERROR_MESSAGES, error.code) && {code: error.code, params: error.params ?? []}),
   };
 }
+
+// What Firefox and Chrome answer when a tab, a window, a group, a container or a closed tab's entry is gone, when no page
+// listens, or when the browser is busy with the tab. Such a call can fail at any moment, and the background goes on. Any
+// other message is reported. tests/test_background_errors.js has the place of each in the browsers' code.
+const GONE_ERRORS = [
+  /^Invalid tab ID: -?\d+$/,
+  /^Invalid window ID: -?\d+$/,
+  /^No group with id: -?\d+\.?$/,
+  /^Could not establish connection\. Receiving end does not exist\.$/,
+  /^Could not restore object using sessionId \S+\.$/,
+  /^Could not find closed (tab|window) using sessionId \S+\.$/,
+  /^Invalid contextual identity: \S+$/,
+  // Firefox's own code failed. It does for a tab that is on its way to a new window.
+  /^An unexpected error occurred$/,
+  /^No (tab|window) with id: -?\d+\.$/,
+  /^Tabs cannot be edited right now \(user may be dragging a tab\)\.$/,
+  /^Invalid session id: "[^"]*"\.$/,
+];
+
+function isGoneError(error) {
+  const message = error?.message;
+  return typeof message === "string" && GONE_ERRORS.some(pattern => pattern.test(message));
+}
+
+const REPORTED_ERROR_LIMIT = 50;
+// The newest errors that the background did not expect. Only in memory: an error can hold an address or a title.
+const reportedErrors = [];
+let reportedErrorCount = 0;
+
+// `where` says in a few words what failed.
+function reportError(where, error) {
+  console.error(`Context Tree: ${where}:`, error);
+  const text = String(error);
+  reportedErrors.push({
+    where,
+    error: text === "[object Object]" && typeof error.message === "string" ? error.message : text,
+    stack: typeof error?.stack === "string" ? error.stack : null,
+  });
+  if (reportedErrors.length > REPORTED_ERROR_LIMIT) reportedErrors.shift();
+  reportedErrorCount++;
+}
+
+// For a promise's catch: goes on with `value` as if nothing had failed, and reports the error unless it says that
+// something is gone.
+function reportUnlessGone(where, value) {
+  return error => {
+    if (!isGoneError(error)) reportError(where, error);
+    return value;
+  };
+}

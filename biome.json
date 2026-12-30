@@ -480,7 +480,12 @@
           "lacksAddress",
           "CONTEXTS_FILE",
           "isOtherAddonPage",
-          "watchStorage"
+          "watchStorage",
+          "isGoneError",
+          "reportError",
+          "reportUnlessGone",
+          "reportedErrors",
+          "reportedErrorCount"
         ]
       }
     },

@@ -408,6 +408,9 @@ for (const moment of ["the target window closes", "the background stops", "Firef
   });
 }
 
+// The storage goes on failing, so the auto-save after the test's end reports it.
+const LATER_SAVE = "saveChangedWindows: Error: Simulated storageSet failure";
+
 test("a move that fails brings both tabs back together", async () => {
   const {firefox, background, windowId, otherId, strip} = setup(letters, {
     splits: [["b", "c"]],
@@ -415,6 +418,7 @@ test("a move that fails brings both tabs back together", async () => {
     live: ["home", "trip"],
   });
   firefox.fault.storageSet = values => "contexts.v1" in values;
+  background.allowReports(LATER_SAVE);
   const reply = await background.request("tab.move", {windowId, tabIds: ["b"], contextId: "trip"});
   assert.equal(reply.ok, false);
   assert.equal(strip(), "a [b c] d e f");

@@ -94,6 +94,9 @@ test("moving a branch to a parked context opens it and saves both trees", async 
   ]);
 });
 
+// The storage goes on failing, so the auto-save after the test's end reports it.
+const LATER_SAVE = "saveChangedWindows: Error: Simulated storageSet failure";
+
 const failures = {
   "a native tab move": (h, source) => {
     let moves = 0;
@@ -102,6 +105,7 @@ const failures = {
   },
   "saving the moved trees": h => {
     h.firefox.fault.storageSet = values => "contexts.v1" in values;
+    h.allowReports(LATER_SAVE);
     return /Simulated storageSet failure/;
   },
 };
@@ -1999,6 +2003,7 @@ test("a failed move to a new context puts the tabs back and removes the new wind
   const source = windowOf(h, "work");
   const before = h.firefox.windowTabs(source).map(t => [t.id, t.index]);
   h.firefox.fault.storageSet = values => "contexts.v1" in values;
+  h.allowReports(LATER_SAVE);
   const reply = await h.request("tab.move", {
     windowId: source,
     newContextName: "Reading",
@@ -2177,6 +2182,9 @@ test("a failed context.create removes its window and saves nothing", async () =>
     live: ["work"],
   });
   h.firefox.fault.setWindowValue = () => true;
+  h.expectReports("closeOwnWindow: unbind: Error: Simulated setWindowValue failure");
+  // After the test's end the window's values still can't be stored.
+  h.allowReports(/^(storeClosedByUser|nameWindow|currentOrigin): Error: Simulated setWindowValue failure$/);
   const reply = await h.request("context.create", {name: "Errands"});
   assert.equal(reply.ok, false);
   assert.equal(h.firefox.windows.size, 1);
@@ -2492,6 +2500,7 @@ test("a failed placed targetWindowId move rolls back tabs, links, placeholder, a
   const dest = windowOf(h, "later");
   const beforeSource = h.firefox.windowTabs(source).map(t => [t.id, t.index]);
   h.firefox.fault.storageSet = values => "contexts.v1" in values;
+  h.allowReports(LATER_SAVE);
 
   const reply = await h.request("tab.move", {
     windowId: source,

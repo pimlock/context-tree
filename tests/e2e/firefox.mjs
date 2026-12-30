@@ -311,6 +311,31 @@ export async function launch({
       if (extensionErrors) await extensionErrors.flush();
     },
 
+    /**
+     * The errors that the background reported since it started, as it answers error.list: `{total, errors}`. Asked from
+     * a page of the extension that is open, or else from a new one. Null for an extension without that request.
+     */
+    async reportedErrors() {
+      const ask = page => page.evaluate(() => browser.runtime.sendMessage({v: 1, method: "error.list"}));
+      const {result} = await browser.connection.send("browsingContext.getTree", {maxDepth: 0});
+      let reply;
+      for (const info of result.contexts.filter(context => context.url.startsWith(base))) {
+        // The page can be closing, or still loading.
+        reply = await pageOfContext(browser, info)
+          .then(ask)
+          .catch(() => undefined);
+        if (reply) break;
+      }
+      if (!reply) {
+        const page = await session.openExtensionPage("analytics.html");
+        reply = await ask(page);
+        await page.close();
+      }
+      if (reply.ok) return reply.result;
+      if (reply.code === "unknownMethod") return null;
+      throw new Error(`error.list: ${reply.error}`);
+    },
+
     /** Runs a JavaScript expression in Firefox's chrome scope and returns its value (a string, number, boolean). */
     inFirefox,
 

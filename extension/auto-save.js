@@ -133,7 +133,7 @@ function scheduleAutoSave() {
   autoSaveTimer = setTimeout(
     () => {
       autoSaveTimerAt = Infinity;
-      void serialize(() => saveChangedWindows(due)).catch(() => {});
+      void serialize(() => saveChangedWindows(due)).catch(reportUnlessGone("auto-save"));
     },
     Math.max(0, due - Date.now()),
   );
@@ -150,7 +150,8 @@ async function saveChangedWindows(due) {
     const isWritten = await saveOpenContexts(windowIds);
     // Without a write it was slow only because the computer is busy, and waiting would leave a new page unsaved for longer.
     if (isWritten) autoSaveRestsUntil = Date.now() + (Date.now() - started) * AUTO_SAVE_REST;
-  } catch {
+  } catch (error) {
+    if (!isGoneError(error)) reportError("saveChangedWindows", error);
     // For example a full disk. The windows are saved with a later change, or tried again after a while.
     for (const id of windowIds) noteWindowChange(id, true);
   }
@@ -158,7 +159,7 @@ async function saveChangedWindows(due) {
 
 function closedByUser(windowId) {
   if (!userClosedTabs.has(windowId)) {
-    const value = key => browser.sessions.getWindowValue(windowId, key).catch(() => null);
+    const value = key => browser.sessions.getWindowValue(windowId, key).catch(reportUnlessGone("closedByUser", null));
     const read = ([ids, times]) => ({
       times: new Map((ids ?? []).map(id => [id, times?.[id] ?? 0])),
       isKept: Array.isArray(ids),
@@ -173,7 +174,7 @@ async function tabsMovedFrom(windowId) {
   if (!movedTabIds.has(windowId)) movedTabIds.set(windowId, new Set());
   const moved = movedTabIds.get(windowId);
   if (!movedTabsRead.has(windowId)) {
-    const read = browser.sessions.getWindowValue(windowId, MOVED_KEY).catch(() => null);
+    const read = browser.sessions.getWindowValue(windowId, MOVED_KEY).catch(reportUnlessGone("tabsMovedFrom", null));
     movedTabsRead.set(
       windowId,
       read.then(ids => {
@@ -187,7 +188,7 @@ async function tabsMovedFrom(windowId) {
 
 async function storeMovedTabs(windowId) {
   const moved = await tabsMovedFrom(windowId);
-  await browser.sessions.setWindowValue(windowId, MOVED_KEY, [...moved]).catch(() => {});
+  await browser.sessions.setWindowValue(windowId, MOVED_KEY, [...moved]).catch(reportUnlessGone("storeMovedTabs"));
 }
 
 // Context Tree is about to move these tabs ({id, tabId}) out of a window of the context, in several steps. One that is
@@ -309,7 +310,8 @@ function isClosedByUser({times}, {id, reopenedAt}) {
 }
 
 async function storeClosedByUser(windowId, {times}) {
-  const store = (key, value) => browser.sessions.setWindowValue(windowId, key, value).catch(() => {});
+  const store = (key, value) =>
+    browser.sessions.setWindowValue(windowId, key, value).catch(reportUnlessGone("storeClosedByUser"));
   await Promise.all([store(CLOSED_KEY, [...times.keys()]), store(CLOSED_TIMES_KEY, Object.fromEntries(times))]);
 }
 
@@ -357,7 +359,7 @@ async function withReopened(windowId, tabs, open, readAt) {
 }
 
 async function contextIdOf(windowId) {
-  return browser.sessions.getWindowValue(windowId, WINDOW_KEY).catch(() => undefined);
+  return browser.sessions.getWindowValue(windowId, WINDOW_KEY).catch(reportUnlessGone("contextIdOf"));
 }
 
 // Returns whether it stored anything.
@@ -396,7 +398,8 @@ async function saveOpenContexts(windowIds) {
       const readAt = Date.now();
       const {tabs, groups} = (await liveContext(windowId)).live;
       if (tabs.length) live.push({windowId, contextId, tabs, groups, readAt});
-    } catch {
+    } catch (error) {
+      if (!isGoneError(error)) reportError("saveOpenContexts: read a window", error);
       // It closed meanwhile, or it changes too fast to be read.
       noteWindowChange(windowId, true);
     }
@@ -436,7 +439,9 @@ async function saveOpenContexts(windowIds) {
   if (changed) {
     for (const {windowId} of live) {
       // Its tabs disappeared while they were read. The context keeps what it had. The other windows are read again.
-      const isOpen = !closingWindows.has(windowId) && (await browser.windows.get(windowId).catch(() => null));
+      const isOpen =
+        !closingWindows.has(windowId) &&
+        (await browser.windows.get(windowId).catch(reportUnlessGone("saveOpenContexts: look for the window", null)));
       if (!isOpen) {
         for (const other of live) if (other.windowId !== windowId) noteWindowChange(other.windowId);
         return false;
@@ -462,7 +467,9 @@ async function saveOpenContexts(windowIds) {
 
 // Decides whether a window that was not saved before, in this run of the background, is its context's current one.
 async function compareWindow(windowId, context, isFirst) {
-  const known = await browser.sessions.getWindowValue(windowId, NAMES_KEY).catch(() => null);
+  const known = await browser.sessions
+    .getWindowValue(windowId, NAMES_KEY)
+    .catch(reportUnlessGone("compareWindow: read the names", null));
   const names = known ?? [];
   const {window} = context;
   const isNamed = Boolean(window) && window.savedAt === context.savedAt;
@@ -496,12 +503,17 @@ async function compareWindow(windowId, context, isFirst) {
   if (isCurrent && !names.length) await nameWindow(windowId, []);
   // Firefox can bring back a window twice, for example with Restore Previous Session. Only one of them keeps the name. A
   // window without any that is an older one stays that: an empty list says so.
-  if (!isCurrent && (isSame || !known)) await browser.sessions.setWindowValue(windowId, NAMES_KEY, []).catch(() => {});
+  if (!isCurrent && (isSame || !known))
+    await browser.sessions
+      .setWindowValue(windowId, NAMES_KEY, [])
+      .catch(reportUnlessGone("compareWindow: store the names"));
   // Firefox can have crashed before it stored the last changes. Since 0.31.0 a context has a name for its window, and is
   // saved right after each change, so without a time it is not the older one.
   if (!isCurrent || !context.tabs?.length) return;
   await keepNewerEdits(windowId, context, {keepsText: Boolean(window), isSameTab: true});
-  await keepNewerGroups(windowId, context, await windowTree(windowId)).catch(() => {});
+  await keepNewerGroups(windowId, context, await windowTree(windowId)).catch(
+    reportUnlessGone("compareWindow: keep newer groups"),
+  );
 }
 
 // Gives the window's tabs the names, notes and folding that the context has for them, where those are newer.
@@ -597,7 +609,9 @@ async function isOlderWindow(windowId, context) {
   if (!context.tabs.length || !window) return false;
   const known = savedWindows.get(windowId);
   const isKnown = known?.contextId === context.id;
-  const names = isKnown ? known.names : await browser.sessions.getWindowValue(windowId, NAMES_KEY).catch(() => null);
+  const names = isKnown
+    ? known.names
+    : await browser.sessions.getWindowValue(windowId, NAMES_KEY).catch(reportUnlessGone("isOlderWindow", null));
   // 0.30.0 can have opened the window, after going back to it. It then has no name, and can be the newer one.
   if (!names?.length) return false;
   if (isKnown) return !known.isCurrent;
@@ -729,7 +743,7 @@ function currentWindow(contextId) {
 async function nameWindow(windowId, names) {
   const name = crypto.randomUUID();
   Object.assign(savedWindows.get(windowId), {name, names: [...names, name]});
-  await browser.sessions.setWindowValue(windowId, NAMES_KEY, [...names, name]).catch(() => {});
+  await browser.sessions.setWindowValue(windowId, NAMES_KEY, [...names, name]).catch(reportUnlessGone("nameWindow"));
 }
 
 // The context with the name of its current window, for the write that saves it. Without an open one it keeps the last
@@ -800,16 +814,16 @@ async function takeFirstLook(node) {
   const {tabId} = node;
   // A tab that Firefox brings back is blank until its page loads.
   if (firstLooks.has(tabId) || isBlankTab(node)) return;
-  const stored = await readFirstLook(tabId).catch(() => null);
+  const stored = await readFirstLook(tabId).catch(reportUnlessGone("takeFirstLook: read", null));
   const usedAt = earlierUses.get(tabId) ?? node.lastUsedAt ?? 0;
   const salt = crypto.randomUUID();
   const look = stored ?? {page: await pageHash(salt, node.url), salt, pinned: node.pinned === true, usedAt};
   firstLooks.set(tabId, look);
-  if (!stored) await writeFirstLook(tabId, look).catch(() => {});
+  if (!stored) await writeFirstLook(tabId, look).catch(reportUnlessGone("takeFirstLook: write"));
 }
 
 async function forgetFirstLook(tabId) {
-  if (firstLooks.delete(tabId)) await writeFirstLook(tabId, null).catch(() => {});
+  if (firstLooks.delete(tabId)) await writeFirstLook(tabId, null).catch(reportUnlessGone("forgetFirstLook"));
 }
 
 function sourcesOf(contextId) {

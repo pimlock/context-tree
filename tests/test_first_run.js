@@ -209,6 +209,7 @@ test("progress survives a restart, and a failed write leaves the command's resul
   const h = await start({storage: {[KEY]: {done: ["name"]}}});
   const [one, two] = await h.tree();
   h.firefox.fault.storageSet = values => KEY in values;
+  h.expectReports("noteFirstRun: Error: Simulated storageSet failure");
   const place = {windowId: h.windowId, tabId: two.id, targetId: one.id, position: "before"};
   assert.equal((await h.request("tab.place", place)).ok, true);
   assert.deepEqual(done(h), ["name"]);

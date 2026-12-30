@@ -7,23 +7,23 @@
 // Whether nobody has done anything with a blank tab. Just after it opens it loads for a moment, and so does an address
 // that the user has typed there.
 async function isUnusedBlank(tabId, waitMs = 1000) {
-  const tab = await browser.tabs.get(tabId).catch(() => null);
+  const tab = await browser.tabs.get(tabId).catch(reportUnlessGone("isUnusedBlank", null));
   if (!tab) return false;
   if ((tab.status === "loading" || awaitsSite(tab)) && NEW_TAB_URLS.has(tab.url)) {
     if (waitMs <= 0) return false;
     await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
     return isUnusedBlank(tabId, waitMs - ADDRESS_POLL_MS);
   }
-  const {label, note} = (await readTabNode(tab).catch(() => null)) ?? {};
+  const {label, note} = (await readTabNode(tab).catch(reportUnlessGone("isUnusedBlank: read the node", null))) ?? {};
   // Looked at last, right before it closes.
-  const latest = await browser.tabs.get(tabId).catch(() => null);
+  const latest = await browser.tabs.get(tabId).catch(reportUnlessGone("isUnusedBlank: look again", null));
   return latest !== null && isUntouchedBlank(latest, {url: latest.url, label, note});
 }
 
 // Closes a blank tab, unless it was used. Returns whether it is gone.
 async function closeOwnBlank(tabId) {
-  if (await isUnusedBlank(tabId)) await browser.tabs.remove(tabId).catch(() => {});
-  return !(await browser.tabs.get(tabId).catch(() => null));
+  if (await isUnusedBlank(tabId)) await browser.tabs.remove(tabId).catch(reportUnlessGone("closeOwnBlank"));
+  return !(await browser.tabs.get(tabId).catch(reportUnlessGone("closeOwnBlank: look for the tab", null)));
 }
 
 // Closes a window whose last tab has just closed, if it is still there: when browser.tabs.closeWindowWithLastTab is false,
@@ -35,14 +35,14 @@ async function closeEmptiedWindow(windowId, before, canWait = false) {
   if (others.length) return false;
   if (!(await isUnusedBlank(tab.id))) return !before.has(tab.id) && closeNewTabPage(windowId, tab.id, canWait);
   if ((await browser.tabs.query({windowId})).length > 1) return false;
-  await browser.windows.remove(windowId).catch(() => {});
+  await browser.windows.remove(windowId).catch(reportUnlessGone("closeEmptiedWindow"));
   return true;
 }
 
 // The tabs with these IDs, in that order, if the window has no others and nobody has done anything with them. Otherwise null.
 async function untouchedTabs(windowId, ids) {
   const [tabId] = ids;
-  const {label, note} = (await readTabNode({id: tabId, windowId}).catch(() => null)) ?? {};
+  const {label, note} = (await readTabNode({id: tabId, windowId}).catch(reportUnlessGone("untouchedTabs", null))) ?? {};
   const tabs = new Map((await browser.tabs.query({windowId})).map(tab => [tab.id, tab]));
   const isTouched = tab => !tab || tab.pinned || tab.groupId > 0;
   const found = ids.map(id => tabs.get(id));
@@ -71,7 +71,9 @@ async function closeNewTabPage(windowId, tabId, canWait) {
   const closedBefore = new Set((await browser.sessions.getRecentlyClosed()).map(closedSessionId));
   const opened = [];
   const open = async options => {
-    const tab = await browser.tabs.create({windowId, active: false, ...options}).catch(() => null);
+    const tab = await browser.tabs
+      .create({windowId, active: false, ...options})
+      .catch(reportUnlessGone("closeNewTabPage: open a tab", null));
     if (tab) opened.push(tab.id);
     return tab?.id;
   };
@@ -102,7 +104,7 @@ async function closeNewTabPage(windowId, tabId, canWait) {
   const isUnseen = async () => (await focusedWindowId()) !== windowId;
   void compare(60000, 500, isUnseen)
     .then(found => serialize(async () => close((await isUnseen()) ? found : undefined)))
-    .catch(() => {});
+    .catch(reportUnlessGone("closeNewTabPage: after the pages loaded"));
   return false;
 }
 
@@ -116,11 +118,11 @@ async function closeComparedTabs(windowId, tabId, {page, opened, open, look, isS
     const tab = blankId && (await look())?.[0];
     if (tab?.url === page && isShown(tab)) {
       pages.unshift(tabId);
-      await browser.tabs.remove(pages).catch(() => {});
+      await browser.tabs.remove(pages).catch(reportUnlessGone("closeComparedTabs: close the pages"));
       const isUnused = await isUnusedBlank(blankId);
       const [last, ...others] = await browser.tabs.query({windowId});
       if (isUnused && !others.length && isUntouchedBlank(last, last)) {
-        await browser.windows.remove(windowId).catch(() => {});
+        await browser.windows.remove(windowId).catch(reportUnlessGone("closeComparedTabs: close the window"));
         return true;
       }
     }
@@ -129,10 +131,10 @@ async function closeComparedTabs(windowId, tabId, {page, opened, open, look, isS
   // The user has come between. Firefox offers to reopen pages that have closed.
   const urls = new Set(left.map(({url}) => url).concat(page ?? []));
   for (const {id} of left) {
-    if (pages.includes(id)) await browser.tabs.remove(id).catch(() => {});
+    if (pages.includes(id)) await browser.tabs.remove(id).catch(reportUnlessGone("closeComparedTabs: close a page"));
     else if ((await browser.tabs.query({windowId})).length > 1) await closeOwnBlank(id);
   }
-  void forgetClosedPages(windowId, urls, closedBefore).catch(() => {});
+  void forgetClosedPages(windowId, urls, closedBefore).catch(reportUnlessGone("closeComparedTabs: forget pages"));
   return false;
 }
 
@@ -154,7 +156,7 @@ async function forgetClosedPages(windowId, urls, before, waitMs = 500) {
 // opened in it, `pages`, which are still saved. With something of the user's in it, the window stays, without a context.
 async function closeOwnWindow(windowId, {blankId, pages = []}) {
   // First, so that its tabs don't count as closed by the user.
-  await browser.sessions.setWindowValue(windowId, WINDOW_KEY, "").catch(() => {});
+  await browser.sessions.setWindowValue(windowId, WINDOW_KEY, "").catch(reportUnlessGone("closeOwnWindow: unbind"));
   savedWindows.delete(windowId);
   returningWindows.delete(windowId);
   const here = new Set((await browser.tabs.query({windowId})).map(tab => tab.id));

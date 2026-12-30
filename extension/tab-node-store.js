@@ -122,7 +122,7 @@ function readNewTabNode(tab, openedBefore = id => id < tab.id) {
     await askTabNode(tab);
   };
   const read = (async () => {
-    await ask().catch(() => {});
+    await ask().catch(reportUnlessGone("readNewTabNode: ask"));
     // A write has been before it otherwise, and settleNewTab brings the two together.
     if (!isFirefoxValue(tab.id)) return;
     undecidedTabs.delete(tab.id);
@@ -133,7 +133,7 @@ function readNewTabNode(tab, openedBefore = id => id < tab.id) {
     copySources.set(tab.id, source);
     await writeTabNode(tab.id, copiedNode(cachedTabNode(tab.id), openedAt));
   })()
-    .catch(() => {})
+    .catch(reportUnlessGone("readNewTabNode"))
     .finally(() => firstReads.delete(tab.id));
   firstReads.set(tab.id, read);
 }
@@ -205,7 +205,7 @@ async function writeTabNode(tabId, fields) {
   if (assignedTabIds.get(tabId) === value.id) assignedTabIds.delete(tabId);
   // Nothing changes these objects, so both can be the same one.
   if (latest) entry.value = value;
-  browser.runtime.sendMessage({tabNodeChanged: tabId}).catch(() => {});
+  browser.runtime.sendMessage({tabNodeChanged: tabId}).catch(reportUnlessGone("writeTabNode: tell the pages"));
   const changed = ["id", "parentId", "folded", "label", "note"].filter(key => previous && previous[key] !== value[key]);
   if (previous && !changed.length) return;
   for (const watcher of tabNodeWatchers) watcher(tabId, entry.windowId, changed);
@@ -296,7 +296,9 @@ async function finishTabNodeMove(tabId, newWindowId) {
     while (movedTabs.size) {
       const over = await finishedMoves();
       for (const id of over) movedTabs.delete(id);
-      for (const id of over) if (undecidedTabs.has(id) || overdueTabs.has(id)) void askNewTabValue(id).catch(() => {});
+      for (const id of over)
+        if (undecidedTabs.has(id) || overdueTabs.has(id))
+          void askNewTabValue(id).catch(reportUnlessGone("finishTabNodeMove: ask"));
       // In the queue no other write is under way, so the cache has the newest value.
       if (over.length) await serialize(() => Promise.all(over.map(storeCachedTabNode)));
       else await new Promise(resolve => setTimeout(resolve, MOVE_POLL_MS));
@@ -313,7 +315,7 @@ async function finishedMoves() {
   const listed = new Map(
     await Promise.all(
       windowIds.map(async windowId => {
-        const tabs = await browser.tabs.query({windowId}).catch(() => []);
+        const tabs = await browser.tabs.query({windowId}).catch(reportUnlessGone("finishedMoves", []));
         return [windowId, new Set(tabs.map(tab => tab.id))];
       }),
     ),
@@ -333,7 +335,7 @@ async function storeCachedTabNode(tabId) {
   if (isUndecided(tabId)) await settleNewTab(tabId);
   if (undecidedTabs.has(tabId)) return;
   const value = cachedTabNode(tabId);
-  if (value) await browser.sessions.setTabValue(tabId, TAB_KEY, value).catch(() => {});
+  if (value) await browser.sessions.setTabValue(tabId, TAB_KEY, value).catch(reportUnlessGone("storeCachedTabNode"));
 }
 
 // Stores the values of tabs again that a call to Firefox has just sent to another window. Called right behind that call,
@@ -343,7 +345,7 @@ async function storeCachedTabNode(tabId) {
 function storeMovedValues(tabIds) {
   for (const tabId of tabIds) {
     const value = isUndecided(tabId) ? undefined : cachedTabNode(tabId);
-    if (value) browser.sessions.setTabValue(tabId, TAB_KEY, value).catch(() => {});
+    if (value) browser.sessions.setTabValue(tabId, TAB_KEY, value).catch(reportUnlessGone("storeMovedValues"));
   }
 }
 

@@ -446,6 +446,7 @@ test("a failed save does not forget that the user closed a tab", async () => {
   const {h, opened, remove} = await withAutoSaved(["one"]);
   const {storageSet} = h.firefox.fault;
   h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+  h.expectReports("saveChangedWindows: Error: Simulated storageSet failure");
   await remove(opened[0]);
   await pass(h, 1000);
   assert.deepEqual(urls(h), [...SAVED, "one"]);
@@ -4457,6 +4458,7 @@ test("a save that fails is tried again", async () => {
   const h = await settled(setup());
   const {storageSet} = h.firefox.fault;
   h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+  h.expectReports("saveChangedWindows: Error: Simulated storageSet failure");
   await open(h, page("new"));
   await pass(h, 1000);
   h.firefox.fault.storageSet = storageSet;

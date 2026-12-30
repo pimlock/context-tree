@@ -22,7 +22,7 @@ const plain = value => (value === undefined ? undefined : JSON.parse(JSON.string
 function store(specs = [{url: "https://example.com/a", metadata: node("a")}]) {
   const firefox = createFirefox();
   const {windowId, tabIds} = firefox.openWindow(specs);
-  const h = loadBackground(firefox, {files: ["context-order.js", "edit-times.js", "tab-node-store.js"]});
+  const h = loadBackground(firefox, {files: ["errors.js", "context-order.js", "edit-times.js", "tab-node-store.js"]});
   const read = async tabId =>
     plain(await h.call("readTabNode", {id: tabId, windowId: firefox.tabs.get(tabId).windowId}));
   return {firefox, h, windowId, tabIds, read};

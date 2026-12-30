@@ -581,6 +581,10 @@ async function contextRevision(tabs, note = "") {
   return (await tokenDigest(JSON.stringify(payload))).slice(0, 16);
 }
 
+// For a context of a batch that may be deleted or archived by now: null then.
+const unlessContextGone = where => error =>
+  error.code === "contextNotFound" ? null : reportUnlessGone(where, null)(error);
+
 // The touched contexts whose touched tabs or context note changed since the batch was submitted, with their current revision.
 async function changedContexts(record) {
   const sameOtherWindowsOf = async (batch, {id, windowId}) => {
@@ -589,7 +593,7 @@ async function changedContexts(record) {
   };
   const changed = [];
   for (const expected of record.touched) {
-    const current = await actionContext(expected.id).catch(() => null);
+    const current = await actionContext(expected.id).catch(unlessContextGone("changedContexts"));
     if (!current) {
       changed.push({id: expected.id, name: expected.name});
     } else if (
@@ -642,7 +646,7 @@ async function finishedContexts(record) {
   const ids = [...new Set(record.steps.flatMap(({operation}) => [operation.contextId, operation.destinationId]))];
   const result = [];
   for (const id of ids.filter(Boolean)) {
-    const current = await actionContext(id).catch(() => null);
+    const current = await actionContext(id).catch(unlessContextGone("finishedContexts"));
     if (!current) continue;
     const tabCount = clientTabs({notes: false}, current.tabs).length;
     result.push({id, revision: await contextRevision(current.tabs, current.note), tabCount});
@@ -699,10 +703,10 @@ async function executeApiAction(record) {
           // A window that closes meanwhile makes the first try fail.
           await removeUnusedContexts(current)
             .catch(() => removeUnusedContexts(current))
-            .catch(() => {});
+            .catch(reportUnlessGone("batch: remove the unused contexts"));
         }
-        await giveCreatedContexts(current).catch(() => {});
-        current.contexts = await finishedContexts(current).catch(() => []);
+        await giveCreatedContexts(current).catch(reportUnlessGone("batch: give the created contexts"));
+        current.contexts = await finishedContexts(current).catch(reportUnlessGone("batch: finished contexts", []));
         current.steps = current.steps.map(({operation, tabs}) => ({operation, tabs}));
       }
       await storeApiAction(current);
@@ -995,7 +999,9 @@ async function cancelForDisconnect(ticket) {
   if (!ticket?.actionId) return;
   const record = await apiAction(ticket.actionId);
   if (record?.onDisconnect === "cancel" && actionState(record) === "pending") {
-    await serialize(() => endApiAction(record.id, "cancelled", record.clientId)).catch(() => {});
+    await serialize(() => endApiAction(record.id, "cancelled", record.clientId)).catch(
+      reportUnlessGone("cancelForDisconnect"),
+    );
   }
 }
 
@@ -1258,7 +1264,9 @@ async function settingsLimit({apiSettings: action, clientId, scopes, autoApprove
     invariant(target?.state === "paired", "clientChanged");
     const allowed = clientScopes(scopes, await contexts(), target.scopes);
     return {scopes: allowed, autoApprove: clientAutoApprove(autoApprove, allowed)};
-  } catch {
+  } catch (error) {
+    // An error with a code is a refusal.
+    if (!error.code) reportError("settingsLimit", error);
     return null;
   }
 }

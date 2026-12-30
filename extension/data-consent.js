@@ -87,7 +87,7 @@ let askingForData;
 async function requireDataConsent(clientName) {
   if (await DataConsent.allowed()) return;
   askingForData ??= DataConsent.askOnce(clientName)
-    .catch(() => {})
+    .catch(reportUnlessGone("requireDataConsent: open Settings"))
     .finally(() => {
       askingForData = undefined;
     });

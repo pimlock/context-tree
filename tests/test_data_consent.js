@@ -227,11 +227,12 @@ test("the name of the tool that asked is shown without direction marks, also one
 });
 
 test("a page that could not open is tried again with the next request", async () => {
-  const {firefox, call, asked} = await harness();
+  const {firefox, h, call, asked} = await harness();
   const {create} = firefox.browser.tabs;
   firefox.browser.tabs.create = async () => {
     throw new Error("No window");
   };
+  h.expectReports("requireDataConsent: open Settings: Error: No window");
   assert.match((await call("context.list")).error.message, REFUSED);
   await settle();
   firefox.browser.tabs.create = create;

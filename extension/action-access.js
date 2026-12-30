@@ -773,7 +773,9 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
               destinationPlaceholder = (await browser.tabs.query({windowId: window.id}))[0].id;
               await browser.sessions.setWindowValue(window.id, WINDOW_KEY, context.id);
             } catch (error) {
-              await closeOwnWindow(window.id, {blankId: destinationPlaceholder}).catch(() => {});
+              await closeOwnWindow(window.id, {blankId: destinationPlaceholder}).catch(
+                reportUnlessGone("action step: close the new window"),
+              );
               throw error;
             }
           } else {

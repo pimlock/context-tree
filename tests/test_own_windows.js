@@ -152,7 +152,10 @@ function places({firefox}) {
   };
 }
 
-const failsAt = (object, method, matches, error = "Disk full") => {
+// With `h`, the saves after it fail too: an auto-save reports that.
+const failsAt = (object, method, matches, h) => {
+  const error = "Disk full";
+  h?.background.allowReports(`saveChangedWindows: Error: ${error}`);
   const call = object[method];
   object[method] = async (...args) => {
     if (matches(...args)) throw new Error(error);
@@ -199,7 +202,7 @@ const SCENARIOS = {
   },
   "creating a context fails": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"]);
+    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"], h);
     h.run = () => h.request("context.create", {name: "New"});
     return h;
   },
@@ -217,7 +220,7 @@ const SCENARIOS = {
   },
   "a move to a new context fails": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"]);
+    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"], h);
     const params = {windowId: h.windowOf("work"), newContextName: "New", tabIds: ["w2"]};
     h.run = () => h.request("tab.move", params);
     return h;

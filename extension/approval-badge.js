@@ -37,7 +37,10 @@ async function updateApprovalBadge() {
   }
   const count = pending.length;
   // An open palette shows it too.
-  if (count !== shownApprovals) browser.runtime.sendMessage({approvalsWaiting: count}).catch(() => {});
+  if (count !== shownApprovals)
+    browser.runtime
+      .sendMessage({approvalsWaiting: count})
+      .catch(reportUnlessGone("updateApprovalBadge: tell the pages"));
   shownApprovals = count;
   const {browserAction} = browser;
   await Promise.all([
@@ -49,7 +52,7 @@ async function updateApprovalBadge() {
 }
 
 function refreshApprovalBadge() {
-  updateApprovalBadge().catch(() => {});
+  updateApprovalBadge().catch(reportUnlessGone("refreshApprovalBadge"));
 }
 
 watchStorage(changes => {

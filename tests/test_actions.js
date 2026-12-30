@@ -29,7 +29,7 @@ function harness({live = [], sourceTabs, destinationTabs, initialTime = Date.now
   const {storage, windows, tabs, fault} = firefox;
   let remainingWrites = Infinity;
   fault.setTabValue = () => --remainingWrites < 0;
-  const {sandbox, socket} = loadBackground(firefox);
+  const {sandbox, socket, expectReports, allowReports} = loadBackground(firefox);
   async function request(method, params = {}) {
     return socket(method, params);
   }
@@ -59,6 +59,9 @@ function harness({live = [], sourceTabs, destinationTabs, initialTime = Date.now
     },
     failBinding: () => {
       fault.setWindowValue = () => true;
+      expectReports("closeOwnWindow: unbind: Error: Simulated setWindowValue failure");
+      // After the test's end the window's values still can't be stored.
+      allowReports(/^(storeClosedByUser|nameWindow|currentOrigin): Error: Simulated setWindowValue failure$/);
     },
     execute: id => request("action.execute", {id, token}),
     expire: () => {
