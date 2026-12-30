@@ -143,32 +143,18 @@ async function storeApiClients(clients) {
   await browser.storage.local.set({[API_CLIENTS_KEY]: live});
 }
 
-// The client a token belongs to. A protocol 2 read-only pairing still works as a read-only client.
+// The client a token belongs to.
 async function apiClient(auth) {
   invariant(typeof auth === "string" && REVIEW_DIGEST.test(auth), "apiUnauthorized");
   const digest = await tokenDigest(auth);
   const client = Object.values(await apiClients()).find(item => item.digest === digest && liveClient(item));
-  if (client) return client;
-  const {grant} = await reviewAccess();
-  invariant(grant?.digest === digest, "apiUnauthorized");
-  return {
-    id: "legacy",
-    name: "Read-only client",
-    state: "paired",
-    digest,
-    scopes: {
-      allContexts: grant.allContexts === true,
-      contextIds: grant.contextIds ?? [],
-      notes: grant.includeNotes === true,
-      parked: grant.includeSaved === true,
-      write: false,
-    },
-  };
+  invariant(client, "apiUnauthorized");
+  return client;
 }
 
 // What the client may do now: its own access, or everything while Settings approves everything automatically.
 async function currentAccess(client) {
-  if (client?.state !== "paired" || client.id === "legacy" || !activeActionPolicy(await actionPolicy())) return client;
+  if (client?.state !== "paired" || !activeActionPolicy(await actionPolicy())) return client;
   return {...client, scopes: {allContexts: true, contextIds: [], notes: true, parked: true, write: true}};
 }
 
@@ -266,7 +252,7 @@ async function pairClient({name: given, digest, write}, auth) {
     digest,
     state: "pending",
     write: write === true,
-    ...(replaces && replaces.id !== "legacy" && {replaces: replaces.id}),
+    ...(replaces && {replaces: replaces.id}),
     createdAt: Date.now(),
     expiresAt: Date.now() + API_PAIR_MS,
   };

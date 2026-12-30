@@ -1,6 +1,5 @@
 "use strict";
 
-let actionRequestId;
 let actionUpdating = false;
 let actionExpiry;
 let actionWindowId;
@@ -111,21 +110,14 @@ function lostTabsWarning({lost, id}) {
 
 async function renderActionSettings() {
   const revision = ++actionSettingsRevision;
-  const [record, policy, grant] = await Promise.all([
-    callActionSettings("status"),
-    callActionSettings("policy"),
-    callActionSettings("window-status"),
-  ]);
+  const [policy, grant] = await Promise.all([callActionSettings("policy"), callActionSettings("window-status")]);
   if (revision !== actionSettingsRevision) return;
   const approvalsDisabled = policy?.enabled === true;
   actionPolicyId = policy?.id ?? null;
   approveEverything.checked = approvalsDisabled;
   approveEverything.disabled = false;
   document.getElementById("approve-everything-warning").hidden = !approvalsDisabled;
-  const details = document.getElementById("action-details");
-  const approve = document.getElementById("action-approve");
   const approveWindow = document.getElementById("action-approve-window");
-  const reject = document.getElementById("action-reject");
   const state = document.getElementById("action-state");
   clearTimeout(actionExpiry);
   const activeWindow = !approvalsDisabled && grant?.expiresAt > Date.now();
@@ -133,40 +125,13 @@ async function renderActionSettings() {
   actionWindowId = activeWindow ? grant.id : undefined;
   if (activeWindow) {
     const until = formatDate(grant.expiresAt, {timeStyle: "medium"});
-    document.getElementById("action-window-state").textContent =
-      grant.scope === "all-clients" ? t("actionWindowStateAll", until) : t("actionWindowStateClient", until);
+    document.getElementById("action-window-state").textContent = t("actionWindowStateAll", until);
   }
-  details.replaceChildren();
-  const pending = !approvalsDisabled && record?.state === "pending" && record.expiresAt > Date.now();
   const canApproveWindow = !approvalsDisabled && !activeWindow;
-  details.hidden = !pending;
-  approve.hidden = true;
   approveWindow.disabled = actionUpdating;
   document.getElementById("action-window-row").hidden = !canApproveWindow;
-  reject.hidden = true;
-  actionRequestId = undefined;
-  state.className = pending ? "status-panel" : "status-panel idle";
-  if (!pending) {
-    state.textContent = approvalsDisabled ? t("actionPromptsDisabled") : t("actionNonePending");
-    if (activeWindow) actionExpiry = setTimeout(refreshActionSettings, Math.max(0, grant.expiresAt - Date.now()));
-    return;
-  }
-  actionRequestId = record.id;
-  state.textContent = tp("actionRequestSteps", record.steps.length, record.id);
-  details.append(actionText("p", t("actionCompareCode", record.code)));
-  const warning = lostTabsWarning(record);
-  details.append(...actionStepGroups(record), ...(warning ? [warning] : []));
-  approve.setAttribute("aria-describedby", warning?.id ?? "");
-  details.append(
-    actionText("p", t("actionExpiry", formatDate(record.expiresAt, {timeStyle: "medium"}))),
-    actionText("p", t("actionExpiryNote")),
-  );
-  approve.hidden = false;
-  reject.hidden = false;
-  actionExpiry = setTimeout(
-    refreshActionSettings,
-    Math.max(0, Math.min(record.expiresAt, activeWindow ? grant.expiresAt : Infinity) - Date.now()),
-  );
+  state.textContent = approvalsDisabled ? t("actionPromptsDisabled") : t("actionNonePending");
+  if (activeWindow) actionExpiry = setTimeout(refreshActionSettings, Math.max(0, grant.expiresAt - Date.now()));
 }
 
 function refreshActionSettings() {
@@ -192,9 +157,7 @@ async function changeActionSettings(action) {
     return;
   }
   actionUpdating = true;
-  const buttons = ["action-approve", "action-approve-window", "action-reject", "action-window-revoke"].map(id =>
-    document.getElementById(id),
-  );
+  const buttons = ["action-approve-window", "action-window-revoke"].map(id => document.getElementById(id));
   buttons.forEach(button => {
     button.disabled = true;
   });
@@ -206,18 +169,14 @@ async function changeActionSettings(action) {
         ? {enabled: approveEverything.checked, policyId: actionPolicyId}
         : action === "revoke-window"
           ? {windowId: actionWindowId}
-          : action === "approve-window"
-            ? {scope: "all-clients"}
-            : {id: actionRequestId};
+          : {scope: "all-clients"};
     turningPolicyOn = params.enabled === true;
     await callActionSettings(action, params);
     await turnedPolicyOff;
     await renderActionSettings();
     const messages = {
-      approve: () => t("actionApproved"),
       "approve-window": () => t("actionWindowEnabled"),
       "revoke-window": () => t("actionWindowStopped"),
-      reject: () => t("actionRejected"),
       "set-policy": () => (approveEverything.checked ? t("actionPolicyEnabled") : t("actionPolicyDisabled")),
     };
     status.textContent = messages[action]();
@@ -243,13 +202,11 @@ async function changeActionSettings(action) {
   }
 }
 
-document.getElementById("action-approve").onclick = () => changeActionSettings("approve");
 document.getElementById("action-approve-window").onclick = () => changeActionSettings("approve-window");
 document.getElementById("action-window-revoke").onclick = () => changeActionSettings("revoke-window");
-document.getElementById("action-reject").onclick = () => changeActionSettings("reject");
 approveEverything.onchange = () => changeActionSettings("set-policy");
 watchStorage(changes => {
-  if ((changes["actionAccess.v1"] || changes["actionWindow.v1"] || changes["actionPolicy.v2"]) && !actionUpdating) {
+  if ((changes["actionWindow.v1"] || changes["actionPolicy.v2"]) && !actionUpdating) {
     document.getElementById("action-status").textContent = "";
     refreshActionSettings();
   }

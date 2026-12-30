@@ -3,19 +3,18 @@
 // The approval screen opens in a popup window that belongs to no context, so opening it cannot change the
 // tabs of an action request.
 const assert = require("node:assert/strict");
-const {createHash} = require("node:crypto");
 const {test} = require("node:test");
 const vm = require("node:vm");
-const {createFirefox, loadBackground, source, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, source, tab} = require("./helpers/firefox");
 const {pageContext} = require("./helpers/i18n");
+const {connectHost} = require("./helpers/native");
 
-const token = "a".repeat(64);
-const digest = createHash("sha256").update(token).digest("hex");
+const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
 const moveAll = [{type: "move", source: "Sandboxes", destination: "Research", all: true}];
 const url = path => `moz-extension://test/${path}`;
 const SCREEN = url("options.html#approval-screen");
 
-function harness({live = ["source", "destination"], focus = "source", globals} = {}) {
+async function harness({live = ["source", "destination"], focus = "source", globals} = {}) {
   const firefox = createFirefox({
     live,
     contexts: {
@@ -24,6 +23,14 @@ function harness({live = ["source", "destination"], focus = "source", globals} =
     },
   });
   const background = loadBackground(firefox, {globals});
+  await background.idle();
+  await settle();
+  const host = await connectHost(firefox, background);
+  const client = host.client("Agent", {write: true});
+  await client.pair();
+  const [{id: clientId}] = (await background.message("options.html", {apiSettings: "status"})).result.clients;
+  await background.message("options.html", {apiSettings: "approve-pairing", clientId, scopes: ALL, autoApprove: []});
+  let keys = 0;
   const contextWindow = id => [...firefox.windows.values()].find(win => win.contextId === id);
   if (contextWindow(focus)) contextWindow(focus).focused = true;
   return {
@@ -33,13 +40,14 @@ function harness({live = ["source", "destination"], focus = "source", globals} =
     popups: () => [...firefox.windows.values()].filter(win => win.type === "popup"),
     focused: () => [...firefox.windows.values()].find(win => win.focused),
     contextTabs: id => firefox.windowTabs(contextWindow(id).id).map(item => item.url),
-    async prepare(operations = moveAll) {
-      const reply = await background.socket("action.prepare", {digest, operations});
-      assert.equal(reply.ok, true, reply.error);
-      return reply.result.id;
+    // A batch that waits for the user. Approving it runs it at once.
+    async submit(operations = moveAll) {
+      const idempotencyKey = String(++keys).padStart(32, "0");
+      const reply = await client.call("action.submit", {operations, idempotencyKey});
+      assert.equal(reply.result?.state, "pending", JSON.stringify(reply));
+      return reply.result.actionId;
     },
-    approve: id => background.message("options.html#approval-screen", {actionSettings: "approve", id}),
-    execute: id => background.socket("action.execute", {id, token}),
+    approve: actionId => background.message("options.html#approval-screen", {apiSettings: "approve-action", actionId}),
     // Runs Approve action the way the palette does, in the focused window.
     async open() {
       const elements = new Map();
@@ -76,13 +84,13 @@ function harness({live = ["source", "destination"], focus = "source", globals} =
 }
 
 for (const focus of ["source", "destination"]) {
-  test(`a batch can be approved and executed after Approve action runs in its ${focus} window`, async () => {
-    const h = harness({focus});
-    const id = await h.prepare();
+  test(`a batch can be approved, and runs, after Approve action runs in its ${focus} window`, async () => {
+    const h = await harness({focus});
+    const id = await h.submit();
     assert.equal(await h.open(), "");
     const approved = await h.approve(id);
     assert.equal(approved.ok, true, approved.error);
-    assert.equal((await h.execute(id)).result?.state, "succeeded");
+    assert.equal(approved.result.state, "succeeded");
     assert.deepEqual(h.contextTabs("destination"), [
       "https://example.com/paper",
       "https://example.com/parent",
@@ -91,22 +99,20 @@ for (const focus of ["source", "destination"]) {
   });
 }
 
-test("a real change while the approval screen is open is rejected, before approval and before execution", async () => {
-  for (const approveFirst of [false, true]) {
-    const h = harness();
-    const id = await h.prepare();
-    await h.open();
-    if (approveFirst) assert.equal((await h.approve(id)).ok, true);
-    await h.browser.tabs.create({windowId: h.contextWindow("destination").id, url: "https://example.com/new"});
-    const reply = approveFirst ? await h.execute(id) : await h.approve(id);
-    assert.equal(reply.ok, false);
-    assert.match(reply.error, /Tabs changed in "Research"/);
-    assert.equal(h.contextTabs("source").length, 2);
-  }
+test("a real change while the approval screen is open is rejected", async () => {
+  const h = await harness();
+  const id = await h.submit();
+  await h.open();
+  await h.browser.tabs.create({windowId: h.contextWindow("source").id, url: "https://example.com/new"});
+  const reply = await h.approve(id);
+  assert.equal(reply.ok, false);
+  assert.match(reply.error, /Tabs changed in "Sandboxes"/);
+  assert.equal(h.contextTabs("source").length, 3);
+  assert.equal(h.contextTabs("destination").length, 1);
 });
 
 test("opening it again focuses the same window without reloading it, also while it loads or is minimized", async () => {
-  const h = harness();
+  const h = await harness();
   const {create} = h.browser.windows;
   h.browser.windows.create = async options => {
     const win = await create(options);
@@ -128,7 +134,7 @@ test("opening it again focuses the same window without reloading it, also while 
 });
 
 test("a screen restored with the browser session is focused, and other popup windows are left alone", async () => {
-  const h = harness();
+  const h = await harness();
   const restored = await h.browser.windows.create({url: SCREEN, type: "popup"});
   const other = await h.browser.windows.create({url: "moz-extension://other/options.html", type: "popup"});
   await h.open();
@@ -140,8 +146,8 @@ test("a screen restored with the browser session is focused, and other popup win
 });
 
 test("closing the window while it loads, when Firefox never settles windows.create, does not block it", async () => {
-  const h = harness();
-  const id = await h.prepare();
+  const h = await harness();
+  const id = await h.submit();
   const {create} = h.browser.windows;
   let loading;
   const opened = new Promise(resolve => {
@@ -165,9 +171,9 @@ test("closing the window while it loads, when Firefox never settles windows.crea
 });
 
 // Runs the opening timeout on demand. Firefox gives no sign of what happened to the window.
-function stalled() {
+async function stalled() {
   const timers = new Set();
-  const h = harness({
+  const h = await harness({
     globals: {
       setTimeout: (callback, ms) => {
         // The background's auto-save has a timer of its own.
@@ -189,7 +195,7 @@ function stalled() {
 }
 
 test("a window that never opens is reported, the next try works, and a late first window is closed", async () => {
-  const h = stalled();
+  const h = await stalled();
   const {create} = h.browser.windows;
   let release;
   h.browser.windows.create = options =>
@@ -209,7 +215,7 @@ test("a window that never opens is reported, the next try works, and a late firs
 });
 
 test("a window that is open but slow to load is reused", async () => {
-  const h = stalled();
+  const h = await stalled();
   const {create} = h.browser.windows;
   h.browser.windows.create = async options => {
     const win = await create(options);
@@ -224,7 +230,7 @@ test("a window that is open but slow to load is reused", async () => {
 });
 
 test("the window is never a context, a listed window, or a source of tabs", async () => {
-  const h = harness({live: ["source"]});
+  const h = await harness({live: ["source"]});
   const before = await h.request("context.list");
   await h.open();
   const [popup] = h.popups();
@@ -255,32 +261,33 @@ test("the window is never a context, a listed window, or a source of tabs", asyn
 });
 
 test("Settings opened as a tab after the request ends it, so a new request can be approved (#89)", async () => {
-  const h = harness();
-  const id = await h.prepare();
+  const h = await harness();
+  const id = await h.submit();
   const added = await h.browser.tabs.create({windowId: h.contextWindow("source").id, url: url("options.html")});
   assert.match((await h.approve(id)).error, /Tabs changed in "Sandboxes"/);
-  assert.equal(h.storage["actionAccess.v1"].state, "rejected");
+  assert.equal(h.storage["apiActions.v1"][id].state, "rejected");
   assert.equal((await h.approve(id)).ok, false);
   await h.browser.tabs.remove(added.id);
-  const next = await h.prepare();
+  const next = await h.submit();
   await h.open();
   assert.equal((await h.approve(next)).ok, true);
 });
 
 test("opening the approval screen approves nothing, also from the event log, and expiry still applies", async () => {
-  const h = harness();
-  const id = await h.prepare();
-  assert.equal((await h.message("events.html", {approvalScreen: "open", actionSettings: "approve", id})).ok, true);
+  const h = await harness();
+  const id = await h.submit();
+  const approve = {apiSettings: "approve-action", actionId: id};
+  assert.equal((await h.message("events.html", {approvalScreen: "open", ...approve})).ok, true);
   assert.equal(h.popups().length, 1);
-  assert.equal((await h.message("events.html", {actionSettings: "approve", id})).code, "eventLogReadOnly");
-  assert.equal(h.storage["actionAccess.v1"].state, "pending");
+  assert.equal((await h.message("events.html", approve)).code, "eventLogReadOnly");
+  assert.equal(h.storage["apiActions.v1"][id].state, "pending");
   h.clock.advance(10 * 60 * 1000 + 1);
   await h.open();
   assert.equal((await h.approve(id)).code, "requestExpired");
 });
 
 test("the approval screen opens while an action holds the mutation queue", async () => {
-  const h = harness();
+  const h = await harness();
   let release;
   h.sandbox.held = new Promise(resolve => {
     release = resolve;
@@ -293,7 +300,7 @@ test("the approval screen opens while an action holds the mutation queue", async
 });
 
 test("Firefox forgets a closed approval screen and no other closed window or tab", async () => {
-  const h = harness();
+  const h = await harness();
   const closedWindow = (sessionId, ...urls) => ({window: {sessionId, tabs: urls.map(address => ({url: address}))}});
   const others = [
     closedWindow("1", "https://example.com/"),

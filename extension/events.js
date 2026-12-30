@@ -100,10 +100,6 @@ async function renderEvents() {
       row.append(summary);
       const body = eventText("div", "", "event-body");
       if (entry.error) body.append(eventText("p", eventError(entry), "event-error"));
-      if (entry.warning) {
-        const warning = entry.state === "running" ? codedMessage("executionStarted", [], entry.warning) : entry.warning;
-        body.append(eventText("p", warning, "event-error event-warning"));
-      }
       if (entry.lostContainers) {
         body.append(eventText("p", tp("containersLost", entry.lostContainers), "event-error event-warning"));
       }
@@ -150,7 +146,7 @@ function refreshEvents() {
 }
 
 watchStorage(changes => {
-  if (changes["actionAccess.v1"] || changes["actionReceipts.v1"] || changes["apiActions.v1"]) refreshEvents();
+  if (changes["actionReceipts.v1"] || changes["apiActions.v1"]) refreshEvents();
 });
 refreshEvents();
 

@@ -297,76 +297,6 @@ test("Settings asks before parking by default, warns about unsaved text, and sav
   assert.equal(elements.get("park-settings-status").textContent ?? "", "");
 });
 
-test("review settings hide the checklist, preserve choices, and submit the chosen scope", async () => {
-  const elements = new Map();
-  const document = {
-    getElementById: id => {
-      if (!elements.has(id)) elements.set(id, new Element());
-      return elements.get(id);
-    },
-    createElement: tag => new Element(tag),
-  };
-  const calls = [];
-  let grant = {contextIds: ["one"], allContexts: false, includeTags: false};
-  const browser = {
-    runtime: {
-      sendMessage: async message => {
-        calls.push(structuredClone(message));
-        if (message.reviewSettings === "update") grant = {...message};
-        return {
-          ok: true,
-          result: {
-            pending: null,
-            grant,
-            contexts: [
-              {id: "one", name: "One"},
-              {id: "two", name: "Two"},
-            ],
-          },
-        };
-      },
-    },
-    storage: {onChanged: {addListener: () => {}}},
-  };
-  const sandbox = pageContext({document, browser, setTimeout: () => 0, clearTimeout: () => {}});
-  vm.runInContext(readFileSync(join(__dirname, "..", "extension", "review-settings.js"), "utf8"), sandbox);
-  await vm.runInContext("renderReviewAccess()", sandbox);
-  const get = document.getElementById;
-  const checklist = () => get("review-contexts").querySelectorAll("input");
-  assert.deepEqual(
-    checklist().map(c => c.checked),
-    [true, false],
-  );
-  get("review-all-contexts").checked = true;
-  get("review-all-contexts").onchange();
-  assert.equal(get("review-context-selection").hidden, true);
-  get("review-all-contexts").checked = false;
-  get("review-all-contexts").onchange();
-  assert.equal(get("review-context-selection").hidden, false);
-  assert.deepEqual(
-    checklist().map(c => c.checked),
-    [true, false],
-  );
-  get("review-select-all").onclick();
-  assert.deepEqual(
-    checklist().map(c => c.checked),
-    [true, true],
-  );
-  get("review-deselect-all").onclick();
-  assert.deepEqual(
-    checklist().map(c => c.checked),
-    [false, false],
-  );
-  get("review-all-contexts").checked = true;
-  get("review-all-contexts").onchange();
-  get("review-form").onsubmit({preventDefault() {}});
-  await new Promise(resolve => setImmediate(resolve));
-  const submitted = calls.find(c => c.reviewSettings === "update");
-  assert.equal(submitted.allContexts, true);
-  assert.deepEqual(submitted.contextIds, []);
-  assert.equal(get("review-context-selection").hidden, true);
-});
-
 test("palette commands open the approval panel and event log without granting approval", async () => {
   const elements = new Map();
   const document = {
@@ -422,69 +352,9 @@ test("palette commands open the approval panel and event log without granting ap
   await access.run();
   assert.equal(opened[1], "moz-extension://test/options.html#clients-heading");
   assert.equal(
-    messages.some(message => message.actionSettings === "approve" || message.reviewSettings),
+    messages.some(message => message.actionSettings || message.apiSettings),
     false,
   );
-});
-
-test("approval panel removes approved requests without losing their execution state", async () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const record = {
-    id: "request",
-    state: "pending",
-    expiresAt: Date.now() + 60000,
-    code: "comparison",
-    completed: 0,
-    snapshots: [{id: "context", name: "Context", tabs: []}],
-    steps: [
-      {
-        operation: {type: "note", contextId: "context", tabId: "tab", note: "new"},
-        before: [{id: "context", tabs: [{id: "tab", title: "Tab", note: "old"}]}],
-        tabs: [{id: "tab", title: "Tab", url: "https://example.com"}],
-      },
-    ],
-  };
-  const browser = {
-    runtime: {
-      sendMessage: async message => {
-        if (message.actionSettings === "approve") record.state = "approved";
-        return {ok: true, result: message.actionSettings === "status" ? record : {}};
-      },
-    },
-    storage: {onChanged: {addListener: () => {}}},
-  };
-  const sandbox = pageContext({
-    document: {getElementById: get, createElement: tag => new Element(tag)},
-    browser,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-  });
-  vm.runInContext(readFileSync(join(__dirname, "..", "extension", "action-settings.js"), "utf8"), sandbox);
-  await vm.runInContext("renderActionSettings()", sandbox);
-  assert.equal(get("action-details").hidden, false);
-  assert.equal(get("action-approve").hidden, false);
-  await get("action-approve").onclick();
-  assert.equal(record.state, "approved");
-  assert.equal(record.steps.length, 1);
-  assert.equal(get("action-details").hidden, true);
-  assert.equal(get("action-details").children.length, 0);
-  assert.equal(get("action-approve").hidden, true);
-  assert.equal(get("action-reject").hidden, true);
-  assert.equal(get("action-status").textContent, "Action approved.");
-  for (const state of ["running", "succeeded", "failed", "interrupted", "rejected"]) {
-    record.state = state;
-    await vm.runInContext("renderActionSettings()", sandbox);
-    assert.equal(get("action-details").hidden, true);
-  }
-  record.state = "pending";
-  record.expiresAt = Date.now() - 1;
-  await vm.runInContext("renderActionSettings()", sandbox);
-  assert.equal(get("action-details").hidden, true);
-  assert.equal(get("action-state").textContent, "No actions awaiting approval.");
 });
 
 test("event log renders results and errors, updates on execution, and handles older receipts", async () => {
@@ -533,7 +403,7 @@ test("event log renders results and errors, updates on execution, and handles ol
       operations: [{type: "move", context: "<script>untrusted</script>", destination: "Documentation", tabs: 3}],
     },
   ];
-  onChange({"actionAccess.v1": {}});
+  onChange({"apiActions.v1": {}});
   await new Promise(resolve => setImmediate(resolve));
   let rows = get("events-list").children;
   assert.equal(rows.length, 1);
@@ -610,20 +480,11 @@ test("event log renders results and errors, updates on execution, and handles ol
   );
 });
 
-test("settings offer explicit five-minute approval and a revoke control while hiding approved requests", async () => {
+test("settings offer explicit five-minute approval and a revoke control", async () => {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
-  };
-  const record = {
-    id: "request",
-    state: "pending",
-    expiresAt: Date.now() + 60000,
-    code: "comparison",
-    completed: 0,
-    snapshots: [],
-    steps: [],
   };
   let grant = null;
   const messages = [];
@@ -634,18 +495,13 @@ test("settings offer explicit five-minute approval and a revoke control while hi
         if (message.actionSettings === "approve-window") {
           assert.equal(message.id, undefined);
           assert.equal(message.scope, "all-clients");
-          record.state = "approved";
           grant = {id: "window", expiresAt: Date.now() + 300000, scope: "all-clients"};
         }
         if (message.actionSettings === "revoke-window") {
           assert.equal(message.windowId, "window");
           grant = null;
         }
-        return {
-          ok: true,
-          result:
-            message.actionSettings === "window-status" ? grant : message.actionSettings === "status" ? record : {},
-        };
+        return {ok: true, result: message.actionSettings === "window-status" ? grant : {}};
       },
     },
     storage: {onChanged: {addListener: () => {}}},
@@ -662,11 +518,16 @@ test("settings offer explicit five-minute approval and a revoke control while hi
   assert.equal(get("action-window").hidden, true);
   await get("action-approve-window").onclick();
   assert.equal(get("action-window").hidden, false);
-  assert.equal(get("action-details").hidden, true);
   assert.equal(get("action-window-row").hidden, true);
   await get("action-window-revoke").onclick();
   assert.equal(get("action-window").hidden, true);
   assert.ok(messages.some(message => message.actionSettings === "revoke-window"));
+  assert.deepEqual([...new Set(messages.map(message => message.actionSettings))].sort(), [
+    "approve-window",
+    "policy",
+    "revoke-window",
+    "window-status",
+  ]);
 });
 
 test("one switch approves everything automatically, warns while it is on, and reflects the saved state", async () => {
@@ -818,86 +679,6 @@ test("five-minute approval starts directly from settings without any request", a
   assert.equal(get("action-window-row").hidden, false);
 });
 
-test("legacy tag permission never selects full-note access and saving uses the explicit note choice", async () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const calls = [];
-  let grant = {contextIds: ["one"], includeTags: true, allContexts: true};
-  const browser = {
-    runtime: {
-      sendMessage: async message => {
-        calls.push(message);
-        if (message.reviewSettings === "update") grant = {...message};
-        return {ok: true, result: {grant, pending: null, contexts: [{id: "one", name: "One"}]}};
-      },
-    },
-    storage: {onChanged: {addListener: () => {}}},
-  };
-  const sandbox = pageContext({
-    document: {getElementById: get, createElement: tag => new Element(tag)},
-    browser,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-  });
-  vm.runInContext(readFileSync(join(__dirname, "..", "extension", "review-settings.js"), "utf8"), sandbox);
-  await vm.runInContext("renderReviewAccess()", sandbox);
-  assert.equal(get("review-notes").checked, false);
-  assert.equal(get("read-legacy-tags").hidden, false);
-  get("review-notes").checked = true;
-  get("review-form").onsubmit({preventDefault() {}});
-  await new Promise(resolve => setImmediate(resolve));
-  const saved = calls.find(call => call.reviewSettings === "update");
-  assert.equal(saved.includeNotes, true);
-  assert.equal(saved.includeTags, false);
-  assert.equal(get("read-legacy-tags").hidden, true);
-});
-
-test("saved contexts stay off for an existing grant until the user saves the opt-in", async () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const updates = [];
-  let grant = {contextIds: ["one"], allContexts: true, includeNotes: true};
-  const browser = {
-    runtime: {
-      sendMessage: async message => {
-        if (message.reviewSettings === "update") {
-          updates.push(message);
-          grant = {...message};
-        }
-        return {ok: true, result: {grant, pending: null, contexts: [{id: "one", name: "One"}]}};
-      },
-    },
-    storage: {onChanged: {addListener: () => {}}},
-  };
-  const sandbox = pageContext({
-    document: {getElementById: get, createElement: tag => new Element(tag)},
-    browser,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-  });
-  vm.runInContext(readFileSync(join(__dirname, "..", "extension", "review-settings.js"), "utf8"), sandbox);
-  const submit = async () => {
-    get("review-form").onsubmit({preventDefault() {}});
-    await new Promise(resolve => setImmediate(resolve));
-  };
-  await vm.runInContext("renderReviewAccess()", sandbox);
-  assert.equal(get("review-saved").checked, false);
-  assert.match(get("review-state").textContent, /Only open contexts can be read/);
-  await submit();
-  assert.equal(updates[0].includeSaved, false, "saving other choices does not opt in");
-  get("review-saved").checked = true;
-  await submit();
-  assert.equal(updates[1].includeSaved, true);
-  assert.equal(get("review-saved").checked, true);
-  assert.match(get("review-state").textContent, /includes saved contexts/);
-});
-
 test("every settings page is in the menu, every address used elsewhere exists, and Home borrows existing rows", () => {
   const read = file => readFileSync(join(__dirname, "..", "extension", file), "utf8");
   const html = read("options.html");
@@ -968,30 +749,6 @@ test("a shortcut's keys are shown in the order and with the signs of the platfor
       .join(" "),
     "Option Command K",
   );
-});
-
-test("the protocol 2 read-only section shows only while an old bridge's grant or pairing uses it", async () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  let status = {grant: null, pending: null, contexts: []};
-  const sandbox = pageContext({
-    document: {getElementById: get, createElement: tag => new Element(tag)},
-    browser: {
-      runtime: {sendMessage: async () => ({ok: true, result: status})},
-      storage: {onChanged: {addListener: () => {}}},
-    },
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-  });
-  vm.runInContext(readFileSync(join(__dirname, "..", "extension", "review-settings.js"), "utf8"), sandbox);
-  await vm.runInContext("renderReviewAccess()", sandbox);
-  assert.equal(get("review-section").hidden, true);
-  status = {grant: {contextIds: [], allContexts: true}, pending: null, contexts: []};
-  await vm.runInContext("renderReviewAccess()", sandbox);
-  assert.equal(get("review-section").hidden, false);
 });
 
 test("Settings loads its preferences before the script that reads them at once (#114)", () => {

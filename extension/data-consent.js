@@ -32,13 +32,12 @@ const DataConsent = {
   async status() {
     const [allowed, stored] = await Promise.all([
       this.allowed(),
-      browser.storage.local.get([this.key, "apiClients.v1", "reviewAccess.v1"]),
+      browser.storage.local.get([this.key, "apiClients.v1"]),
     ]);
     const clients = Object.values(stored["apiClients.v1"] ?? {});
-    const {grant, pending} = stored["reviewAccess.v1"] ?? {};
     const {refused, askedBy} = stored[this.key] ?? {};
-    const paired = clients.some(client => client.state === "paired") || grant !== undefined;
-    const requests = [...clients.filter(client => client.state === "pending"), ...(pending ? [pending] : [])];
+    const paired = clients.some(client => client.state === "paired");
+    const requests = clients.filter(client => client.state === "pending");
     const until = Math.max(0, ...requests.map(request => request.expiresAt));
     const waiting = refused === true && until > Date.now();
     return {

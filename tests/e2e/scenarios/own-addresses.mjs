@@ -51,8 +51,6 @@ export default async function ownAddresses(ctx) {
     ["an encoded one", "options.html#%61pprove-everything", "options.html"],
     ["connected tools", "options.html#clients-heading", "options.html#tools"],
     ["allow data", "options.html#data-consent-allow", "options.html#tools"],
-    ["approve a batch", "options.html#action-approve", "options.html"],
-    ["approve reading", "options.html#review-approve", "options.html"],
     ["hide the steps", "options.html#welcome-hide", "options.html"],
     ["a query", "options.html?approve#approve-everything", "options.html#tools"],
     ["tools", "options.html#tools", "options.html#tools"],
