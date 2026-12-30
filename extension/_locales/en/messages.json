@@ -519,7 +519,7 @@
     "message": "Search destination contexts"
   },
   "paletteSearchTabs": {
-    "message": "Search tabs by title, URL, context, or note"
+    "message": "Search tabs and groups by name, URL, context, or note"
   },
   "paletteIncludeInSearch": {
     "message": "Include in tab results"
@@ -2885,6 +2885,26 @@
   },
   "paletteGoToTab": {
     "message": "Go to tab"
+  },
+  "paletteGoToGroup": {
+    "message": "Go to group"
+  },
+  "paletteGoToGroupDetail": {
+    "message": "Go to the group's first tab."
+  },
+  "paletteReopenGroupDetail": {
+    "message": "Open $CONTEXT$ and go to the group's first tab.",
+    "placeholders": {
+      "context": {
+        "content": "$1"
+      }
+    }
+  },
+  "paletteBadgeOpenGroup": {
+    "message": "Open group"
+  },
+  "paletteBadgeSavedGroup": {
+    "message": "Saved group"
   },
   "paletteGoToTabHere": {
     "message": "Select it in this window."

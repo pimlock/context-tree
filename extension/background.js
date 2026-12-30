@@ -1268,6 +1268,22 @@ async function paletteTabs(windowId, all, recent, includeNotes, includeUnnamed =
   return tabs.filter(tab => tab.lastUsedAt > 0).sort((a, b) => compareUses(a.lastUsedAt, b.lastUsedAt));
 }
 
+// The tab groups of every window and parked context. `windowId` and `contextId` are those of their tabs in paletteTabs.
+async function paletteGroups() {
+  const [windows, items] = await Promise.all([openWindows(), contexts()]);
+  const open = await Promise.all(
+    windows.map(async ({id: windowId, contextId}) =>
+      (await windowGroups(windowId)).map(group => ({...group, windowId, contextId})),
+    ),
+  );
+  const parked = Object.values(items)
+    .filter(context => !windows.some(win => win.contextId === context.id))
+    .flatMap(({id: contextId, groups = []}) =>
+      groups.map(group => ({...groupRecord(group, group.note), windowId: null, contextId})),
+    );
+  return [...open.flat(), ...parked];
+}
+
 async function recentlyClosedTabs() {
   const sessions = await browser.sessions.getRecentlyClosed({});
   return sessions
@@ -1492,6 +1508,8 @@ async function dispatch({v, method, params = {}} = {}) {
         params.includeNotes === true,
         params.includeUnnamed === true,
       );
+    case "palette.groups":
+      return await paletteGroups();
     case "tab.note.get":
     case "tab.note.set":
       invariant(params.contextId || Number.isInteger(params.windowId), "contextOrWindow");

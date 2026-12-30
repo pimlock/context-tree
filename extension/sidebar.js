@@ -650,7 +650,7 @@ let archiveDraft;
 // What the open question says that would go. The sidebar can learn of more meanwhile, which the user has not agreed to.
 let archiveLoss;
 const archiveKey = $("archive-key");
-function showArchiveDialog() {
+function showArchiveDialog(isAgain = false) {
   showNamed($("archive-title"), t("archiveTitle", "{0}"), savedContextName);
   archiveDraft = openDraft(`archive:context:${savedContextId}`, savedContextNote);
   $("archive-note").oninput = editDraft($("archive-note"), $("archive-draft"), archiveDraft);
@@ -660,7 +660,10 @@ function showArchiveDialog() {
   archiveLoss = loss;
   showParkLoss($("archive-loss"), loss, () => openMissingTabs($("archive-dialog"), plan.windowId));
   const confirm = $("archive-confirm");
-  showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")]);
+  showParkChoices($("archive-label"), $("archive-keep"), loss, [t("archiveConfirm"), t("archiveAsItIs")], {
+    isAgain,
+    button: confirm,
+  });
   // The keys do what loses nothing.
   const canKeep = !$("archive-keep").hidden;
   if (canKeep) confirm.removeAttribute("aria-keyshortcuts");
@@ -695,7 +698,7 @@ async function archiveThisContext(keeps = false) {
   });
   savingContext = false;
   updateSaveButtons();
-  if (isStale && (await refreshLoss(archivePlan))) showArchiveDialog();
+  if (isStale && (await refreshLoss(archivePlan))) showArchiveDialog(true);
 }
 
 // Closes the question and opens the saved tabs in this window.
@@ -730,6 +733,7 @@ $("archive-form").onsubmit = event => {
 $("archive-form").onkeydown = event => {
   if (event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
   event.preventDefault();
+  if (!isAnswer(event)) return;
   void archiveThisContext(!$("archive-keep").hidden);
 };
 
@@ -3105,12 +3109,12 @@ function showContainers() {
 }
 
 // Asks before parking in the same dialog and words as the palette. `explains`: also what parking does. `loss`: what goes.
-// Resolves to "park", "keep" or "" for no.
-function confirmPark(name, explains, loss) {
+// `isAgain`: it has just been answered. Resolves to "park", "keep" or "" for no.
+function confirmPark(name, explains, loss, isAgain) {
   const dialog = $("park-dialog");
   showNamed($("park-title"), t("paletteParkTitle", "{0}"), name);
   showParkLoss($("park-loss"), loss, () => openMissingTabs(dialog));
-  showParkChoices($("park-confirm"), $("park-keep"), loss, [t("parkContext"), t("parkAsItIs")]);
+  showParkChoices($("park-confirm"), $("park-keep"), loss, [t("parkContext"), t("parkAsItIs")], {isAgain});
   $("park-description").hidden = !explains;
   dialog.returnValue = "";
   return new Promise(resolve => {
@@ -3122,7 +3126,7 @@ function confirmPark(name, explains, loss) {
   });
 }
 
-async function saveContext(closing) {
+async function saveContext(closing, isAgain = false) {
   const name = renaming ? $("name").value.trim() : savedContextName;
   if (!name || savingContext) return;
   const used = renaming ? nameInUse(name) : undefined;
@@ -3138,7 +3142,7 @@ async function saveContext(closing) {
   // The answer is about what the question says. When more would go by then, the background refuses, and it is asked again.
   const loss = savedContextLoss;
   const asks = ask || (closing && hasParkLoss(loss));
-  const answer = asks ? await confirmPark(name, ask, loss) : "park";
+  const answer = asks ? await confirmPark(name, ask, loss, isAgain) : "park";
   if (!answer) {
     savingContext = false;
     updateSaveButtons();
@@ -3171,7 +3175,7 @@ async function saveContext(closing) {
   updateSaveButtons();
   // The dialog gave the focus back while the button was disabled.
   if (closing && !saved && document.activeElement === document.body) $(renaming ? "name" : "park").focus();
-  if (isStale && (await refreshLoss())) await saveContext(closing);
+  if (isStale && (await refreshLoss())) await saveContext(closing, true);
 }
 
 $("name").oninput = () => {

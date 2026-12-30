@@ -2330,6 +2330,66 @@ for (const kind of ["park", "archive"]) {
   });
 }
 
+for (const kind of ["archive", "park"]) {
+  test(`a press or click that answered the ${kind} question doesn't answer it when it is asked again (#515)`, async () => {
+    const contexts = [{id: "work", windowId: 7, name: "Work", drops: []}];
+    const method = `context.${kind}`;
+    const page = sidebar({
+      contexts,
+      replies: {
+        [method]: ({drops = []}) => {
+          contexts[0].drops = lostTabs(2);
+          if (!drops.length) throw Object.assign(new Error("2"), {code: "savedTabsNotOpen", params: ["2"]});
+          return {id: "work", saved: true};
+        },
+      },
+    });
+    const get = id => page.document.getElementById(id);
+    Object.assign(get("archive-dialog"), {showModal: () => {}, close: () => {}});
+    const {answer} = parkDialog(page);
+    const sent = () =>
+      structuredClone(page.messages.filter(message => message.method === method).map(({params}) => params.drops ?? []));
+    // Whether the page lets the event through, which then answers.
+    const allows = (handler, event) => {
+      let isAllowed = true;
+      handler({...event, preventDefault: () => (isAllowed = false)});
+      return isAllowed;
+    };
+    const click = async timeStamp => {
+      if (!allows(get(`${kind}-confirm`).onclick, {timeStamp})) return;
+      if (kind === "park") await answer("park");
+      else get("archive-form").onsubmit({preventDefault() {}, submitter: get("archive-confirm")});
+      for (let i = 0; i < 5; i++) await settle();
+    };
+    const press = async (timeStamp, repeat = false) => {
+      get("archive-form").onkeydown({preventDefault() {}, key: "Enter", ctrlKey: true, timeStamp, repeat});
+      for (let i = 0; i < 5; i++) await settle();
+    };
+    page.run("windowId = 7");
+    await page.run("render()");
+    void page.run(kind === "park" ? "saveContext(true)" : "showArchiveDialog()");
+    await settle();
+    const {now} = page.stats;
+    await click(now);
+    assert.deepEqual(sent(), [[]], "the first question can be answered at once");
+    assert.match(get(`${kind}-loss`).textContent, /^2 saved tabs aren't open/);
+
+    await click(now + 200);
+    assert.equal(allows(get(`${kind}-keep`).onclick, {timeStamp: now + 300}), false, "nor can the pages be kept");
+    let last = now + 300;
+    if (kind === "archive") {
+      // Firefox on Linux doesn't mark these as repeated.
+      for (last = now + 660; last < now + 3000; last += 30) await press(last);
+      await press(now + 9000, true);
+      last = now + 9000;
+    }
+    assert.equal(sent().length, 1, "nobody has read it yet");
+    if (kind === "archive") await press(last + 700);
+    else await click(now + 1100);
+    assert.deepEqual(sent().at(-1), ["x1", "x2"]);
+  });
+}
+
 test("archiving an older window names the saved tabs that would go (#423)", async () => {
   const page = sidebar({
     contexts: [{id: "work", windowId: 7, name: "Work", note: "Plan", drops: lostTabs(2)}],

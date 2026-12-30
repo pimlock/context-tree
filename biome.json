@@ -606,6 +606,7 @@
           "showParkLoss",
           "parkLoss",
           "hasParkLoss",
+          "isAnswer",
           "isParkLossError",
           "showParkChoices",
           "archiveHint",
