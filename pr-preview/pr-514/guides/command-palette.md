@@ -26,7 +26,7 @@ The buttons below the search field say what the palette looks for: **All**, **Co
 | --- | --- |
 | `@` | Contexts |
 | `>` | Commands |
-| `#` | Tabs, by title, name, address, note or context |
+| `#` | Tabs, by title, name, address, note or context, and tab groups, by name, note or context |
 
 <kbd>Backspace</kbd> in an empty field goes back to **All**, which shows a few results of each kind. Press <kbd>Tab</kbd> there to see the rest of the highlighted kind.
 
@@ -39,22 +39,25 @@ With **All** or **Tabs**, three buttons below the results add more places to sea
 | Button | Key | What it adds |
 | --- | --- | --- |
 | **Bookmarks** | <kbd>Command+B</kbd> (macOS) / <kbd>Ctrl+B</kbd> (Windows/Linux) | Your bookmarks. Firefox asks for your permission the first time |
-| **Parked contexts** | <kbd>Command+P</kbd> (macOS) / <kbd>Ctrl+P</kbd> (Windows/Linux) | The tabs of parked contexts. Choosing one opens its context at that tab |
+| **Parked contexts** | <kbd>Command+P</kbd> (macOS) / <kbd>Ctrl+P</kbd> (Windows/Linux) | The tabs and groups of parked contexts. Choosing one opens its context at that tab, or at the group's first tab |
 | **Recently closed** | <kbd>Command+R</kbd> (macOS) / <kbd>Ctrl+R</kbd> (Windows/Linux) | The last 50 tabs you closed. Choosing one brings it back with its history |
 
 You can change these keys in [**Settings → Search**](https://pimlock.github.io/context-tree/pr-preview/pr-514/reference/settings.md#keys-for-the-search-buttons).
 
 ## More actions for a result
 
-Press <kbd>Right</kbd> on a context or tab to see what you can do with it, such as moving, renaming or adding a note. <kbd>Left</kbd> goes back to the results. <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) closes the palette. If you were typing a name or note, it is [offered again](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/names-and-notes.md#text-you-didnt-save).
+Press <kbd>Right</kbd> on a context, tab or tab group to see what you can do with it, such as moving, renaming or adding a note. <kbd>Left</kbd> goes back to the results. <kbd>Escape</kbd> (macOS) / <kbd>Esc</kbd> (Windows/Linux) closes the palette. If you were typing a name or note, it is [offered again](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/names-and-notes.md#text-you-didnt-save).
 
 For another **context**, <kbd>Enter</kbd> opens it, and <kbd>Command+Enter</kbd> (macOS) / <kbd>Ctrl+Enter</kbd> (Windows/Linux) on a parked one [switches](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/contexts.md#park-open-and-switch) to it. Its other actions include **Copy all tabs as Markdown** and **Move tab here**.
 
 For a **tab**, choose **Move to…** to send it to another context. Tick **Include descendants** to take its child tabs along. If you type a name that no context has, you can make a new one with it. If the name only looks like one that is in use, the palette says so.
 
+For an open **tab group**, you find what the group's menu in the sidebar has, such as **New tab in group**, **Move group to…** and **Ungroup**. It works for groups in other windows too.
+
 ## Close, park and delete
 
 - **Close a tab:** click its ×, or press <kbd>Command+X</kbd> (macOS) / <kbd>Ctrl+X</kbd> (Windows/Linux). The palette stays open. A collapsed tab closes with its whole branch, as in the sidebar.
+- **Close a tab group:** press the same key. **Undo close branch** brings it back.
 - **Park an open context:** click **Park context** (the box with a lid) beside it, or press the same key.
 - **Remove a tab from a parked context:** click its ×. This can't be undone.
 - **Delete a parked context:** press <kbd>Right</kbd>, or click **All actions** in the lower part, and choose **Delete…**. This can't be undone either. It has no key, so that it doesn't happen by accident.
@@ -80,7 +83,7 @@ To unload another tab without the sidebar, search for it and press <kbd>Right</k
 ## What comes first
 
 - **Contexts:** this window, then the other open contexts, then the parked ones. In each part, the last used comes first.
-- **Tabs:** the last viewed comes first.
+- **Tabs:** the last viewed comes first. While you search, a [group](https://pimlock.github.io/context-tree/pr-preview/pr-514/guides/groups-and-containers.md#tab-groups) comes before the tabs if your words start words of its name, and after them otherwise. In **All**, at most two groups come before the tabs.
 - **Commands:** the ones you use often come first. While you search, a match in a command's name counts more than one in its description. A command that closes tabs is found only by its name.
 
 ## Go back to the last tab
