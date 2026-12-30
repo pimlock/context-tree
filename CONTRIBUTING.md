@@ -187,7 +187,7 @@ GitHub Actions runs the default checks on every push to `main` and every pull re
 - **JavaScript test harness**: Tests load the extension's plain scripts into a Node `vm` context without launching Firefox. `tests/helpers/firefox.js` provides the simulated WebExtensions browser (`createFirefox`) and loads background scripts in `manifest.json` order (`loadBackground`). Test behavior through the public entry points (`request()` for the internal API, `socket()` for protocol 2, `tests/helpers/native.js` for protocol 3, and captured browser events). Page scripts load via `loadScript` with only the globals they need.
 - **Fixtures**: Tests use synthetic Firefox session records. Keep real browser archives and converted files outside the repository.
 - **Keyboard shortcuts**: Firefox doesn't reserve extension shortcuts, so a page sees the keydown first. When a default is also a website's shortcut, a site that handles the key takes it from the extension, and one that doesn't loses it to the extension. Either way one side loses. Before choosing or changing one (`manifest.json` commands or in-page keys), check it on each OS against Firefox, the OS, and popular web apps such as GitHub, Google Docs, Gmail, Slack, Notion, Figma, Jira and VS Code for the Web, using their shortcut docs. The shortcut gotcha in `.agents/skills/verify-extension/SKILL.md` has the list. `tests/test_shortcuts.js` records the clashes found so far.
-- **Terminology & internal docs**: See [`GLOSSARY.md`](GLOSSARY.md) and [`contribute/`](contribute/) (`adr/`, `architecture/`, `decisions/`, `security/`).
+- **Terminology & internal docs**: See [`GLOSSARY.md`](GLOSSARY.md) and [`contribute/`](contribute/) (`architecture/`, `decisions/`, `security/`).
 
 ## Translations
 

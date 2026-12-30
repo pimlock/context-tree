@@ -27,8 +27,8 @@ Copy into your notes and tick as you go:
 
 ### 1. Understand
 
-`gh issue view N --json title,body,comments` (`--comments` alone may print nothing). Read `AGENTS.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, and the relevant ADRs in
-`contribute/adr/`. Find the code with grep; read the tests that already cover it. Issue images are
+`gh issue view N --json title,body,comments` (`--comments` alone may print nothing). Read `AGENTS.md`, `CONTRIBUTING.md`, and `GLOSSARY.md`.
+Find the code with grep; read the tests that already cover it. Issue images are
 GitHub attachments; fetch them with `gh` if the text alone is unclear.
 
 ### 2. Acceptance criteria
@@ -68,8 +68,7 @@ folder of your own in the scratchpad, use your own container names, and stop or 
 
 - Start with a high-level test through public entry points (`tests/helpers/firefox.js`: `request()`,
   `loadScript`, captured events). It must fail for the right reason before you implement.
-- Follow existing patterns: classic scripts in `extension/`, shared logic in pure modules
-  (ADR 0001, 0003), and the rejected-abstraction ADRs (0004–0006).
+- Follow existing patterns: classic scripts in `extension/`, shared logic in pure modules.
 - User-facing action changed or added → add/update the equivalent command palette entry using the same
   underlying operation.
 - New user-visible text goes through `extension/_locales/{en,pl}/messages.json` (`data-i18n*` in HTML,

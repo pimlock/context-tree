@@ -8,7 +8,7 @@ Branch: `integration/agent-improvements`. It is based on `21f55f7` (main) and no
 
 | Stream | Source branch | Records |
 | --- | --- | --- |
-| Architecture (mattpocock `improve-codebase-architecture`, run without user input) | `t3/6f028e4e` | [GLOSSARY.md](../../GLOSSARY.md), [architecture review report](../architecture/architecture-review.html), [ADRs 0001–0006](../adr/) |
+| Architecture (mattpocock `improve-codebase-architecture`, run without user input) | `t3/6f028e4e` | [GLOSSARY.md](../../GLOSSARY.md), [architecture review report](../architecture/architecture-review.html) |
 | Security review and hardening | `t3/06c749c5` | [security/review.md](../security/review.md) |
 | Python bridge, importer, Alfred | `t3/46840349` | [python-tooling.md](python-tooling.md) (bridge and Alfred parts superseded by the Rust host in `native-rs/`) |
 | Testing and CI | `t3/9d53326e` | [testing-and-ci.md](testing-and-ci.md) |
@@ -22,20 +22,20 @@ The agents worked in separate worktrees, and the orchestrator merged their branc
 1. **Parallel worktrees, then sequential merges.** Each agent worked in isolation and was told to keep its diffs minimal. Conflicts were resolved by hand:
    - `review-access.js` combines the architecture `pruneTree` with the security `reviewTitle` sanitisation. Both have tests.
    - In `bridge.py`, `json_bytes` keeps the Python type hints and the security `allow_nan=False`.
-   - `tests/test_actions.js` uses the shared `tests/helpers/firefox.js` harness from the testing stream. It supersedes the manifest-order loader in the architecture stream (ADR 0003 intent kept) and keeps every stream's tests.
+   - `tests/test_actions.js` uses the shared `tests/helpers/firefox.js` harness from the testing stream. It supersedes the manifest-order loader in the architecture stream (scripts still load in manifest order) and keeps every stream's tests.
    - The README "Development and tests" section combines the testing and Python sections.
 2. **Deferred `bridge.py` reformat done.** After the security merge, the ruff exclusions for `bridge.py` were removed and the file was formatted (python-tooling decision 3).
 3. **Python lint and types run in `scripts/test.sh` and CI.** A new `pylint` check runs `ruff check`, `ruff format --check` and `mypy`. The Python test command now uses the `pyproject.toml` dev group instead of `--with lz4`.
 4. **Two web-ext versions left as they are.** Superseded: both now use the locked 10.8.0 ([testing-and-ci.md](testing-and-ci.md), decision 6). `scripts/sign.sh` is pinned to web-ext 8.10.0 (security) and lint uses 10.8.0 (testing). They were not unified, because a signing change across major versions can't be verified without AMO credentials. **Your call.** Update: the CI release workflow (#2) reuses `scripts/sign.sh`, so signing stays on 8.10.0. Move `sign.sh` to the lint pin once a CI signing run has succeeded on 8.10.0 and a test release has been signed on 10.x.
-5. **Second wave.** After the merge, a reviewer agent checked the merged branch for cross-stream regressions. A follow-up implemented the per-tab session-data owner and cache, which both the architecture and UI streams had deferred ([ADR 0007](../adr/), branch `t3/cee29603`, merged).
+5. **Second wave.** After the merge, a reviewer agent checked the merged branch for cross-stream regressions. A follow-up implemented the per-tab session-data owner and cache, which both the architecture and UI streams had deferred (`extension/tab-node-store.js`, branch `t3/cee29603`, merged).
 
 6. **Review fixes applied by the orchestrator** (after the reviewer agent ran):
    - **Critical:** `sidebar.js` passed `openerTabId` in the `tabs.onUpdated` filter. Firefox rejects that name, so the sidebar never rendered and never registered the listener. The property is removed, the first render is requested before `addListener`, and a try/catch falls back to an unfiltered listener. A regression test validates the filter names, loads scripts in `sidebar.html` order and checks the first render. It failed before the fix.
    - `contextTabTree` rejects calls with neither a context ID nor a window ID.
    - Shift+Delete in the palette leaves the field alone when it has selected text.
    - README keyboard table corrected. `scripts/test.sh` uses `uv run --locked`. The report pins mermaid 11.4.1 with `securityLevel: "strict"`.
-   - Stale statements in the decision docs, the security review and ADRs 0001 and 0003 corrected.
-   - Not done: CI job for Python 3.10; reconciling `TreeNav.canPlace` with `tab-tree.js` (noted in ADR 0001); moving the older `test_actions.js` slice-based tests to captured listeners (noted in ADR 0003).
+   - Stale statements in the decision docs and the security review corrected.
+   - Not done: CI job for Python 3.10; reconciling `TreeNav.canPlace` with `tab-tree.js`; moving the older `test_actions.js` slice-based tests to captured listeners.
 
 ## Open questions that need you
 

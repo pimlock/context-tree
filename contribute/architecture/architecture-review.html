@@ -22,7 +22,7 @@
       <header class="space-y-4">
         <p class="text-xs uppercase tracking-wider text-slate-500">Architecture review · branch <span class="font-mono">t3/6f028e4e</span> · 2026-11-30</p>
         <h1 class="font-serif text-4xl">Context Tree</h1>
-        <p class="text-sm text-slate-600">Scope: hot spots from <span class="font-mono">git log</span>: <span class="font-mono">background.js</span>, <span class="font-mono">sidebar.js</span>, <span class="font-mono">contexts.js</span>, <span class="font-mono">action-access.js</span>, <span class="font-mono">manifest.json</span>. Domain terms from <span class="font-mono">GLOSSARY.md</span>. Decisions in <span class="font-mono">docs/adr/</span>.</p>
+        <p class="text-sm text-slate-600">Scope: hot spots from <span class="font-mono">git log</span>: <span class="font-mono">background.js</span>, <span class="font-mono">sidebar.js</span>, <span class="font-mono">contexts.js</span>, <span class="font-mono">action-access.js</span>, <span class="font-mono">manifest.json</span>. Domain terms from <span class="font-mono">GLOSSARY.md</span>.</p>
         <div class="flex flex-wrap gap-4 text-xs text-slate-600 items-center">
           <span class="flex items-center gap-2"><span class="inline-block w-6 h-4 border border-slate-400 bg-white"></span>module</span>
           <span class="flex items-center gap-2"><svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" stroke="#64748b" stroke-width="2" class="seam"/></svg>seam</span>
@@ -96,7 +96,6 @@ flowchart TB
             <li>Tests hit the interface directly</li>
             <li>Close, undo, and export now covered</li>
           </ul>
-          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">ADR <span class="font-mono">0001-tab-tree-rules-in-one-pure-module.md</span></div>
         </article>
 
         <!-- 2 -->
@@ -146,7 +145,7 @@ flowchart TB
             <li>In-memory Firefox adapter tests it</li>
             <li>Write side stays per caller</li>
           </ul>
-          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">ADR <span class="font-mono">0002-context-tab-tree-resolves-open-or-parked.md</span>. Write side deferred: writers differ on <span class="font-mono">savedAt</span>.</div>
+          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Write side deferred: writers differ on <span class="font-mono">savedAt</span>.</div>
         </article>
 
         <!-- 3 -->
@@ -237,7 +236,7 @@ stateDiagram-v2
             <li>Sender trust rules testable directly</li>
             <li>No string-offset test seam</li>
           </ul>
-          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Deferred because it overlaps the parallel testing and CI work on the same harness. ADR 0003 moves the harness to manifest load order as a first step.</div>
+          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Deferred because it overlaps the parallel testing and CI work on the same harness. As a first step, the harness loads the scripts in manifest order.</div>
         </article>
 
         <!-- 5 -->
@@ -283,7 +282,7 @@ stateDiagram-v2
           <p><strong>Problem.</strong> The <span class="font-mono">TAB_KEY</span> record shape leaks to twelve writers across three files, and only <span class="font-mono">windowTree</span> knows how to repair it.</p>
           <p><strong>Solution.</strong> A module that reads repaired trees and writes only the Tab nodes that changed. Callers never see <span class="font-mono">TAB_KEY</span>.</p>
           <ul class="list-disc pl-6 text-sm text-slate-700"><li>Metadata schema in one module</li><li>Fewer redundant session writes</li></ul>
-          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Natural follow-up to candidate 2 (ADR 0002 alternatives).</div>
+          <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Natural follow-up to candidate 2.</div>
         </article>
 
         <!-- 6 -->
@@ -323,9 +322,9 @@ flowchart TB
         <article id="rejected" class="rounded-xl border border-slate-200 bg-stone-100 p-6 space-y-3">
           <h2 class="font-serif text-xl">Rejected: these fail the deletion test</h2>
           <ul class="space-y-2 text-sm">
-            <li><span class="px-2 py-0.5 rounded-full text-xs bg-slate-200 text-slate-700">Speculative</span> <strong>Generic storage repository.</strong> It would be a one-line pass-through and would hide no invariant. <span class="font-mono text-xs">ADR 0004</span></li>
-            <li><span class="px-2 py-0.5 rounded-full text-xs bg-slate-200 text-slate-700">Speculative</span> <strong>Shared page <span class="font-mono">call()</span> client.</strong> Each copy is four lines, and the pages send different message shapes. <span class="font-mono text-xs">ADR 0005</span></li>
-            <li><span class="px-2 py-0.5 rounded-full text-xs bg-slate-200 text-slate-700">Speculative</span> <strong>Per-method <span class="font-mono">dispatch</span> handler files.</strong> These would be shallow modules, and the switch already gives the internal API locality. <span class="font-mono text-xs">ADR 0006</span></li>
+            <li><span class="px-2 py-0.5 rounded-full text-xs bg-slate-200 text-slate-700">Speculative</span> <strong>Generic storage repository.</strong> It would be a one-line pass-through and would hide no invariant.</li>
+            <li><span class="px-2 py-0.5 rounded-full text-xs bg-slate-200 text-slate-700">Speculative</span> <strong>Shared page <span class="font-mono">call()</span> client.</strong> Each copy is four lines, and the pages send different message shapes.</li>
+            <li><span class="px-2 py-0.5 rounded-full text-xs bg-slate-200 text-slate-700">Speculative</span> <strong>Per-method <span class="font-mono">dispatch</span> handler files.</strong> These would be shallow modules, and the switch already gives the internal API locality.</li>
           </ul>
         </article>
       </section>

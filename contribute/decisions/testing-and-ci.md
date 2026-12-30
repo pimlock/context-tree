@@ -119,7 +119,7 @@ The JavaScript suite grows from 83 to 147 tests and runs in about 0.2 s. Spot mu
 
 **Rationale.** `web-ext lint` does not report undeclared or unused variables, and Python already has the same checks through ruff. Biome is one package with no configuration plugins, so it fits the `npx` pin and needs no `package.json`.
 
-Extension files are classic scripts that share globals (ADR 0003), but Biome analyses one file at a time:
+Extension files are classic scripts that share globals, but Biome analyses one file at a time:
 
 - `biome.json` lists the shared names separately for background scripts and pages, so a page that calls a background function is still reported. `tests/test_biome_config.js` checks the lists against `manifest.json` and the declarations.
 - `noUnusedVariables` is off in the files whose top-level functions are used only by other files. Unused local variables in those files are therefore not reported.

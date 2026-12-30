@@ -118,7 +118,7 @@ the baseline: if `origin/main` has them too, they are existing bugs. Add one lin
 ### 7. Diff audit
 
 `git diff origin/main...HEAD`. Look for: logic bugs, unhandled errors, race conditions with async
-browser APIs, broken invariants from `contribute/adr/`, security issues (`contribute/security/`),
+browser APIs, security issues (`contribute/security/`),
 dead/debug code, unrelated changes, missing docs updates, new dependencies.
 
 ### 8. Sort findings, then verdict
