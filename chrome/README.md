@@ -141,6 +141,7 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `firefox-own-addresses` | an imported context opens any address of the extension's own pages; Space and Enter then use no control that it names |
 | `reopen-own-pages` | a reopened context opens Settings and a group page again, not the placeholder |
 | `site-icons` | the sidebar and the palette show Chrome's own copy of a site's icon, also after it changed, without asking the site |
+| `store-pictures` | takes the images of the store listing ([`store-listing.md`](store-listing.md)) |
 | `sidebar-shortcut` | real Alt+Shift+S opens the side panel; Settings and the palette show the keys |
 | `lifecycle` | binding survives a worker restart, real Alt+K opens the popup, park and reopen |
 

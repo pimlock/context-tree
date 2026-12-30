@@ -1,6 +1,7 @@
 // The web pages behind the tabs in data.mjs, with an icon for each site. A server here answers for all of them as
 // Firefox's proxy, so the address bar shows the site and not this computer.
 import {execFileSync} from "node:child_process";
+import {createHash, X509Certificate} from "node:crypto";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {createServer as createProxy} from "node:http";
 import {createServer} from "node:https";
@@ -186,7 +187,10 @@ function certificates() {
   }
 }
 
-/** Starts the server for the sites. `titles` has the title of each URL, and `authority` is what Firefox must trust. */
+/**
+ * Starts the server for the sites. `titles` has the title of each URL. `authority` is what Firefox must trust, and
+ * `keyHash` is the key that Chromium must trust.
+ */
 export async function startSites(titles) {
   const {authority, key, cert} = certificates();
   const sites = createServer({key, cert}, (request, response) => answer(request, response, titles));
@@ -200,8 +204,10 @@ export async function startSites(titles) {
     sites.emit("connection", socket);
   });
   await new Promise(done => proxy.listen(0, "127.0.0.1", done));
+  const publicKey = new X509Certificate(cert).publicKey.export({type: "spki", format: "der"});
   return {
     authority,
+    keyHash: createHash("sha256").update(publicKey).digest("base64"),
     port: proxy.address().port,
     close() {
       proxy.close();
