@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Tree-style tabs and named windows for Firefox, with a keyboard-first command palette and an optional local command for the CLI, AI agents and Alfred.
+  Tree-style tabs and named windows for Firefox and Chrome, with a keyboard-first command palette and an optional local command for the CLI, AI agents and Alfred.
 </p>
 
 <!-- Demo video recording will go here -->
@@ -21,19 +21,27 @@ Ever opened so many tabs that you couldn't find your way back? Ever wished an AI
 
 That was my everyday browser: a code review, three docs pages for a half-fixed bug, last week's research rabbit hole, all flat in one window. Context Tree is what I built to get out of it. It works for me every day, and it may work for you too.
 
-Context Tree treats each Firefox window as a **named context** backed by a collapsible **tab tree**:
+Context Tree treats each browser window as a **named context** backed by a collapsible **tab tree**:
 
 - **Organize tabs as trees**: automatic opener hierarchy, folding, drag-and-drop, multi-select, pinning, unloading, per-tab notes, and branch undo.
 - **Park and switch contexts**: name any window, **park** it (save its tabs and close it) when you switch tasks, and reopen it later. **Switch** parks one context and opens another in one step.
 - **One unified command palette**: search open tabs, saved contexts, recently closed tabs, bookmarks, and commands from a single keyboard overlay.
-- **Bring an AI agent (optional, macOS and Linux)**: ask your agent to "close all tabs with PRs that are already merged". It reads only the contexts you allow and proposes exact batches of changes, which you approve inside Firefox. One `context-tree` command is the native host, a CLI that agents use with no extra setup, an MCP server, and the backend of an Alfred workflow.
+- **Bring an AI agent (optional, macOS and Linux)**: ask your agent to "close all tabs with PRs that are already merged". It reads only the contexts you allow and proposes exact batches of changes, which you approve in the browser. One `context-tree` command is the native host, a CLI that agents use with no extra setup, an MCP server, and the backend of an Alfred workflow.
 
 ## Install
+
+### Firefox
 
 Context Tree is distributed as a signed unlisted Firefox add-on with automatic updates:
 
 1. Open [GitHub Releases](https://github.com/pimlock/context-tree/releases/latest) in Firefox and click the latest `.xpi` file — Firefox will download it and prompt to install. (Fallback: open `about:addons` → gear menu → **Install Add-on From File…** and select the downloaded `.xpi`.)
 2. Open **Context Tree** from the Firefox sidebar and name your window.
+
+### Chrome (experimental)
+
+Add [Context Tree from the Chrome Web Store](https://chromewebstore.google.com/detail/context-tree/STORE_ID). It needs Chrome 127 or newer. See [what works differently](https://pimlock.github.io/context-tree/getting-started/chrome/).
+
+### The command
 
 For the CLI, AI agents and Alfred, install the `context-tree` command and set it up.
 
@@ -50,6 +58,8 @@ On Linux:
 curl -fsSL https://pimlock.github.io/context-tree/install.sh | sh
 ~/.local/bin/context-tree setup
 ```
+
+For Chrome, add `--browser chrome` to `setup`.
 
 See [The context-tree command](https://pimlock.github.io/context-tree/integrations/cli-and-read-only/) and [Work with an AI agent](https://pimlock.github.io/context-tree/integrations/agents/).
 

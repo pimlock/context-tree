@@ -46,7 +46,7 @@ The script downloads the latest version to `~/.local/bin`, checks its SHA-256 ch
 - **A certain version:** `curl -fsSL https://pimlock.github.io/context-tree/install.sh | sh -s v1.4.0`
 - **Another folder:** set `CONTEXT_TREE_BIN_DIR`
 - **Without registering it:** set `CONTEXT_TREE_SKIP_REGISTER=1`
-- **For the experimental Chrome version:** `curl -fsSL https://pimlock.github.io/context-tree/install.sh | sh -s -- --browser chrome` (or `chromium`)
+- **For Chrome:** `curl -fsSL https://pimlock.github.io/context-tree/install.sh | sh -s -- --browser chrome` (or `chromium`)
 
 The examples on this page use the short name `context-tree`. It works if its folder is on your `PATH`. If not, use the full path. The commands themselves print the full path when it is needed, and Settings shows it once the program has connected.
 
@@ -64,9 +64,21 @@ It also replaces older ones, and removes the files of the old Python bridge from
 
 Run `context-tree setup` again to repair the connection. Tools you approved stay approved. `--no-pair` only registers the program, `--no-wait` doesn't wait for Firefox, and `context-tree setup --remove` removes the file. [Remove everything](../../help/privacy/#remove-everything) has the rest.
 
-`setup` and `doctor` are for Firefox, unless you add `--browser chrome` or `--browser chromium` for the [experimental Chrome version](https://github.com/pimlock/context-tree/blob/main/chrome/README.md#native-host).
+`setup` and `doctor` are for Firefox, unless you add `--browser chrome` or `--browser chromium`.
 
 </details>
+
+### Connect Chrome
+
+{/* STORE_TODO: needs a release of the command that allows the store's ID. Name its version here. */}
+
+For [Context Tree in Chrome](../../getting-started/chrome/), install the program as above. Then connect it with Chrome instead:
+
+```sh
+context-tree setup --browser chrome
+```
+
+The other steps are the same. Only one browser can be connected at a time. If Firefox and Chrome are both open, it is the one that started first.
 
 ## Approve a tool
 

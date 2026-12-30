@@ -1,0 +1,65 @@
+---
+title: Context Tree in Chrome
+description: Add Context Tree to Chrome, find its side panel, and see what works differently than in Firefox.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Shortcut from '../../../components/Shortcut.astro';
+
+Context Tree for Chrome is **experimental**. It is made from the same code as the one for Firefox, and most of it works the same. Some things don't, mostly because Chrome doesn't offer what they need. This page has the ones you may notice.
+
+You need Chrome 127 or newer, on a computer.
+
+## Install
+
+<Steps>
+1. Open [Context Tree in the Chrome Web Store](https://chromewebstore.google.com/detail/context-tree/STORE_ID) and click **Add to Chrome**, then **Add extension**. Chrome says that Context Tree can read your browsing history. [What that means](../../help/privacy/#in-chrome)
+
+2. **Open the side panel.** Press <Shortcut mac="Control+Command+S" other="Alt+Shift+S" />. It lists the tabs of this window. In Chrome, this is what the other pages call the sidebar.
+
+3. **Pin the button.** Click **Extensions** (the puzzle piece) in the toolbar, then the pin next to Context Tree. The button opens your contexts, as does <Shortcut mac="Control+Command+J" other="Alt+J" />.
+</Steps>
+
+Then try the [first steps](../installation/#quick-start). They are the same, except for the one about Firefox's own tabs.
+
+## Before you quit Chrome
+
+{/* STORE_TODO: true only with the restart fix (#5). Check it against the released version. */}
+
+To keep your open windows, let Chrome bring them back: in Chrome's settings, under **On startup**, choose **Continue where you left off**. Context Tree then recognizes them by their pages, and gives them their names, notes and trees again.
+
+If two windows have the same pages, it can't tell which is which, and leaves both without a name. **To be sure, [park](../../guides/contexts/) what you want to keep.** A parked context doesn't depend on Chrome.
+
+Notes on tab groups are lost when Chrome restarts, unless you parked their context.
+
+## What works differently
+
+### Side panel
+
+- The shortcut and **Toggle sidebar** only open the side panel. To close it, use its own ×.
+- The title of the panel doesn't show the name of the context.
+
+### Tabs
+
+- **A context opens with all its tabs loaded.** In Firefox they load when you go to them. A large context can take a while to open and use a lot of memory.
+- **There are no containers.** They are a feature of Firefox.
+- **A tab that you reopen can lose its name, note and place in the tree.** It keeps them if it is still saved in its context.
+- **Undo reaches less far back.** Chrome remembers the last 25 tabs and windows you closed.
+- An address that you open in a new tab from the address bar becomes a child tab.
+- Tabs in a split view move one by one, and Chrome separates them.
+- Tabs whose page failed to load aren't marked.
+
+### Keys
+
+- **Toggle sidebar** is <Shortcut mac="Control+Command+S" other="Alt+Shift+S" />.
+- **Go to previous tab** has no key until you set one.
+
+To change a key, open **Settings → Shortcuts** and click **Edit in Chrome**. The [other keys](../../guides/keyboard-shortcuts/) are the same.
+
+### AI agents and the command line
+
+Only one browser at a time can be connected to the `context-tree` command. If Firefox and Chrome are both open, it is the one that started first. [How to connect Chrome](../../integrations/cli-and-read-only/#connect-chrome)
+
+## Something is wrong
+
+[Tell us](../../help/faq/#something-else-is-wrong), and say that you use Chrome.

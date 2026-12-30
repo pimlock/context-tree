@@ -3,6 +3,7 @@ export const sidebar = [
     label: 'Start here',
     items: [
       { label: 'Install and first steps', slug: 'getting-started/installation' },
+      { label: 'Context Tree in Chrome', slug: 'getting-started/chrome' },
       { label: 'Core concepts', slug: 'getting-started/concepts' },
       { label: 'Why Context Tree?', slug: 'getting-started/why' },
     ],
