@@ -52,6 +52,8 @@ const CLOSED_TIMES_KEY = "closedTabTimes";
 // Window ID -> a promise of {times, isKept}. `times`: stable ID -> time. `isKept`: the window has such a list, so it can be
 // relied on.
 const userClosedTabs = new Map();
+// How many of them are kept in a window without a context.
+const UNBOUND_CLOSED_LIMIT = 200;
 // Window ID -> stable IDs of the saved tabs that an auto-save drops when the user closes them. Closing any other tab
 // changes nothing to save.
 const droppableTabs = new Map();
@@ -315,12 +317,19 @@ async function storeClosedByUser(windowId, {times}) {
 async function noteClosedByUser(windowId, id) {
   const time = Date.now();
   const closed = await closedByUser(windowId);
+  // The latest close comes last, also of a tab that closed before.
+  closed.times.delete(id);
   closed.times.set(id, time);
   if (closed.isWriting) return;
   closed.isWriting = true;
   const isBound = await contextIdOf(windowId);
   closed.isWriting = false;
-  if (isBound) await storeClosedByUser(windowId, closed);
+  if (isBound) return storeClosedByUser(windowId, closed);
+  // No save drops them while the window has no context. It can be about to get one, so the last ones stay.
+  for (const old of closed.times.keys()) {
+    if (closed.times.size <= UNBOUND_CLOSED_LIMIT) break;
+    closed.times.delete(old);
+  }
 }
 
 // After a save: only tabs that are still saved count. A window that had no list gets one. Nobody knows about the tabs that

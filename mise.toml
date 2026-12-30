@@ -5,16 +5,16 @@
 minimum_release_age = "7d"
 
 [tools]
-node = "22.24.0"
-python = "3.13.18"
-uv = "0.13.13"
+node = "26.15.1"
+python = "3.15.3"
+uv = "0.14.0"
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 biome = "2.6.10"
 actionlint = "1.7.12"
-hk = "2.16.0"
+hk = "2.18.0"
 # Release builds: goreleaser cross-links all four targets with cargo-zigbuild and zig.
-zig = "0.15.1"
-"aqua:rust-cross/cargo-zigbuild" = "0.25.0"
+zig = "0.15.2"
+"aqua:rust-cross/cargo-zigbuild" = "0.25.1"
 goreleaser = "2.20.6"
 
 [env]

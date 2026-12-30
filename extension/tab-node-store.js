@@ -203,7 +203,8 @@ async function writeTabNode(tabId, fields) {
     throw failure;
   }
   if (assignedTabIds.get(tabId) === value.id) assignedTabIds.delete(tabId);
-  if (latest) entry.value = {...value};
+  // Nothing changes these objects, so both can be the same one.
+  if (latest) entry.value = value;
   browser.runtime.sendMessage({tabNodeChanged: tabId}).catch(() => {});
   const changed = ["id", "parentId", "folded", "label", "note"].filter(key => previous && previous[key] !== value[key]);
   if (previous && !changed.length) return;
