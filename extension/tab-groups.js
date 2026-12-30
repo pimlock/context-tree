@@ -30,6 +30,7 @@ function groupRecord({id, title, color, collapsed}, note) {
 }
 
 // The groups that have a tab in `tabs`, in the order of their first tab.
+/** @param {{groupId?: number}[]} tabs @param {GroupRecord[]} [groups] @returns {GroupRecord[]} */
 function groupsOf(tabs, groups = []) {
   const byId = new Map(groups.map(group => [group.id, group]));
   return [...new Set(tabs.map(tab => tab.groupId))].flatMap(id => (byId.has(id) ? [byId.get(id)] : []));
@@ -122,6 +123,7 @@ async function groupArrivedTabs() {
     const arriving = await browser.sessions.getWindowValue(windowId, ARRIVING_GROUPS_KEY).catch(() => null);
     if (!arriving) continue;
     // Firefox puts a tab that lands in front of a group in that group. Any other group was made since, by the user.
+    /** @param {TreeTab} tab */
     const isFree = ({groupId}) => !groupId || arriving.there.includes(groupId);
     const tabs = (await windowTree(windowId)).filter(tab => arriving.tabs[tab.id] && !tab.pinned && isFree(tab));
     const members = tabs.map(({tabId, id}) => ({tabId, groupId: arriving.tabs[id]}));

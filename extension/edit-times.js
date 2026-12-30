@@ -62,6 +62,7 @@ function newerEdits(saved, live, {prefers, since = 0, keepsText = false, isSameT
 // Until when changes of a context were saved without their times: by an earlier version, also after going back to one. Such
 // a version makes the context's `window` anew with each save, and so leaves out this value. A time in the future is from
 // before the clock was changed, and tells nothing.
+/** @param {Pick<SavedContext, "window" | "savedAt">} context */
 function timesSince({window, savedAt}) {
   const isLast = window?.savedAt === savedAt && window?.timesSince !== undefined;
   const time = isLast ? window.timesSince : Date.parse(savedAt) || 0;

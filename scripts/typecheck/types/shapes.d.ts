@@ -47,6 +47,15 @@ interface TreeNodeFields extends TabNode {
 interface TreeTab extends TreeNodeFields {
   /** The native tab ID, which Firefox gives anew in each session. */
   tabId: number;
+  /** The parent that the tree shows, which is open, or null at the top level. */
+  parentId: string | null;
+  title: string;
+  pageTitle: string | null;
+  url: string;
+  pinned: boolean;
+  active: boolean;
+  cookieStoreId: string;
+  /** This and the next four only when `tree.get` was asked for the tabs' appearance. */
   favIconUrl?: string | null;
   discarded?: boolean;
   muted?: boolean;
@@ -79,8 +88,8 @@ interface SavedContext {
   id: string;
   name: string;
   note?: string;
-  /** ISO 8601. */
-  savedAt: string;
+  /** ISO 8601. A context that was loaded from a file without a time has none (contexts-file-store.js). */
+  savedAt?: string;
   archivedAt?: string;
   tabs: SavedTab[];
   groups?: GroupRecord[];
@@ -94,6 +103,20 @@ interface SavedContext {
  */
 // biome-ignore lint/suspicious/noExplicitAny: loose on purpose, see above
 type MethodParams = any;
+
+/**
+ * What the methods of the internal API give whose result is one of the shapes above. A page's `call(method, params)`
+ * gives this, or throws the method's error.
+ */
+interface MethodResults {
+  "tree.get": TreeTab[];
+  "group.list": GroupRecord[];
+  "context.get": SavedContext;
+}
+
+/** The result of a method. Loose for one that `MethodResults` lacks, like `MethodParams`. */
+// biome-ignore lint/suspicious/noExplicitAny: loose on purpose, see above
+type MethodResult<Method extends string> = Method extends keyof MethodResults ? MethodResults[Method] : any;
 
 /** A failed reply. Replies to the extension's own pages carry `code` and `params` (errors.js); the socket's do not. */
 interface ErrorReply {

@@ -237,6 +237,57 @@ test("a wrong property, a wrong argument and a wrong element fail", () => {
   assert.match(output, new RegExp(`sidebar\\.js\\(${first + 3},\\d+\\): error TS2322: `));
 });
 
+test("a misspelled field of a saved context, a stored tab node and a tree row fails", () => {
+  const extension = extensionCopy();
+  appendFileSync(
+    join(extension, "background.js"),
+    [
+      "async function misspelled() {",
+      "  (await contexts()).some.tabz;",
+      "  (await contexts()).some.tabs[0].ulr;",
+      "  (await readTabNode({id: 1})).parentIdd;",
+      "  (await windowTree(1))[0].tittle;",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  appendFileSync(
+    join(extension, "sidebar.js"),
+    [
+      "async function misspelled() {",
+      '  tabsById.get("some").pinnned;',
+      "  lastTree[0].tittle;",
+      '  (await call("tree.get"))[0].tittle;',
+      "}",
+      "",
+    ].join("\n"),
+  );
+  appendFileSync(join(extension, "contexts.js"), 'call("tree.get").then(tree => tree[0].tittle);\n');
+  const {status, output} = check("--extension", extension, "background", "sidebar", "contexts");
+  assert.equal(status, 1, output);
+  const background = lines(join(extension, "background.js")) - 6;
+  const sidebar = lines(join(extension, "sidebar.js")) - 5;
+  const palette = lines(join(extension, "contexts.js")) - 1;
+  assert.match(output, /^background: 4 errors in \d+ scripts$/m);
+  assert.match(output, /^sidebar: 3 errors in \d+ scripts$/m);
+  assert.match(output, /^contexts: 1 error in \d+ scripts$/m);
+  for (const [file, line, name, type] of [
+    ["background.js", background + 1, "tabz", "SavedContext"],
+    ["background.js", background + 2, "ulr", "SavedTab"],
+    ["background.js", background + 3, "parentIdd", "TabNode"],
+    ["background.js", background + 4, "tittle", "TreeTab"],
+    ["sidebar.js", sidebar + 1, "pinnned", "TreeTab"],
+    ["sidebar.js", sidebar + 2, "tittle", "TreeTab"],
+    ["sidebar.js", sidebar + 3, "tittle", "TreeTab"],
+    ["contexts.js", palette, "tittle", "TreeTab"],
+  ]) {
+    const found = new RegExp(
+      `${file.replace(".", "\\.")}\\(${line},\\d+\\): error TS\\d+: Property '${name}' does not exist on type '${type}'\\.`,
+    );
+    assert.match(output, found);
+  }
+});
+
 test("a script that nothing loads, and a comment that turns the check off, fail", () => {
   const extension = extensionCopy();
   writeFileSync(join(extension, "left-over.js"), '"use strict";\n');

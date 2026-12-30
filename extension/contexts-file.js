@@ -119,6 +119,7 @@ function fileUrl(url) {
 
 // Whether a saved tab is blank, or has no address as in Chrome, only because its site had not answered. `waiting` has the
 // IDs of tabs that wait now. Such a tab is not written, as an empty tab in its place would look right.
+/** @param {SavedTab} node @param {Set<string> | Map<string, string>} waiting the stable IDs, as a set or as keys */
 function lacksAddress(node, waiting) {
   if (!node.url) return true;
   return BLANK_URL.test(node.url) && (waiting.has(node.id) || ADDRESS_TITLE.test(savedPageTitle(node) ?? ""));
@@ -127,7 +128,7 @@ function lacksAddress(node, waiting) {
 // A stored context as it is in the file. `containerIds` has the file's ID of each container.
 /**
  * @param {SavedContext} saved @param {Map<string, number>} containerIds
- * @param {{lastUsedAt?: number, waiting?: Set<number>}} [options]
+ * @param {{lastUsedAt?: number, waiting?: Set<string>}} [options]
  */
 function fileContext(saved, containerIds, {lastUsedAt, waiting = new Set()} = {}) {
   const lost = new Set(saved.tabs.flatMap(node => (lacksAddress(node, waiting) ? [node.id] : [])));

@@ -60,6 +60,7 @@ function serialize(action) {
   return work;
 }
 
+/** @returns {Promise<Record<string, SavedContext>>} */
 async function contexts() {
   const values = await browser.storage.local.get(DATA_KEY);
   return withSettledTrees(values[DATA_KEY] ?? {});
@@ -112,6 +113,7 @@ async function openWindows() {
 
 // A tab can close between tabs.query and reading or writing its session value, and a closing
 // tab can stay in tabs.query results for a moment. Skip that tab and retry with a fresh list.
+/** @returns {Promise<TreeTab[]>} */
 async function windowTree(windowId, appearance = false, persist = true) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -588,6 +590,7 @@ function treeUrl(url) {
   return placeholderTarget(url)?.url ?? url;
 }
 
+/** @param {Record<string, SavedContext>} items @param {string} id */
 function contextById(items, id) {
   invariant(Object.hasOwn(items, id), "contextNotFound");
   return items[id];
@@ -1091,7 +1094,9 @@ async function closeTabs(params) {
   const ids = new Set(params.tabIds);
   const {items, context, windowId: liveId, tabs} = await contextTabTree(params);
   const parked = liveId === null;
-  const contextId = parked ? context.id : await browser.sessions.getWindowValue(liveId, WINDOW_KEY);
+  const contextId = parked
+    ? context.id
+    : /** @type {string} */ (await browser.sessions.getWindowValue(liveId, WINDOW_KEY));
   const known = parked ? {tabs} : await closingTabs(liveId, tabs, (await contexts())[contextId]);
   const tree = known.tabs;
   const branchRoots =
@@ -1217,6 +1222,7 @@ async function paletteTabs(windowId, all, recent, includeNotes, includeUnnamed =
   const groups = await Promise.all(
     sources.map(async ({id, contextId}) => {
       const context = items[contextId];
+      /** @type {(SavedTab & Partial<TreeTab>)[]} */
       const tabs = id === null ? context.tabs : await windowTree(id, true);
       return tabs.map(
         ({

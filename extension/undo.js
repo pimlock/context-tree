@@ -253,6 +253,7 @@ async function undoClosedBranch(record) {
   const items = await contexts();
   const context = undo.contextId ? contextById(items, undo.contextId) : null;
   const restoredEntireWindow = stored.tabs.length === undo.order.length && context?.savedAt === undo.savedAt;
+  /** @type {(TreeTab | SavedTab)[]} */
   const current = live ? await windowTree(live.id) : restoredEntireWindow ? [] : (context?.tabs ?? []);
   const merged = restoredTree(undo, current);
   const originals = new Map(current.map(tab => [tab.id, tab]));

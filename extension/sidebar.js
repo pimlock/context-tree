@@ -30,6 +30,10 @@ function showStatus(text, kind = "done") {
   statusLine.shown(kind);
 }
 
+/**
+ * @template {string} Method @param {Method} method @param {MethodParams} [params]
+ * @returns {Promise<MethodResult<Method>>}
+ */
 async function call(method, params = {}) {
   const reply = await browser.runtime.sendMessage({v: 1, method, params: {windowId, ...params}});
   if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
@@ -99,6 +103,7 @@ async function action(callback) {
 }
 
 let selectionMode = false;
+/** @type {TreeTab[]} */
 let lastTree = [];
 let renderedFilter;
 const siteIcons = new Map();
@@ -106,9 +111,12 @@ const pinnedSiteIcons = new Map();
 // Keyed row cache: tab ID -> {entry, row, preview, group, key}. Rows are rebuilt only when their key changes.
 const rowCache = new Map();
 const pinnedButtons = new Map();
+/** @type {Map<string, TreeTab>} */
 let tabsById = new Map();
 // Firefox's tab groups of this window, as group.list returns them, and the shown ones by row ID.
+/** @type {GroupRecord[]} */
 let tabGroups = [];
+/** @type {Map<string, GroupRecord>} */
 let groupsById = new Map();
 let firstUnpinnedId;
 let lastPinnedId;
@@ -123,6 +131,7 @@ let typeaheadTimer;
 // When type-to-find last changed. Backspace closes no tab for a while after that, as it may still correct a typo.
 let typeaheadAt = 0;
 const TYPEAHEAD_PAUSE = 2000;
+/** @type {TreeTab[]} */
 let orderedTabs = [];
 let visibleTabs = [];
 let moveTargets = [];

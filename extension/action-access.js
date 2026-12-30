@@ -698,7 +698,7 @@ async function createSavedContext({contextId, name, note}) {
 // Calls `lost` with the number of tabs that opened without their container, because it was deleted, and `dropped` with
 // that of saved tabs that weren't open and are gone, because the step left their context empty. Adds to
 // `landed` the addresses at which the tabs arrived that the step opened.
-/** @param {(tabs: SavedTab[]) => void} [lost] @param {(tabs: SavedTab[]) => void} [dropped] */
+/** @param {(tabs: number) => void} [lost] @param {(tabs: number) => void} [dropped] */
 async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed = new Map()) {
   const operation = step.operation;
   if (operation.type === "create") return createSavedContext(operation);

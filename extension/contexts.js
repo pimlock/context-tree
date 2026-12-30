@@ -41,6 +41,7 @@ let loaded = false;
 let drawnAt = 0;
 let tabs = [];
 // Firefox's tab groups in this window.
+/** @type {(GroupRecord & {windowId: number})[]} */
 let groups = [];
 // Those of all windows and parked contexts, for the search.
 let allGroups = [];
@@ -145,6 +146,10 @@ function element(tag, className, text) {
 }
 
 // ---------- Helpers ----------
+/**
+ * @template {string} Method @param {Method} method @param {MethodParams} [params]
+ * @returns {Promise<MethodResult<Method>>}
+ */
 async function call(method, params = {}) {
   const reply = await browser.runtime.sendMessage({v: 1, method, params: {windowId, ...params}});
   if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
