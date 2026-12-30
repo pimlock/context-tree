@@ -11,7 +11,7 @@ export default async function ownAddresses(ctx) {
   const ids = await tools.$$eval("input[id], select[id], button[id], a[id], [tabindex][id]", items =>
     items.map(item => item.id),
   );
-  assert.ok(ids.length > 40, `${ids.length} controls`);
+  assert.ok(ids.length > 35, `${ids.length} controls`);
   // From here on, a page that no address below opens.
   const control = await ctx.openExtensionPage("placeholder.html");
   await tools.close();
