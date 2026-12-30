@@ -73,7 +73,16 @@ function nativeHost(userDataDir, root) {
 // attachWorker: false leaves the service worker alone, as DevTools attached to it stops Chrome from stopping and
 // restarting it normally; its console errors are then not collected.
 // keepWelcome: true leaves the Getting started page open, which a fresh install opens; ctx.welcome is that page.
-export async function launch({extensionDir, outDir, viewport = null, attachWorker = true, keepWelcome = false} = {}) {
+// args: more switches for Chromium. plain: true hides its bars about switches and about being automated.
+export async function launch({
+  extensionDir,
+  outDir,
+  viewport = null,
+  attachWorker = true,
+  keepWelcome = false,
+  args = [],
+  plain = false,
+} = {}) {
   refuseOnMac("node tests/e2e/vm.mjs run --browser chrome SCENARIO");
   const root = mkdtempSync(join(tmpdir(), "ct-chrome-"));
   // Chromium's default place in the temporary home, so `context-tree setup --browser chromium` registers with it.
@@ -90,6 +99,7 @@ export async function launch({extensionDir, outDir, viewport = null, attachWorke
       defaultViewport: viewport,
       ...(!attachWorker && {targetFilter: target => target.type() !== "service_worker"}),
       env: {...process.env, ...host.env},
+      ...(plain && {ignoreDefaultArgs: ["--enable-automation"]}),
       args: [
         "--no-sandbox",
         "--no-first-run",
@@ -97,6 +107,8 @@ export async function launch({extensionDir, outDir, viewport = null, attachWorke
         "--disable-dev-shm-usage",
         "--window-position=0,0",
         "--window-size=1280,860",
+        ...(plain ? ["--test-type"] : []),
+        ...args,
       ],
     });
   let browser = await start();
