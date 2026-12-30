@@ -121,7 +121,7 @@ Regression test: `tests/test_review_bridge.py`, `test_non_json_numbers_never_rea
 ### 3. Pin `web-ext` in `sign.sh` instead of adding `package.json` and a lockfile
 
 - **Decision:** Pin 8.10.0 in the script and strip secrets from the lint step.
-- **Superseded:** by a lockfile, after a package that web-ext needs broke a release ([testing-and-ci.md](../decisions/testing-and-ci.md), decision 6).
+- **Superseded:** by a lockfile, after a package that web-ext needs broke a release.
 - **Rationale:** This is the smallest change that removes the floating version from a step that handles the AMO secret. It stays on major version 8, so signing behaviour does not change. A lockfile would overlap with the parallel testing and CI work.
 - **Alternatives:** Add `package.json` and `package-lock.json` with integrity hashes, and run `npx --no-install`. Upgrade to web-ext 10.x.
 - **Status:** Proposed – awaiting user review

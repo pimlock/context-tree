@@ -1,7 +1,7 @@
 "use strict";
 
 // Translation helpers for Context Tree's pages. A classic script with no build
-// step (ADR 0003): load it first in every page. Messages live in
+// step: load it first in every page. Messages live in
 // _locales/<lang>/messages.json and are read with browser.i18n.getMessage.
 //
 // Markup: data-i18n fills the text, and data-i18n-title, data-i18n-aria-label

@@ -112,7 +112,7 @@ function settlePinned(looped) {
 }
 
 function validateParent(byId, tabId, parentId) {
-  // Codes match errors.js; this module stays free of other scripts' globals (ADR 0003).
+  // Codes match errors.js; this module stays free of other scripts' globals.
   if (!(parentId === null || byId.has(parentId))) {
     throw Object.assign(new Error("Parent tab not found in this window."), {code: "parentNotFound", params: []});
   }
