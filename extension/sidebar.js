@@ -1286,7 +1286,8 @@ function siteIcon(tab, cache = siteIcons) {
     icon.classList.add("page-icon");
   }
 
-  if (typeof tab.favIconUrl === "string" && SHOWN_ICON.test(tab.favIconUrl)) {
+  const address = siteIconUrl(tab);
+  if (address) {
     const image = document.createElement("img");
     image.alt = "";
     image.draggable = false;
@@ -1299,7 +1300,7 @@ function siteIcon(tab, cache = siteIcons) {
     };
     image.onerror = () => image.remove();
     icon.append(image);
-    image.src = tab.favIconUrl;
+    image.src = address;
   }
   return icon;
 }

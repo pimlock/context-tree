@@ -13,7 +13,8 @@ a fork. `chrome/build.mjs` writes `dist/chrome` with these changes:
   Firefox. The build puts its English errors into `errors.js` too, for the command and tools.
 - **`keep-keyboard.js`** does nothing after a close. Chrome never says which tab was current before, so a close can't be told from any other switch.
 - **`menu-keys.js`** replaces the table of keys that Firefox's menus take, so Settings shows no hint about them, and the palette shows every key.
-- **`site-icons.js`** also shows icons at web addresses. Chrome gives no others, so unlike in Firefox, showing one can ask the site for it.
+- **`site-icons.js`** shows the copy that Chrome keeps of a site's icon (`_favicon/`, with the `favicon` permission). Chrome
+  gives tabs only the icon's web address, and showing that would ask the site for it.
 - **`compat.js`** runs before every other script, in each page and in the worker. It defines `browser` on top of
   `chrome` and fills these gaps:
 
@@ -139,6 +140,7 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `reopen-after-restart` | a closed tab whose window is gone comes back in the window that asked, also as its saved tab with its note |
 | `firefox-own-addresses` | an imported context opens any address of the extension's own pages; Space and Enter then use no control that it names |
 | `reopen-own-pages` | a reopened context opens Settings and a group page again, not the placeholder |
+| `site-icons` | the sidebar and the palette show Chrome's own copy of a site's icon, also after it changed, without asking the site |
 | `sidebar-shortcut` | real Alt+Shift+S opens the side panel; Settings and the palette show the keys |
 | `lifecycle` | binding survives a worker restart, real Alt+K opens the popup, park and reopen |
 

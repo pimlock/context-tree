@@ -45,7 +45,12 @@ export function chromeManifest(firefox) {
     key: PUBLIC_KEY,
     minimum_chrome_version: "127",
     icons: Object.fromEntries(ICON_SIZES.map(size => [size, `icons/icon-${size}.png`])),
-    permissions: [...permissions.filter(name => !FIREFOX_PERMISSIONS.has(name)), "sidePanel", "unlimitedStorage"],
+    permissions: [
+      ...permissions.filter(name => !FIREFOX_PERMISSIONS.has(name)),
+      "favicon",
+      "sidePanel",
+      "unlimitedStorage",
+    ],
     background: {service_worker: "background-sw.js"},
     side_panel: {default_path: sidebar_action.default_panel},
     action: {

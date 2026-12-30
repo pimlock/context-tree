@@ -3,6 +3,7 @@ import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
+import {runInNewContext} from "node:vm";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const firefox = JSON.parse(readFileSync(join(ROOT, "extension/manifest.json"), "utf8"));
@@ -48,6 +49,22 @@ test("the store's limits on the name and the description hold in every language"
     assert.ok(messages.extensionName.message.length <= 75);
     assert.ok(messages.extensionDescription.message.length <= 132);
   }
+});
+
+test("a site's icon is Chrome's own copy, never the address at the site", () => {
+  const source = readFileSync(join(ROOT, "chrome/site-icons.js"), "utf8");
+  const siteIconUrl = runInNewContext(`${source}\nsiteIconUrl`, {URLSearchParams});
+  const url = "https://example.com/a?b=1&c=2#d";
+  const address = new URL(siteIconUrl({url, favIconUrl: "https://example.com/i.png"}), "chrome-extension://own");
+  assert.equal(address.pathname, "/_favicon/");
+  assert.equal(address.searchParams.get("pageUrl"), url);
+  for (const favIconUrl of ["data:image/png;base64,AA==", "chrome-extension://own/icon.png"]) {
+    assert.equal(siteIconUrl({url, favIconUrl}), favIconUrl);
+  }
+  for (const favIconUrl of [undefined, null, "", "file:///i.png", "chrome://theme/i"]) {
+    assert.equal(siteIconUrl({url, favIconUrl}), null);
+  }
+  assert.equal(siteIconUrl({favIconUrl: "https://example.com/i.png"}), null, "a tab without an address yet");
 });
 
 test("the sidebar's Firefox shortcut becomes a Chrome command with a key on every platform", async () => {
