@@ -2439,14 +2439,15 @@ function actionButtons(item) {
 function siteIcon(tab) {
   const box = element("span", "tree-icon");
   box.append(icon("tab"));
-  if (typeof tab.favIconUrl === "string" && SHOWN_ICON.test(tab.favIconUrl)) {
+  const address = siteIconUrl(tab);
+  if (address) {
     const image = element("img");
     image.alt = "";
     image.decoding = "async";
     image.referrerPolicy = "no-referrer";
     image.onload = () => box.replaceChildren(image);
     image.onerror = () => image.remove();
-    image.src = tab.favIconUrl;
+    image.src = address;
   }
   return box;
 }

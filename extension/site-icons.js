@@ -4,3 +4,8 @@
 // other address would make Firefox ask the site for it, and Context Tree makes no network requests. Firefox gives icons
 // as data: URLs. chrome/site-icons.js takes this file's place in the Chrome build.
 const SHOWN_ICON = /^(data:image\/|moz-extension:)/i;
+
+// The address of the tab's icon, or null to show none.
+function siteIconUrl({favIconUrl}) {
+  return typeof favIconUrl === "string" && SHOWN_ICON.test(favIconUrl) ? favIconUrl : null;
+}

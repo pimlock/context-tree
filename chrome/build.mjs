@@ -1,7 +1,9 @@
 // Builds the Chrome (Manifest V3) extension from extension/: node chrome/build.mjs [--out DIR]
-// Needs rsvg-convert (librsvg) for the PNG icons Chrome requires.
+// With --store X.Y.Z, it makes dist/context-tree-X.Y.Z-chrome.zip instead, to upload to the Chrome Web Store.
+// Needs rsvg-convert (librsvg) for the PNG icons Chrome requires, and zip for the store's package.
 import {execFileSync} from "node:child_process";
-import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {parseArgs} from "node:util";
@@ -12,6 +14,8 @@ const SOURCE = join(ROOT, "extension");
 // Fixes the unpacked extension's ID to dlnnjcldaipfcbliieliajbkgbbkhfpb, which the native host manifest allows.
 const PUBLIC_KEY =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsvfr/5cq6eJOyL0hR4Z7vDxkld+j9SBzmw9Y1wmrKE6ETwph2R2EbCBqWT7rP67boUBWvxoX3hXveVw3EYch5RYBV+/6AfV/tQGj7u50Puijx7S2Ze9l7i8NQnt4mOZ4W0ufyTlxEPRNEy8LXDVMyh/G3uqKs0sJsDzbkGvC1NBQ9hz+/EDPNMehDHxnnQca5hRB51jRa2YLO6fNTU7FOY4+IpIOiMANvwy/u+mfteVCPG+1IaiHBDrI8iTmAlx5C3QV9iXpKkQHE0L475tuSW7jCt3rg1773s7tzY9LtCesC0WOQBdqpww62PmS4yhf6gCkgbxfti7cTJW/4acLbwIDAQAB";
+// What only Firefox needs: both are for containers, which Chrome does not have.
+const FIREFOX_PERMISSIONS = new Set(["contextualIdentities", "cookies"]);
 const ICON_SIZES = [16, 32, 48, 128];
 const ACTION_ICON_SIZES = [16, 24, 32];
 // Firefox toggles the sidebar itself through _execute_sidebar_action; Chrome needs an ordinary command that
@@ -41,7 +45,12 @@ export function chromeManifest(firefox) {
     key: PUBLIC_KEY,
     minimum_chrome_version: "127",
     icons: Object.fromEntries(ICON_SIZES.map(size => [size, `icons/icon-${size}.png`])),
-    permissions: [...permissions.filter(name => name !== "contextualIdentities"), "sidePanel", "unlimitedStorage"],
+    permissions: [
+      ...permissions.filter(name => !FIREFOX_PERMISSIONS.has(name)),
+      "favicon",
+      "sidePanel",
+      "unlimitedStorage",
+    ],
     background: {service_worker: "background-sw.js"},
     side_panel: {default_path: sidebar_action.default_panel},
     action: {
@@ -58,6 +67,16 @@ export function chromeManifest(firefox) {
       },
     },
   };
+}
+
+// The store gives the extension a key of its own and refuses one in the package. Chrome ignores the author.
+export function storeManifest(manifest, version) {
+  const numbers = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version) ? version.split(".").map(Number) : [];
+  if (!numbers.some(Boolean) || numbers.some(number => number > 65535)) {
+    throw new Error(`The store needs a version such as 1.2.3, not ${JSON.stringify(version)}`);
+  }
+  const {key: _key, author: _author, ...rest} = manifest;
+  return {...rest, version};
 }
 
 export function serviceWorker(scripts) {
@@ -140,7 +159,31 @@ export function build(out) {
   return out;
 }
 
+// The files at the top of the archive, as the store expects them.
+function packForStore(version) {
+  const changed = execFileSync("git", ["status", "--porcelain", "--", "extension", "chrome"], {cwd: ROOT});
+  if (changed.length) throw new Error("extension/ or chrome/ has changes that are not committed. Commit them first.");
+  const work = mkdtempSync(join(tmpdir(), "ct-chrome-store-"));
+  try {
+    const file = join(work, "manifest.json");
+    build(work);
+    const manifest = storeManifest(JSON.parse(readFileSync(file, "utf8")), version);
+    writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+    const archive = join(ROOT, "dist", `context-tree-${version}-chrome.zip`);
+    mkdirSync(dirname(archive), {recursive: true});
+    rmSync(archive, {force: true});
+    execFileSync("zip", ["-q", "-r", "-X", archive, ".", "-x", "*.DS_Store"], {cwd: work});
+    return archive;
+  } finally {
+    rmSync(work, {recursive: true, force: true});
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const {values} = parseArgs({options: {out: {type: "string", default: join(ROOT, "dist", "chrome")}}});
-  console.log(build(resolve(values.out)));
+  const {values} = parseArgs({
+    options: {out: {type: "string"}, store: {type: "string"}},
+  });
+  if (values.store !== undefined && values.out !== undefined) throw new Error("Use --out or --store, not both");
+  if (values.store === undefined) console.log(build(resolve(values.out ?? join(ROOT, "dist", "chrome"))));
+  else console.log(packForStore(values.store));
 }
