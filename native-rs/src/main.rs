@@ -20,7 +20,7 @@ use serde_json::json;
 
 use browser::Launch;
 use cli::Args;
-use protocol::{CHROME_EXTENSION_ORIGIN, EXIT_USAGE, EXTENSION_ID, Error, Result};
+use protocol::{CHROME_EXTENSION_ORIGINS, EXIT_USAGE, EXTENSION_ID, Error, Result};
 
 pub const VERSION: &str = match option_env!("CONTEXT_TREE_VERSION") {
     Some(version) => version,
@@ -39,7 +39,8 @@ fn is_firefox_launch(args: &[String]) -> bool {
 
 /// Chrome starts a native host with the calling extension's origin (and, on Windows, a parent window handle).
 fn is_chrome_launch(args: &[String]) -> bool {
-    args.first().is_some_and(|origin| origin == CHROME_EXTENSION_ORIGIN)
+    args.first()
+        .is_some_and(|origin| CHROME_EXTENSION_ORIGINS.contains(&origin.as_str()))
 }
 
 fn host_launch(args: &[String]) -> Option<Launch> {
@@ -157,8 +158,10 @@ mod tests {
 
     #[test]
     fn chrome_launch_arguments_select_host_mode() {
-        assert!(is_chrome_launch(&args(&[CHROME_EXTENSION_ORIGIN])));
-        assert!(is_chrome_launch(&args(&[CHROME_EXTENSION_ORIGIN, "--parent-window=0"])));
+        for origin in CHROME_EXTENSION_ORIGINS {
+            assert!(is_chrome_launch(&args(&[origin])));
+            assert!(is_chrome_launch(&args(&[origin, "--parent-window=0"])));
+        }
         assert!(!is_chrome_launch(&args(&[
             "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
         ])));

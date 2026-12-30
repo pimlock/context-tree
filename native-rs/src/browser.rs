@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use clap::ValueEnum;
 
 use crate::paths::home;
-use crate::protocol::{CHROME_EXTENSION_ORIGIN, EXTENSION_ID, HOST_NAME, Result};
+use crate::protocol::{CHROME_EXTENSION_ORIGINS, EXTENSION_ID, HOST_NAME, Result};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Browser {
@@ -65,11 +65,11 @@ impl Browser {
         Ok(folder.join(format!("{HOST_NAME}.json")))
     }
 
-    /// The manifest's list of extensions that may start the host, and this browser's entry in it.
-    pub fn allowed(self) -> (&'static str, &'static str) {
+    /// The manifest's list of extensions that may start the host, and this browser's entries in it.
+    pub fn allowed(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Browser::Firefox => ("allowed_extensions", EXTENSION_ID),
-            Browser::Chrome | Browser::Chromium => ("allowed_origins", CHROME_EXTENSION_ORIGIN),
+            Browser::Firefox => ("allowed_extensions", &[EXTENSION_ID]),
+            Browser::Chrome | Browser::Chromium => ("allowed_origins", CHROME_EXTENSION_ORIGINS),
         }
     }
 

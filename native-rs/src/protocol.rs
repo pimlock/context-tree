@@ -7,8 +7,12 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value, json};
 
 pub const EXTENSION_ID: &str = "context-tree@pimlock.github.io";
-/// The Chrome build's ID, fixed by the public key in its manifest.
-pub const CHROME_EXTENSION_ORIGIN: &str = "chrome-extension://dlnnjcldaipfcbliieliajbkgbbkhfpb/";
+/// The Chrome builds that may start the host. The Chrome Web Store gave the first its ID. The second is a build of the
+/// repository loaded unpacked, whose ID the public key in chrome/build.mjs fixes.
+pub const CHROME_EXTENSION_ORIGINS: &[&str] = &[
+    "chrome-extension://hpdomopjhoclgoocnieamaakbfghnoho/",
+    "chrome-extension://dlnnjcldaipfcbliieliajbkgbbkhfpb/",
+];
 pub const HOST_NAME: &str = "context_tree";
 pub const PROTOCOL: u64 = 3;
 pub const MAX_MESSAGE: usize = 1024 * 1024;

@@ -82,7 +82,11 @@ test("every text that gives a command with --browser says which context-tree has
       ["error_hostAlreadyRunning", "error_hostDidNotStart", "error_hostNotFound", "error_hostOutdated"],
       locale,
     );
-    for (const key of [...giving, "bridgeCheckHelp"]) assert.match(chrome[key].message, /0\.27\.0/, `${locale} ${key}`);
+    for (const key of [...giving, "bridgeCheckHelp"]) {
+      // Hosts up to 0.36.0 have the option but don't allow the extension from the Chrome Web Store.
+      const version = key === "error_hostNotFound" ? /0\.36\.0/ : /0\.27\.0/;
+      assert.match(chrome[key].message, version, `${locale} ${key}`);
+    }
   }
 });
 

@@ -53,7 +53,7 @@ export default async function hostNotFound(ctx) {
     assert.ok(message.includes(`\`${SETUP}\``) && message.includes(`\`${DOCTOR}\``), message);
     assert.match(message, /^Chrome could not find a Context Tree host for this extension\./);
     assert.doesNotMatch(message, /not installed/, "the message is there once");
-    assert.match(message, /needs context-tree newer than 0\.27\.0/);
+    assert.match(message, /needs context-tree newer than 0\.36\.0/);
     assert.ok(message.includes("~/.config/chromium/NativeMessagingHosts/context_tree.json"), message);
     assert.ok(message.includes(`"${registration.allowed_origins[0]}" in allowed_origins`), message);
     assert.doesNotMatch(`${message} ${help}`, /Firefox|\.mozilla|google-chrome|allowed_extensions/);
@@ -160,7 +160,8 @@ export default async function hostNotFound(ctx) {
   const setup = await ctx.bridge("setup", "--browser", "chromium", "--no-pair");
   log("setup", setup);
   assert.equal(setup.status, 0, setup.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(ctx.hostManifest, "utf8")).allowed_origins, registration.allowed_origins);
+  const written = JSON.parse(readFileSync(ctx.hostManifest, "utf8")).allowed_origins;
+  assert.ok(written.includes(registration.allowed_origins[0]), `setup allows this extension: ${written}`);
   await settings.click("#bridge-enabled");
   await waitForState("connected");
   await ctx.shot(settings, "connected");

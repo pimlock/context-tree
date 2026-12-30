@@ -30,6 +30,7 @@ from typing import Any, ClassVar
 from bridge_fixture import (
     BIN,
     CHROME_ORIGIN,
+    CHROME_STORE_ORIGIN,
     CONNECT_PLACE,
     CONNECT_SWITCH,
     EXTENSION,
@@ -1021,7 +1022,11 @@ class SetupTests(BridgeTestCase):
 
     def test_doctor_tells_a_timeout_from_an_outdated_extension(self):
         self.cli("setup", "--no-pair")
-        for args, name in (([], "Firefox"), ([CHROME_ORIGIN], "a Chromium-based browser")):
+        for args, name in (
+            ([], "Firefox"),
+            ([CHROME_ORIGIN], "a Chromium-based browser"),
+            ([CHROME_STORE_ORIGIN], "a Chromium-based browser"),
+        ):
             with self.subTest(name):
                 host = self.firefox(*args, env=bridge_env(self.root, CONTEXT_TREE_TIMEOUT_MS="1000"))
                 host.store_token("cli", TOKEN)
@@ -1101,7 +1106,7 @@ class ChromeSetupTests(BridgeTestCase):
                         "description": "Context Tree local socket host",
                         "path": str(BIN.resolve()),
                         "type": "stdio",
-                        "allowed_origins": [CHROME_ORIGIN],
+                        "allowed_origins": [CHROME_STORE_ORIGIN, CHROME_ORIGIN],
                     },
                 )
                 self.assertIn(f"{name} will start {BIN.resolve()}", result.stdout)
@@ -1164,13 +1169,21 @@ class ChromeSetupTests(BridgeTestCase):
         self.assertIn("No host is running. Start Google Chrome with Context Tree", missing)
         self.assertNotIn("Firefox", missing)
         self.cli("setup", "--browser", "chrome", "--no-pair")
-        self.assertIn(f"starts {BIN.resolve()} for {CHROME_ORIGIN}", self.cli("doctor", "--browser", "chrome").stdout)
+        self.assertIn(
+            f"starts {BIN.resolve()} for {CHROME_STORE_ORIGIN} and {CHROME_ORIGIN}",
+            self.cli("doctor", "--browser", "chrome").stdout,
+        )
 
         value = json.loads(self.manifest("chrome").read_text())
-        value["allowed_origins"] = ["chrome-extension://other/"]
-        self.manifest("chrome").write_text(json.dumps(value))
-        wrong = self.cli("doctor", "--browser", "chrome").stdout
-        self.assertIn(f'allows ["chrome-extension://other/"], not "{CHROME_ORIGIN}"', wrong)
+        # The second one is from a version before the extension was in the store.
+        for origin in ("chrome-extension://other/", CHROME_ORIGIN):
+            value["allowed_origins"] = [origin]
+            self.manifest("chrome").write_text(json.dumps(value))
+            wrong = self.cli("doctor", "--browser", "chrome").stdout
+            self.assertIn(f'allows ["{origin}"], not "{CHROME_STORE_ORIGIN}"', wrong)
+            self.assertIn("Run `context-tree setup --browser chrome`.", wrong)
+        self.cli("setup", "--browser", "chrome", "--no-pair")
+        self.assertIn(CHROME_STORE_ORIGIN, self.manifest("chrome").read_text())
 
     def test_doctor_names_the_browser_whose_host_runs(self):
         self.cli("setup", "--no-pair")

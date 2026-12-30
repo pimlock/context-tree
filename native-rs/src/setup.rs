@@ -101,13 +101,13 @@ fn register(out: &mut impl Write, browser: Browser) -> Result<()> {
         )
         .into());
     }
-    let (allowed, extension) = browser.allowed();
+    let (allowed, extensions) = browser.allowed();
     let value = json!({
         "name": HOST_NAME,
         "description": "Context Tree local socket host",
         "path": executable.to_string_lossy(),
         "type": "stdio",
-        allowed: [extension],
+        allowed: extensions,
     });
     if let Some(parent) = target.parent() {
         // Chrome keeps its whole profile here and creates the folder for its owner only.
@@ -314,7 +314,7 @@ fn others_can_replace(mode: u32, gid: u32, is_dir: bool) -> bool {
 pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output: bool) -> Result<i32> {
     let mut report = Report::default();
     let setup = setup_command(browser);
-    let (allowed_key, extension) = browser.allowed();
+    let (allowed_key, extensions) = browser.allowed();
     let fix = format!("Run `{setup}`.");
     let target = match browser.manifest_path() {
         Ok(target) => target,
@@ -347,10 +347,12 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
                 report.add(out, json_output, "fail", "manifest", message)?;
             }
             let allowed = &value[allowed_key];
-            if !allowed
-                .as_array()
-                .is_some_and(|ids| ids.iter().any(|id| id == extension))
-            {
+            let missing = extensions.iter().find(|extension| {
+                !allowed
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id == *extension))
+            });
+            if let Some(extension) = missing {
                 problems += 1;
                 let message = format!("{shown} allows {allowed}, not \"{extension}\". {fix}");
                 report.add(out, json_output, "fail", "manifest", message)?;
@@ -376,7 +378,7 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
                     json_output,
                     "ok",
                     "manifest",
-                    format!("{shown} starts {path} for {extension}"),
+                    format!("{shown} starts {path} for {}", extensions.join(" and ")),
                 )?;
             }
         }
