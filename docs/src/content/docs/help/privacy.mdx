@@ -5,6 +5,8 @@ description: What Context Tree stores and where, what other programs can read, a
 
 **Context Tree sends nothing to its developer or to any server.** It has no account, no ads and no tracking. What it knows stays in Firefox on your computer, unless you connect another program yourself.
 
+This page is about Context Tree for Firefox. The experimental version for Chrome does the same, except for [what is different in Chrome](#in-chrome).
+
 ## What it stores
 
 Context Tree saves these things in your Firefox profile, the folder where Firefox keeps your bookmarks and settings too:
@@ -91,6 +93,20 @@ rm -r ~/.context-tree
 ```
 
 Without Homebrew, delete `~/.local/bin/context-tree` instead of the second line. If you ran `context-tree agents --install`, also delete the folder `manage-context-tree` in `~/.claude/skills` and `~/.agents/skills`.
+
+## In Chrome
+
+What this page says about Firefox is true of Chrome and your Chrome profile too, with these differences:
+
+- **Site icons can be loaded from the internet.** Chrome tells Context Tree only the address of a tab's icon. To show the icon in the sidebar or the palette, Chrome may ask that site for it. The site can then see that its icon was loaded, as when you open one of its pages. It doesn't learn about your other tabs or your contexts. In Firefox, the icon comes with the tab, and nothing is loaded.
+- **Chrome doesn't remember names, notes and the tree with your tabs.** Context Tree keeps them for open tabs in memory, until you quit Chrome, and those of your contexts in your Chrome profile as well.
+- **There is no separate permission for tools.** Chrome doesn't ask about browsing activity and website content. You allow a tool to read your tabs when you approve it in Context Tree's Settings, and take that back with **Remove access**.
+- **Chrome says that Context Tree can read your browsing history.** This is how Chrome describes access to the titles and addresses of your tabs, and to the ones you closed lately. Context Tree still can't read the list of pages you visited.
+- **To remove Context Tree,** open `chrome://extensions` and click **Remove**. Chrome then deletes everything that Context Tree stored, and keeps no names or notes with your tabs.
+
+### How your data is used
+
+The use of information received from Chrome's APIs follows the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), including its Limited Use requirements. Context Tree uses the data about your tabs only to show, organize and restore them, and to let the tools you approve do so. It isn't sold, used for ads or to judge your credit, or given to anyone except the tools you approve. The developer never receives it, so nobody there can read it.
 
 ## Check it yourself
 

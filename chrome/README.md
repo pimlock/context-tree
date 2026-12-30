@@ -204,9 +204,10 @@ DevTools attached to the worker stops Chrome from restarting it.
 
 ### Distribution
 
-- **Chrome Web Store:** the store assigns its own key and ID. The host would have to allow that ID, and the `key`
-  here would have to be removed from the store build. The manifest's `version` and `author` have not been checked
-  against the store's rules.
+- **Chrome Web Store:** not published yet. `node chrome/build.mjs --store X.Y.Z` makes the package to upload,
+  `dist/context-tree-X.Y.Z-chrome.zip`, without the `key`. The store gives the extension another ID, which the native host does
+  not allow yet, so the command and tools can't connect to a copy from the store. Chrome treats that copy as another
+  extension, so contexts move to it only through a file.
 - **Unpinned build inputs:** `rsvg-convert` comes from the system, and the test image uses floating Debian and Rust
   tags.
 

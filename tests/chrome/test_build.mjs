@@ -21,6 +21,7 @@ test("the Chrome manifest is Manifest V3 with a side panel, an action and a fixe
   assert.match(manifest.key, /^MIIBIjAN/);
   assert.ok(manifest.permissions.includes("sidePanel"));
   assert.ok(!manifest.permissions.includes("contextualIdentities"));
+  assert.ok(!manifest.permissions.includes("cookies"), "Firefox needs it for containers, which Chrome does not have");
   assert.ok(Object.values(manifest.icons).every(icon => icon.endsWith(".png")));
   assert.deepEqual(Object.keys(manifest.commands).sort(), [
     "_execute_action",
@@ -30,6 +31,23 @@ test("the Chrome manifest is Manifest V3 with a side panel, an action and a fixe
     "toggle-sidebar",
   ]);
   assert.equal(manifest.commands._execute_action.suggested_key.default, "Alt+J");
+});
+
+test("the store's manifest has the version, and nothing that the store refuses or ignores", async () => {
+  const {chromeManifest, storeManifest} = await load();
+  const {key: _key, author: _author, ...rest} = chromeManifest(firefox);
+  assert.deepEqual(storeManifest(chromeManifest(firefox), "1.2.3"), {...rest, version: "1.2.3"});
+  for (const version of ["0.0.0", "1.2", "v1.2.3", "1.2.3-beta", "01.2.3", "1.2.70000", ""]) {
+    assert.throws(() => storeManifest(chromeManifest(firefox), version), /version/, version);
+  }
+});
+
+test("the store's limits on the name and the description hold in every language", () => {
+  for (const locale of ["en", "pl"]) {
+    const messages = JSON.parse(readFileSync(join(ROOT, `extension/_locales/${locale}/messages.json`), "utf8"));
+    assert.ok(messages.extensionName.message.length <= 75);
+    assert.ok(messages.extensionDescription.message.length <= 132);
+  }
 });
 
 test("the sidebar's Firefox shortcut becomes a Chrome command with a key on every platform", async () => {
