@@ -48,6 +48,7 @@ These methods are available only to Context Tree's own Firefox pages (sidebar, p
 | `tab.fold` | `windowId`, `tabId`, `folded` |
 | `tab.place` | `windowId`, `tabId`, `targetId`, `position` (`before`, `after`, or `inside`). A pinned tab cannot go inside an unpinned one |
 | `tab.reparent` | `windowId`, `tabId`, `parentId` or `null`. A pinned tab can only have a pinned parent |
+| `error.list` | None. For tests: `total`, how many errors the background did not expect since it started, and `errors`, the newest 50 as `{where, error, stack}`. They are also in the console of the background page. Nothing of them is stored |
 
 **Design references**
 
