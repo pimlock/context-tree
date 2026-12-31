@@ -155,7 +155,7 @@ test("the button that setup and doctor name is the one Settings shows below the 
 
   const docs = read("docs/src/content/docs/integrations/cli-and-read-only.mdx");
   const inDocs = [...docs.matchAll(/click \*\*(.+?)\*\* below (?:it|the switch)/g)].map(match => match[1]);
-  assert.deepEqual(inDocs, [button, button], "when nothing is connected, and after an update of the program");
+  assert.deepEqual(inDocs, [button, button, button], "after the Python bridge, an update, and when nothing connects");
 });
 
 test("setup and doctor say where the switch is, for a Settings page in another language", () => {

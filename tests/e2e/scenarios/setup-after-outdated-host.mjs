@@ -4,7 +4,7 @@
 import {chmodSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
-// A host that speaks only protocol 2, which the extension refuses from a host that lists its protocols.
+// A host that speaks only protocol 2, which the extension no longer accepts.
 const OLD_HOST = `#!${process.execPath}
 const message = Buffer.from(JSON.stringify({type: "hello", protocols: [2], hostVersion: "0.0.1"}));
 const length = Buffer.alloc(4);
