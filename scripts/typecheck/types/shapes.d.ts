@@ -109,6 +109,12 @@ interface ContextIndex {
   backupAt?: number;
   /** The SHA-256 of the value of `contexts.v1` that was moved, as hex, while that key is still there. */
   moved?: string;
+  /**
+   * The contexts of that value that are not the same as the stored one under their ID, as the store kept them as a
+   * copy, under another name or in the backup: ID -> the SHA-256 of the old context, as hex. `of` is the `moved` that
+   * they were stored with, and they count only next to it. Gone when `moved` is.
+   */
+  kept?: {of: string; digests: Record<string, string>};
 }
 
 /** What `contextsBackup.v1` holds for 14 days after the move from `contexts.v1`. Nothing reads it. */
