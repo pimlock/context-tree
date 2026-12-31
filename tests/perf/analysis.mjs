@@ -4,7 +4,8 @@ export const SCHEMA = 1;
 // stop being comparable, and a perf issue opened before the change doesn't close itself after it.
 // 2: the extension also connects to its native host on Linux.
 // 3: storage and memory are measured once the open context is saved.
-export const WORKLOAD_VERSION = 3;
+// 4: a last workload measures an open context next to parked ones (parked.*).
+export const WORKLOAD_VERSION = 4;
 
 const COARSE = [
   {pattern: /^memory\.extensionProcess@/, note: "the whole extension process, shared with Firefox's built-in add-ons"},
