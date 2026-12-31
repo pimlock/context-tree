@@ -14,8 +14,9 @@ interface EditTimes {
  * parked: a UUID as a rule. A row of `tree.get` has it as `id`. A row of `palette.tabs`, a copy of `tab.copies` and the
  * parameters of the methods have it as `tabId`, the name that a row of `tree.get` uses for Firefox's ID.
  *
- * The mark is only for the type check: a text is no stable ID by itself, and Firefox's ID never is one. Where one is made
- * or read from the page, say so: `/** @type {StableTabId} *\/ (crypto.randomUUID())`.
+ * The mark is only for the type check: a text is no stable ID by itself, and Firefox's ID never is one. Where a script
+ * reads one from the page, such as from `dataset`, a cast in JSDoc says so. A new `crypto.randomUUID()` passes for one
+ * (dom.d.ts).
  */
 type StableTabId = string & {readonly __id: "stable"};
 
@@ -120,6 +121,8 @@ interface GroupRecord {
   color: browser.tabGroups.Color;
   collapsed: boolean;
   note: string;
+  /** In a saved context: when the user last named the group, in milliseconds (withGroupTimes in tab-groups.js). */
+  titledAt?: number;
 }
 
 /** A context as the context store has it under `context.v1.<id>` (context-store.js). An archived one has `archivedAt`. */
@@ -132,8 +135,11 @@ interface SavedContext {
   archivedAt?: string;
   tabs: SavedTab[];
   groups?: GroupRecord[];
-  /** The window that the context was last saved from (withWindow in auto-save.js). */
-  window?: {name: string; earlier?: string[]; savedAt: string; timesSince: number};
+  /**
+   * The window that the context was last saved from (withWindow in auto-save.js). `timesSince` is missing in what an
+   * earlier version saved (timesSince in edit-times.js).
+   */
+  window?: {name: string; earlier?: string[]; savedAt: string; timesSince?: number};
 }
 
 /** What `contextIndex.v1` holds: which contexts are saved, and what the store still has to tidy (context-store.js). */
@@ -531,9 +537,12 @@ interface Methods {
       problems: FileProblems;
     };
   };
-  /** `contexts` and `archive`: the places of the chosen ones in the lists of `contexts-file.read`. */
+  /**
+   * `contexts` and `archive`: the places of the chosen ones in the lists of `contexts-file.read`. A list that is missing
+   * chooses none.
+   */
   "contexts-file.load": {
-    params: {text: string; contexts: number[]; archive: number[]; createContainers?: boolean};
+    params: {text: string; contexts?: number[]; archive?: number[]; createContainers?: boolean};
     result: {contexts: number; archived: number; tabs: number; problems: FileProblems; undo: FileUndo};
   };
   "contexts-file.undo": {params: Partial<FileUndo>; result: {containersKept: number}};
