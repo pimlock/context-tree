@@ -251,6 +251,7 @@ function invariant(condition, code, ...params) {
 }
 
 // A failed reply for Context Tree's own pages. The local socket omits code and params.
+/** @param {Partial<ContextTreeError>} error @returns {ErrorReply} */
 function errorReply(error) {
   return {
     ok: false,

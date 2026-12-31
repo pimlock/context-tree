@@ -93,6 +93,7 @@ async function emptyContext(contextId, live, liveGroups, gone) {
 }
 
 // A blank or new tab without a name or note holds nothing worth saving.
+/** @param {Pick<TreeNodeFields, "url" | "label" | "note">} tab */
 function isBlankTab({url, label, note}) {
   return NEW_TAB_URLS.has(url) && !label && !note;
 }

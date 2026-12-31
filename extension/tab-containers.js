@@ -74,7 +74,7 @@ async function takeBackId(tab, node) {
   const id = await readReplacedId(tab.id);
   if (!id) return node;
   await writeReplacedId(tab.id, null);
-  const contextId = await browser.sessions.getWindowValue(tab.windowId, WINDOW_KEY);
+  const contextId = /** @type {string} */ (await browser.sessions.getWindowValue(tab.windowId, WINDOW_KEY));
   const items = await contexts();
   const others = Object.values(items).filter(context => context.id !== contextId);
   const isUsed = others.some(context => context.tabs.some(saved => saved.id === id));

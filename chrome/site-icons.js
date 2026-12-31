@@ -11,5 +11,5 @@ function siteIconUrl({url, favIconUrl}) {
   if (SHOWN_ICON.test(favIconUrl)) return favIconUrl;
   if (!url || !/^https?:/i.test(favIconUrl)) return null;
   // Chrome ignores `icon`. It makes the address a new one when the page changes its icon.
-  return `/_favicon/?${new URLSearchParams({pageUrl: url, size: ICON_SIZE, icon: favIconUrl})}`;
+  return `/_favicon/?${new URLSearchParams({pageUrl: url, size: String(ICON_SIZE), icon: favIconUrl})}`;
 }

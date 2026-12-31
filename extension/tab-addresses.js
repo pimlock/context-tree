@@ -24,6 +24,7 @@ function forgetAddress(tabId) {
 
 // While a tab waits, Firefox titles it with the address that it loads. Another address than the known one means that the
 // user went elsewhere in the tab, and only the site's answer tells where exactly. Chrome tells that at once.
+/** @param {browser.tabs.Tab} tab */
 function forgetReplacedAddress({id, url, title, pendingUrl}) {
   const address = knownAddress({id, url, pendingUrl});
   if (pendingUrl) return rememberAddress(id, address);
@@ -39,6 +40,7 @@ function isSameAddress(one, other) {
 
 // The address of a tab that the browser gives none for yet. Chrome says where such a tab is going, as `pendingUrl`: that
 // is later than where Context Tree sent it. Without that, only a web page counts, as an empty tab has one too.
+/** @param {Pick<browser.tabs.Tab, "id" | "url" | "pendingUrl">} tab */
 function knownAddress({id, url, pendingUrl}, addresses = openedAddresses) {
   if (url && !BLANK_URL.test(url)) return undefined;
   const address = addresses.get(id);
@@ -49,6 +51,7 @@ function knownAddress({id, url, pendingUrl}, addresses = openedAddresses) {
 // Whether the tab has an address that Firefox does not report. Just after a tab opens, Firefox 140 still calls it
 // complete, so its title counts too. Chrome gives it an empty URL. By its title, a link's tab that was stopped or unloaded
 // before its site answered still waits: it loads when it is reloaded or selected.
+/** @param {Pick<browser.tabs.Tab, "url" | "status" | "title">} tab */
 function awaitsSite({url, status, title}) {
   if (url === "") return status === "loading";
   return BLANK_URL.test(url) && (status === "loading" || ADDRESS_TITLE.test(title ?? ""));

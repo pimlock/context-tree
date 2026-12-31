@@ -733,6 +733,7 @@ async function submitAction(client, params, handle = {}) {
     if (type === "archive" && !created.has(contextId)) await checkArchiveLoss(contextId);
   }
   const id = apiId();
+  /** @type {Record<string, any>} */
   const record = {
     id,
     clientId: client.id,
@@ -946,7 +947,7 @@ async function waitForAction(id, waitMs, ticket) {
       const record = await apiAction(id);
       if (!API_OPEN_STATES.has(actionState(record)) || timedOut || ticket?.cancelled) return record;
       const until = record.state === "pending" ? record.expiresAt - Date.now() : Infinity;
-      await new Promise(resolve => {
+      await new Promise((/** @type {(value?: unknown) => void} */ resolve) => {
         const timer = until === Infinity ? undefined : setTimeout(done, Math.max(0, until));
         const waiters = apiWaiters.get(id) ?? new Set();
         function done() {
@@ -1084,6 +1085,25 @@ function schemaDetails(errors) {
   return {errors: shown, ...(errors.length > shown.length && {more: errors.length - shown.length})};
 }
 
+let askingForData;
+
+// Every request that can return a client's data passes here before it runs, and again before its answer leaves.
+async function requireDataConsent(clientName) {
+  if (await DataConsent.allowed()) return;
+  askingForData ??= DataConsent.askOnce(clientName)
+    .catch(reportUnlessGone("requireDataConsent: open Settings"))
+    .finally(() => {
+      askingForData = undefined;
+    });
+  throw contextTreeError("dataNotAllowed");
+}
+
+// Runs a client's request with that check on both sides.
+async function withDataConsent(run, clientName) {
+  await requireDataConsent(clientName);
+  return Promise.resolve(run()).finally(() => requireDataConsent(clientName));
+}
+
 async function answer(request, ticket, progress) {
   const envelope = apiSchemaErrors("Request", request);
   if (envelope.length) {
@@ -1108,6 +1128,7 @@ async function answer(request, ticket, progress) {
 
 // Answers one protocol 3 request with its final Response, or null when the host cancelled its ticket first.
 // progress(value) sends a progress line before the answer.
+/** @param {MethodParams} request @param {string} [ticketId] @param {(progress: unknown) => void} [progress] */
 async function apiRequest(request, ticketId, progress = () => {}) {
   const id = typeof request?.id === "string" && /^[A-Za-z0-9._:-]{1,64}$/.test(request.id) ? request.id : null;
   const ticket = ticketId && {cancelled: false};

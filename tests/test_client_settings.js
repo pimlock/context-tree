@@ -669,7 +669,7 @@ test("the local connection shows its state with the commands that fix it, and ca
     storage: {local: {get: async () => ({})}, onChanged: {addListener: () => {}}},
     navigator: {platform: "MacIntel", clipboard: {writeText: async value => copied.push(value)}},
   };
-  const {get} = page(["shortcuts.js", "host-commands.js", "host-messages.js", "options.js"], browser, {
+  const {get} = page(["shortcuts.js", "host-commands.js", "options.js"], browser, {
     querySelectorAll: () => [],
     addEventListener: () => {},
   });
@@ -727,7 +727,7 @@ test("Settings says once that the host is not installed, in every language, also
         storage: {local: {get: async () => ({})}, onChanged: {addListener: () => {}}},
         navigator: {platform: "Linux x86_64"},
       };
-      const {get} = page(["shortcuts.js", "host-commands.js", "host-messages.js", "options.js"], browser, {
+      const {get} = page(["shortcuts.js", "host-commands.js", "options.js"], browser, {
         querySelectorAll: () => [],
         addEventListener: () => {},
       });
@@ -762,7 +762,7 @@ test("the switch turns the connection off while it is still being turned on", as
     storage: {local: {get: async () => ({})}, onChanged: {addListener: () => {}}},
     navigator: {platform: "Linux x86_64"},
   };
-  const {get} = page(["shortcuts.js", "host-commands.js", "host-messages.js", "options.js"], browser, {
+  const {get} = page(["shortcuts.js", "host-commands.js", "options.js"], browser, {
     querySelectorAll: () => [],
     addEventListener: () => {},
   });
@@ -807,7 +807,7 @@ test("on Linux, Settings installs and updates the host with the install script, 
     storage: {local: {get: async () => ({})}, onChanged: {addListener: () => {}}},
     navigator: {platform: "Linux x86_64", clipboard: {writeText: async value => copied.push(value)}},
   };
-  const {get} = page(["shortcuts.js", "host-commands.js", "host-messages.js", "options.js"], browser, {
+  const {get} = page(["shortcuts.js", "host-commands.js", "options.js"], browser, {
     querySelectorAll: () => [],
     addEventListener: () => {},
   });
@@ -853,7 +853,7 @@ test("Settings gives the reported command in doctor and pair, and says once that
     storage: {local: {get: async () => ({})}, onChanged: {addListener: () => {}}},
     navigator: {platform: "MacIntel", clipboard: {writeText: async text => copied.push(text)}},
   };
-  const {get} = page(["shortcuts.js", "host-commands.js", "host-messages.js", "options.js"], browser, {
+  const {get} = page(["shortcuts.js", "host-commands.js", "options.js"], browser, {
     querySelectorAll: () => [],
     addEventListener: () => {},
   });
@@ -909,7 +909,7 @@ test("a connection retry keeps the help, the focused button and Copied; a differ
     storage: {local: {get: async () => ({})}, onChanged: {addListener: () => {}}},
     navigator: {clipboard: {writeText: async () => {}}},
   };
-  const {get} = page(["shortcuts.js", "host-commands.js", "host-messages.js", "options.js"], browser, {
+  const {get} = page(["shortcuts.js", "host-commands.js", "options.js"], browser, {
     querySelectorAll: () => [],
     addEventListener: () => {},
   });

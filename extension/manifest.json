@@ -70,6 +70,7 @@
       "review-access.js",
       "action-access.js",
       "schema-check.js",
+      "contexts-file-limits.js",
       "contexts-file.js",
       "contexts-file-store.js",
       "api-schema.js",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run Context Tree's checks. With no arguments, runs every check in order.
-#   scripts/test.sh            # js, jslint, python, pylint, lint
+#   scripts/test.sh            # js, jslint, types, python, pylint, lint
 #   scripts/test.sh js python  # only the named checks
 #   scripts/test.sh js-closing # opt-in, CI runs it: js again, with every tab that a test closes kept in the strip for a
 #                              # while, as Firefox's closing animation does
@@ -41,6 +41,13 @@ run_jslint() {
     echo "To apply formatting and safe fixes: mise exec -- biome check --write" >&2
     return 1
   }
+}
+
+run_types() {
+  need npm
+  echo "==> Type check of the extension's scripts (scripts/typecheck: tsc --checkJs, one project for each place that loads scripts)"
+  node scripts/typecheck/check.mjs
+  node --test tests/typecheck/test_*.mjs
 }
 
 run_python() {
@@ -114,12 +121,13 @@ run_chrome_e2e() {
 }
 
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(js jslint python pylint lint)
+[ ${#checks[@]} -eq 0 ] && checks=(js jslint types python pylint lint)
 for check in "${checks[@]}"; do
   case "$check" in
     js) run_js ;;
     js-closing) run_js_closing ;;
     jslint) run_jslint ;;
+    types) run_types ;;
     python) run_python ;;
     pylint) run_pylint ;;
     lint) run_lint ;;
@@ -129,7 +137,7 @@ for check in "${checks[@]}"; do
     chrome) run_chrome ;;
     chrome-e2e) run_chrome_e2e ;;
     *)
-      echo "Unknown check: $check (expected js, js-closing, jslint, python, pylint, lint, rust, e2e, desktop, chrome or chrome-e2e)" >&2
+      echo "Unknown check: $check (expected js, js-closing, jslint, types, python, pylint, lint, rust, e2e, desktop, chrome or chrome-e2e)" >&2
       exit 2
       ;;
   esac

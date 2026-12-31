@@ -923,6 +923,10 @@ async function withLiveTabs(context, window, {isElsewhere, isClosed, savedByUser
 // auto-save would do. So saved tabs that aren't open stay, and an older window changes nothing else. `removed` holds the
 // tabs ({id, tabId}) that left the window, `added` the stable IDs of those that came to it, and `changed` the changed
 // fields by stable ID.
+/**
+ * @param {SavedContext} context @param {number} windowId
+ * @param {{removed?: {id: string, tabId: number}[], added?: string[], changed?: Record<string, string[]>}} [change]
+ */
 async function captureChange(context, windowId, {removed = [], added = [], changed} = {}) {
   if (!context.tabs.length || returningWindows.has(windowId)) return (await capture(context, windowId)).snapshot;
   if (savedWindows.get(windowId)?.contextId !== context.id) await compareWindow(windowId, context, isFirstSave);
@@ -978,6 +982,7 @@ function olderEdits(known, node, context) {
 }
 
 // The saved tab with such edits.
+/** @param {SavedTab} saved @param {Partial<SavedTab>} edits @returns {SavedTab} */
 function withEdits({editedAt: _, ...known}, {editedAt, ...edits}) {
   const title = edits.label || (known.label ? savedPageTitle(known) || known.url : known.title);
   return {...known, ...edits, title, ...(editedAt && {editedAt})};

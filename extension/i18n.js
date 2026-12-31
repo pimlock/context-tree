@@ -59,12 +59,14 @@ function messageSubstitutions(subs) {
 }
 
 // Returns the message for `key`, with each of `subs` isolated, or the key itself so a missing message is visible.
+/** @param {string} key @param {unknown} [subs] one value or a list of them */
 function t(key, subs = []) {
   return browser.i18n.getMessage(key, messageSubstitutions(subs)) || key;
 }
 
 // Plural messages have one key per CLDR category: key_one, key_few, key_many, key_other …
 // The formatted count is $1; `subs` follow as $2, $3 ….
+/** @param {string} key @param {number} count @param {unknown} [subs] one value or a list of them */
 function tp(key, count, subs = []) {
   const values = [i18nNumberFormat.format(count), ...messageSubstitutions(subs)];
   return (
@@ -129,6 +131,7 @@ function formatNumber(value) {
   return i18nNumberFormat.format(value);
 }
 
+/** @param {number | Date} value @param {Intl.DateTimeFormatOptions} [options] */
 function formatDate(value, options = {dateStyle: "medium", timeStyle: "short"}) {
   return new Intl.DateTimeFormat(uiLanguage, options).format(value);
 }
@@ -145,7 +148,8 @@ function formatRelativeTime(time, now = Date.now()) {
 }
 
 function localizePage(root = document) {
-  for (const element of root.querySelectorAll("[data-i18n]")) element.textContent = t(element.dataset.i18n);
+  for (const element of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll("[data-i18n]")))
+    element.textContent = t(element.dataset.i18n);
   for (const [data, attribute] of Object.entries(I18N_ATTRIBUTES)) {
     for (const element of root.querySelectorAll(`[${data}]`))
       element.setAttribute(attribute, t(element.getAttribute(data)));

@@ -80,7 +80,7 @@ folder of your own in the scratchpad, use your own container names, and stop or 
 
 ### 6. Checks
 
-`scripts/test.sh` (js, jslint, python, pylint, lint). All must pass. Don't skip or weaken tests to get green.
+`scripts/test.sh` (js, jslint, types, python, pylint, lint). All must pass. Don't skip or weaken tests to get green.
 
 ### 7. Prove it in real Firefox
 

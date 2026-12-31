@@ -75,6 +75,7 @@ function tabMetadata({id, parentId, folded, label, openedAt, lastUsedAt, note, e
 }
 
 // Returns the stored metadata of a native tab ({id, windowId}), or undefined if none is stored.
+/** @returns {Promise<TabNode | undefined>} */
 async function readTabNode(tab) {
   const entry = tabNodeCache.get(tab.id);
   if (entry && Object.hasOwn(entry, "value")) return {...entry.value};
@@ -86,6 +87,7 @@ async function readTabNode(tab) {
   return undecidedTabs.has(tab.id) ? undefined : askTabNode(tab);
 }
 
+/** @returns {Promise<TabNode | undefined>} */
 async function askTabNode(tab) {
   let entry = tabNodeCache.get(tab.id);
   if (!entry) {
@@ -93,7 +95,7 @@ async function askTabNode(tab) {
     tabNodeCache.set(tab.id, entry);
   }
   const version = entry.version;
-  const value = await browser.sessions.getTabValue(tab.id, TAB_KEY);
+  const value = /** @type {TabNode} */ (await browser.sessions.getTabValue(tab.id, TAB_KEY));
   if (value && typeof value === "object" && tabNodeCache.get(tab.id) === entry && entry.version === version) {
     entry.value = {...value};
     entry.windowId = tab.windowId;
@@ -162,6 +164,7 @@ function isFirefoxValue(tabId) {
   return entry?.version === 0 && Object.hasOwn(entry, "value");
 }
 
+/** @returns {Promise<(TabNode | undefined)[]>} */
 function readTabNodes(tabs) {
   return Promise.all(tabs.map(readTabNode));
 }
@@ -221,7 +224,7 @@ async function writeFirstLook(tabId, look) {
 }
 
 function readReplacedId(tabId) {
-  return browser.sessions.getTabValue(tabId, REPLACED_KEY);
+  return /** @type {Promise<string | undefined>} */ (browser.sessions.getTabValue(tabId, REPLACED_KEY));
 }
 
 async function writeReplacedId(tabId, id) {
@@ -251,6 +254,7 @@ function isStoredElsewhere(tabId, id) {
 }
 
 // The cached metadata of a tab, without asking Firefox: a tab that is closing can no longer be read.
+/** @returns {TabNode | undefined} */
 function cachedTabNode(tabId) {
   const entry = tabNodeCache.get(tabId);
   return entry && Object.hasOwn(entry, "value") ? {...entry.value} : undefined;
@@ -316,7 +320,7 @@ async function finishedMoves() {
     await Promise.all(
       windowIds.map(async windowId => {
         const tabs = await browser.tabs.query({windowId}).catch(reportUnlessGone("finishedMoves", []));
-        return [windowId, new Set(tabs.map(tab => tab.id))];
+        return /** @type {[number, Set<number>]} */ ([windowId, new Set(tabs.map(tab => tab.id))]);
       }),
     ),
   );

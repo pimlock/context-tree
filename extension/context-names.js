@@ -76,4 +76,4 @@ function cleanName(name) {
 }
 
 if (typeof module === "object" && module.exports)
-  module.exports = {nameKey, isEqualName, usedName, lookAlike, cutText, withoutHiddenText, cleanName};
+  Object.assign(module.exports, {nameKey, isEqualName, usedName, lookAlike, cutText, withoutHiddenText, cleanName});
