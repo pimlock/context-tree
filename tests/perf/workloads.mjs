@@ -534,27 +534,32 @@ async function besideParkedContexts(session, page, {size, repeats, sample, log})
   const used = await memory(session, "sidebar.html?perf-host");
   sample("parked.memory.background", "bytes", used.background);
 
-  for (let round = 0; round < repeats * 4; round++)
-    sample("parked.refresh", "ms", await refreshSidebar(page, windowId));
+  for (let round = 0; round <= repeats * 4; round++) {
+    const ms = await refreshSidebar(page, windowId);
+    if (round > 0) sample("parked.refresh", "ms", ms);
+  }
   for (let round = 0; round <= repeats; round++) {
     const {ms} = await timed(page, "context.note.set", {contextId: context.id, note: `Round ${round}`});
     if (round > 0) sample("parked.note.set", "ms", ms);
     await sleep(300);
   }
   // No warm-up: the auto-save that waitForSave waited for was one, and every start of the background is a cold one.
+  let rest = 0;
   for (let round = 0; round < repeats; round++) {
+    // A change during the rest of the last auto-save is saved only when the rest ends.
+    if (round > 0) await sleep(rest + 300);
     const ms = await autoSaveNewTab(page, windowId, context.id, await savedTabs(page, context.id));
     sample("parked.autosave", "ms", ms);
-    // A change during the rest is saved only when it ends, so the next round starts after it.
-    await sleep(Math.min(AUTO_SAVE_LONGEST_REST, AUTO_SAVE_REST * Math.max(0, ms - AUTO_SAVE_QUIET)) + 300);
+    rest = Math.min(AUTO_SAVE_LONGEST_REST, AUTO_SAVE_REST * Math.max(0, ms - AUTO_SAVE_QUIET));
   }
   for (const [name, move] of [
     ["parked.start", false],
     ["parked.start.move", true],
   ]) {
     for (let round = 0; round < repeats; round++) {
-      sample(name, "ms", await restartBackground(page, {move}));
+      // A pause, so that a start is not timed together with what the auto-save or the start before it still does.
       await sleep(500);
+      sample(name, "ms", await restartBackground(page, {move}));
     }
   }
   await page.evaluate(id => browser.windows.remove(id), windowId);

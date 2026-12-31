@@ -30,6 +30,11 @@ export const THRESHOLDS = [
   {pattern: /^(sidebar|palette)\./, pct: 0.3, abs: 15},
   {pattern: /^context\.open@/, pct: 0.75, abs: 1000},
   {pattern: /\.create@/, pct: 0.5, abs: 300},
+  {pattern: /^parked\.memory\./, pct: 0.1, abs: 512 * KB},
+  {pattern: /^parked\.refresh@/, pct: 0.4, abs: 10},
+  {pattern: /^parked\.note\.set@/, pct: 0.75, abs: 20},
+  // Half a second of it is the time that an auto-save waits, whatever the save costs.
+  {pattern: /^parked\.autosave@/, pct: 0.15, abs: 75},
   {pattern: /./, pct: 0.5, abs: 75},
 ];
 
