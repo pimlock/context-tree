@@ -1067,8 +1067,9 @@ async function reopenWith(h, windowId, commands) {
 
 test("of tabs that closed in the same millisecond, the one that closed last reopens first (#238)", async () => {
   const h = setup();
-  // Not while the background starts: with closing animations (CT_ANIMATED_CLOSES) the tabs have to be back before the
-  // simulated animation ends, 5 ms later.
+  // The background knows nothing of this window, which opens without an event, so the order below is Firefox's own.
+  // With closing animations (CT_ANIMATED_CLOSES) that is the order of old only while the animation lasts, 5 ms here,
+  // and a start of the background takes longer than that in a new process. So the start is over first.
   await h.idle();
   const {windowId, tabIds} = h.firefox.openWindow(
     ["a", "b", "c", "d", "z"].map(id => ({...page(id), active: id === "z", metadata: node(id)})),
@@ -1079,6 +1080,63 @@ test("of tabs that closed in the same millisecond, the one that closed last reop
   assert.deepEqual(stripOrder(h, windowId), ["a", "d", "z"]);
   await reopenWith(h, windowId, ["tree", "tree"]);
   assert.deepEqual(stripOrder(h, windowId), ["a", "b", "c", "d", "z"]);
+});
+
+// How the three tabs come back once the closing animation is over, by how much the background knew when they closed.
+// Firefox notes a closed tab's index with the tabs before it that were still closing, and reopens it at that index.
+async function closedAtStart(when) {
+  const tabs = ["a", "b", "c", "d", "z"].map(id => tab(id, null, {active: id === "z"}));
+  const firefox = createFirefox({
+    contexts: {one: {id: "one", name: "One", tabs}},
+    live: ["one"],
+    clock: createClock(Date.UTC(2026, 0, 15, 12)),
+    animatesCloses: true,
+  });
+  // Holds the context store's first read, and so its start, until `release`.
+  const {get} = firefox.browser.storage.local;
+  let release;
+  const held = new Promise(resolve => {
+    release = resolve;
+  });
+  firefox.browser.storage.local.get = async keys => {
+    if (when === "slow store" && [keys].flat().includes("contextIndex.v1")) await held;
+    return get(keys);
+  };
+  const [windowId] = firefox.windows.keys();
+  const h = {firefox, ...loadBackground(firefox)};
+  // All that the background does at its start without the saved contexts.
+  if (when !== "at once") for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setTimeout(resolve));
+  const isKnown = h.run(`closedPlaces.get(${windowId})?.open.length === 5`);
+  const [, b, c, d] = firefox.windowTabs(windowId);
+  await firefox.browser.tabs.remove([b.id, c.id, d.id]);
+  firefox.finishClosing();
+  const hasContexts = h.run("Object.keys(storedContexts).length > 0");
+  release();
+  const order = [];
+  for (let count = 0; count < 3; count++) {
+    assert.equal((await h.request("tab.closed.restore", {windowId, latest: true})).ok, true);
+    await h.idle();
+    order.push(stripOrder(h, windowId).join(" "));
+  }
+  return {isKnown, hasContexts, order};
+}
+
+test("tabs that close while the context store still starts come back in their places", async () => {
+  assert.deepEqual(await closedAtStart("slow store"), {
+    isKnown: true,
+    hasContexts: false,
+    order: ["a d z", "a c d z", "a b c d z"],
+  });
+});
+
+// A weakness that is older than the context store, kept here as it is: the background asks for the order of a window's
+// tabs and for their nodes when it starts, and has no place for a tab that closes before the answers are there.
+test("tabs that close before the background knows its windows come back where Firefox puts them", async () => {
+  assert.deepEqual(await closedAtStart("at once"), {
+    isKnown: false,
+    hasContexts: false,
+    order: ["a z d", "a z c d", "a b z c d"],
+  });
 });
 
 for (const [how, move] of [
