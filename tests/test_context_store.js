@@ -284,6 +284,26 @@ test("a crash before the new layout is stored leaves the old one, and the next s
   assert.equal((await listed(h)).length, 3);
 });
 
+test("the store's start and the removal of what protocol 2 stored don't wait for each other, and neither stops the other", async () => {
+  const old = {"bridge.v1": {enabled: false}, "reviewAccess.v1": {grant: {digest: "d"}}};
+  const failed = createFirefox({contexts: three(), storage: structuredClone(old), clock: createClock(START)});
+  failed.fault.storageSet = values => INDEX in values;
+  const {reported, globals} = listening();
+  const without = loadBackground(failed, {globals});
+  assertNotRead(await without.request("context.list"));
+  await without.run("pending");
+  assert.equal("reviewAccess.v1" in failed.storage, false, "the removal went on without the contexts");
+  assert.equal(reported.length, 1);
+
+  const firefox = createFirefox({contexts: three(), storage: structuredClone(old), clock: createClock(START)});
+  firefox.fault.storageRemove = keys => keys.includes("reviewAccess.v1");
+  const h = loadBackground(firefox);
+  assert.equal((await listed(h)).length, 3, "the contexts are there without the removal");
+  await h.run("pending");
+  assert.deepEqual(firefox.storage["reviewAccess.v1"], old["reviewAccess.v1"]);
+  assert.deepEqual(Object.keys(savedContexts(firefox.storage)), Object.keys(three()));
+});
+
 test("a crash before the old key is removed leaves both, whole, and the next start finishes without changing a context", async () => {
   const seed = three();
   const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START)});

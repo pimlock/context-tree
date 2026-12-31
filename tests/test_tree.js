@@ -1067,7 +1067,8 @@ async function reopenWith(h, windowId, commands) {
 
 test("of tabs that closed in the same millisecond, the one that closed last reopens first (#238)", async () => {
   const h = setup();
-  // The background has started. With closing animations, the tabs come back before the animation ends.
+  // Not while the background starts: with closing animations (CT_ANIMATED_CLOSES) the tabs have to be back before the
+  // simulated animation ends, 5 ms later.
   await h.idle();
   const {windowId, tabIds} = h.firefox.openWindow(
     ["a", "b", "c", "d", "z"].map(id => ({...page(id), active: id === "z", metadata: node(id)})),
