@@ -136,6 +136,7 @@ async function closeComparedTabs(windowId, tabId, {page, opened, open, look, isS
   return false;
 }
 
+/** @param {browser.sessions.Session} session */
 const closedSessionId = ({tab, window}) => (tab ?? window).sessionId;
 
 // Takes the pages of ours that have closed since in a window out of Firefox's list. They come there a little later.
@@ -152,6 +153,7 @@ async function forgetClosedPages(windowId, urls, before, waitMs = 500) {
 
 // Takes back a window that was opened for something that failed: closes its blank tab `blankId` and the tabs that were
 // opened in it, `pages`, which are still saved. With something of the user's in it, the window stays, without a context.
+/** @param {number} windowId @param {{blankId?: number, pages?: number[]}} own */
 async function closeOwnWindow(windowId, {blankId, pages = []}) {
   // First, so that its tabs don't count as closed by the user.
   await browser.sessions.setWindowValue(windowId, WINDOW_KEY, "").catch(() => {});

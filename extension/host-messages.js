@@ -29,11 +29,6 @@ function hostProgramInSentence(sentence) {
   return program === "context-tree" ? undefined : hostProgram(program);
 }
 
-// A command from host-commands.js, started the way the known host reported.
-function hostCommand(command, program = HOST_PROGRAM) {
-  return command && program + command.slice(HOST_PROGRAM.length);
-}
-
 const hostNumber = (value, max) => (Number.isInteger(value) && value > 0 && value <= max ? String(value) : "");
 const hostPath = path => (hostTextIsSafe(path) && path.startsWith("/") ? path : "");
 
@@ -56,6 +51,7 @@ const HOST_ERRORS = {
 
 // The reply for a host that says why it cannot run. A host sends a code with details for the pages to translate. For a
 // code this extension does not know, and from hosts up to 0.28.0, which send none, the host's own sentence is shown.
+/** @returns {ErrorReply} */
 function hostErrorReply(message, doctor) {
   const known = typeof message.code === "string" && Object.hasOwn(HOST_ERRORS, message.code);
   const error = known && HOST_ERRORS[message.code](message.details ?? {}, doctor);

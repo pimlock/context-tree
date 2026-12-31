@@ -31,5 +31,5 @@ const DialogFocus = (() => {
   return {install};
 })();
 
-if (typeof module === "object" && module.exports) module.exports = DialogFocus;
+if (typeof module === "object" && module.exports) Object.assign(module.exports, DialogFocus);
 else DialogFocus.install(document);

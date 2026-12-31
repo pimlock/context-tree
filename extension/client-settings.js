@@ -157,7 +157,7 @@ async function changeClients(action, params, message, status = clientStatus) {
     clientChanges.delete(key);
     // Answering a request or removing a tool takes the pressed button away.
     if (pressed?.isConnected === false && document.activeElement === document.body) {
-      document.querySelector(".pane:not([hidden]) h1")?.focus({preventScroll: true});
+      /** @type {HTMLElement} */ (document.querySelector(".pane:not([hidden]) h1"))?.focus({preventScroll: true});
     }
   }
 }
@@ -374,7 +374,7 @@ function clientCard(client, contexts) {
 // Moving a card drops the focus inside it.
 function replaceCards(list, cards) {
   if (cards.length === list.children.length && cards.every((card, index) => card === list.children[index])) return;
-  const active = document.activeElement;
+  const active = /** @type {HTMLElement} */ (document.activeElement);
   list.replaceChildren(...cards);
   if (active?.isConnected && active !== document.activeElement) active.focus({preventScroll: true});
 }

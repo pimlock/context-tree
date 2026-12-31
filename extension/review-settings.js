@@ -100,7 +100,9 @@ reviewForm.onsubmit = async event => {
       return;
     }
   }
-  const contextIds = [...reviewContexts.querySelectorAll("input:checked")].map(input => input.value);
+  const contextIds = [...reviewContexts.querySelectorAll("input:checked")].map(
+    (/** @type {HTMLInputElement} */ input) => input.value,
+  );
   await changeReviewAccess(
     request ? "approve" : "update",
     {

@@ -16,6 +16,7 @@ async function createApprovalScreen(url) {
     approvalScreenId = win.id;
   });
   // Firefox never settles windows.create() if the window closes while it loads.
+  /** @type {Promise<void>} */
   const stopped = new Promise(resolve => {
     onRemoved = id => {
       if (!before.has(id)) resolve();

@@ -55,6 +55,7 @@ const HELD_GAP = 600;
 let answersFrom = 0;
 
 // Whether a click or key press answers the open question. It counts from when the user pressed, also when the page was busy.
+/** @param {{repeat?: boolean, timeStamp: number}} event a click, or a key press, which can repeat */
 function isAnswer({repeat, timeStamp}) {
   if (!repeat && !(timeStamp < answersFrom)) return true;
   answersFrom = Math.max(answersFrom, timeStamp + HELD_GAP);
@@ -64,6 +65,10 @@ function isAnswer({repeat, timeStamp}) {
 // The buttons of such a question: `keep` is there only for newer pages, and is then the main one (see the styles). `labels` has the text of
 // `confirm` for both cases. `isAgain`: the background refused the answer to the question before.
 // `button`: the one that `confirm` is in, when that is only its label.
+/**
+ * @param {HTMLElement} confirm @param {HTMLElement} keep @param {{drops: unknown[], newerPages: unknown[]}} loss
+ * @param {string[]} labels @param {{isAgain?: boolean, button?: HTMLElement}} [options]
+ */
 function showParkChoices(
   confirm,
   keep,

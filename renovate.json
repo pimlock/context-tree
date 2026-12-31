@@ -37,6 +37,11 @@
       "matchManagers": ["npm"],
       "matchFileNames": ["tests/e2e/**", "tests/chrome/**"],
       "groupName": "end-to-end harness"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["scripts/typecheck/**"],
+      "groupName": "type check"
     }
   ],
   "customManagers": [

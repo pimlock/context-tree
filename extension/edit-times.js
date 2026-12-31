@@ -32,6 +32,11 @@ function editTimes(previous, next, now = Date.now()) {
 // It is in doubt when no time tells, or when only one of two is in the future, from before the clock was changed. Within
 // one and the same tab, the times always tell (`isSameTab`). In doubt, the one that `prefers` names counts, but with
 // `keepsText`, a name or note is never replaced by none.
+/**
+ * @param {TabNode} saved @param {TabNode} live
+ * @param {{prefers?: string, since?: number, keepsText?: boolean, isSameTab?: boolean}} [options]
+ * @returns {Pick<TabNode, "label" | "note" | "folded" | "editedAt">}
+ */
 function newerEdits(saved, live, {prefers, since = 0, keepsText = false, isSameTab = false} = {}) {
   const next = {};
   const times = {};
@@ -57,10 +62,11 @@ function newerEdits(saved, live, {prefers, since = 0, keepsText = false, isSameT
 // Until when changes of a context were saved without their times: by an earlier version, also after going back to one. Such
 // a version makes the context's `window` anew with each save, and so leaves out this value. A time in the future is from
 // before the clock was changed, and tells nothing.
+/** @param {Pick<SavedContext, "window" | "savedAt">} context */
 function timesSince({window, savedAt}) {
   const isLast = window?.savedAt === savedAt && window?.timesSince !== undefined;
   const time = isLast ? window.timesSince : Date.parse(savedAt) || 0;
   return isAhead(time) ? 0 : time;
 }
 
-if (typeof module === "object" && module.exports) module.exports = {editTimes, newerEdits, timesSince};
+if (typeof module === "object" && module.exports) Object.assign(module.exports, {editTimes, newerEdits, timesSince});
