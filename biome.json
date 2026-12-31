@@ -83,6 +83,7 @@
         "chrome/menu-keys.js",
         "chrome/site-icons.js",
         "extension/action-access.js",
+        "extension/action-settings.js",
         "extension/analytics.js",
         "extension/first-run.js",
         "extension/api-schema.js",

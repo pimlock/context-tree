@@ -6,14 +6,15 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
-const {connectHost, schemaErrors} = require("./helpers/native");
+const {connectHost, credentials, schemaErrors} = require("./helpers/native");
 
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
 
-async function harness({contexts, live = ["reviews"], sortsStoredKeys = false} = {}) {
+async function harness({contexts, live = ["reviews"], sortsStoredKeys = false, storage} = {}) {
   const firefox = createFirefox({
     sortsStoredKeys,
     live,
+    storage,
     contexts: contexts ?? {
       reviews: {
         id: "reviews",
@@ -1364,34 +1365,159 @@ test("writes reach only the tabs a client can read: all, branches, notes and par
   assert.deepEqual(await tree(), ["local"], "the local file the client never saw stays open");
 });
 
-test("a protocol 2 read-only pairing keeps working as a read-only protocol 3 client", async () => {
-  const h = await harness();
-  const legacy = h.host.client("Legacy");
-  h.storage["reviewAccess.v1"] = {
-    grant: {
-      digest: legacy.digest,
-      contextIds: ["reviews"],
-      allContexts: false,
-      includeNotes: false,
-      includeSaved: false,
+// What protocol 2 stored: its read-only grant and a pairing request, its last action request, its receipts, and a
+// five-minute window for one client.
+function protocol2Data(legacy, request = {}) {
+  const tabs = [{id: "t3", title: "Merged", url: "https://example.com/pull/9"}];
+  const context = {id: "reviews", name: "PR reviews", tabs: []};
+  return {
+    "reviewAccess.v1": {
+      grant: {
+        digest: legacy.digest,
+        contextIds: ["reviews"],
+        allContexts: true,
+        includeNotes: true,
+        includeSaved: true,
+      },
+      pending: {digest: "b".repeat(64), expiresAt: Date.now() + 600000},
     },
+    "actionAccess.v1": {
+      id: "a".repeat(32),
+      digest: legacy.digest,
+      state: "succeeded",
+      createdAt: "2026-02-01T10:00:00.000Z",
+      approvedAt: "2026-02-01T10:01:00.000Z",
+      startedAt: "2026-02-01T10:02:00.000Z",
+      finishedAt: "2026-02-01T10:02:01.000Z",
+      expiresAt: Date.now() + 600000,
+      snapshots: [{...context, note: "", windowId: 1}],
+      steps: [
+        {operation: {type: "close", contextId: "reviews", tabIds: ["t3"]}, tabs, before: [context], after: [context]},
+      ],
+      lost: [],
+      completed: 1,
+      ...request,
+    },
+    "actionReceipts.v1": [
+      {
+        id: "9".repeat(32),
+        digest: legacy.digest,
+        state: "failed",
+        expiresAt: 1,
+        completed: 0,
+        total: 2,
+        operations: [{type: "move", context: "PR reviews", tabs: 2, destination: "Trip"}],
+        approvedAt: "2026-01-01T10:00:00.000Z",
+        approvalMode: "window",
+        approvalWindowId: "1".repeat(32),
+        approvalScope: "client",
+        autoApproved: false,
+        error: "Automatic approval expired or was revoked. Request fresh approval.",
+        errorCode: "windowExpired",
+        errorParams: [],
+      },
+    ],
+    "actionWindow.v1": {id: "1".repeat(32), digest: legacy.digest, expiresAt: Date.now() + 300000},
   };
-  const status = valid("client.status", await legacy.call("client.status"));
-  assert.deepEqual(status.result.scopes, {
-    allContexts: false,
-    contextIds: ["reviews"],
-    notes: false,
-    parked: false,
-    write: false,
-  });
+}
+
+test("what protocol 2 stored is removed at startup, and its requests stay in the event log", async () => {
+  const legacy = credentials();
+  const stored = protocol2Data(legacy);
+  const h = await harness({storage: structuredClone(stored)});
+  for (const key of ["reviewAccess.v1", "actionAccess.v1", "actionWindow.v1"]) {
+    assert.equal(h.storage[key], undefined, key);
+  }
+  assert.doesNotMatch(JSON.stringify(h.storage), new RegExp(`${legacy.digest}|${"b".repeat(64)}`));
+  assert.deepEqual(h.storage["bridge.v1"], {enabled: true}, "the start still tries the host of that tool once");
+  const [first, last] = h.storage["actionReceipts.v1"];
+  const {digest, ...receipt} = stored["actionReceipts.v1"][0];
+  assert.deepEqual(first, receipt, "an earlier receipt keeps everything but the digest");
   assert.deepEqual(
-    (await legacy.call("context.list")).result.contexts.map(context => context.id),
-    ["reviews"],
+    {id: last.id, state: last.state, completed: last.completed, total: last.total, operations: last.operations},
+    {
+      id: "a".repeat(32),
+      state: "succeeded",
+      completed: 1,
+      total: 1,
+      operations: [{type: "close", context: "PR reviews", tabs: 1}],
+    },
   );
-  assert.equal(
-    (await legacy.call("action.submit", {operations: [parkedNote], idempotencyKey: key(1)})).error.code,
-    "forbidden",
+  assert.equal("steps" in last || "snapshots" in last, false);
+
+  const log = (await h.h.message("events.html", {actionSettings: "history"})).result;
+  assert.deepEqual(
+    log.map(({id, state, approvalScope, errorCode}) => [id[0], state, approvalScope, errorCode]),
+    [
+      ["a", "succeeded", undefined, undefined],
+      ["9", "failed", "client", "windowExpired"],
+    ],
   );
+  assert.equal(log[0].finishedAt, "2026-02-01T10:02:01.000Z");
+
+  const refused = await h.host.request("context.list", {}, {auth: legacy.token});
+  assert.equal(refused.response.error.code, "unauthorized", "the grant pairs no tool any more");
+  assert.equal((await h.host.request("client.status", {}, {auth: legacy.token})).response.error.code, "unauthorized");
+  assert.equal((await h.actionSettings("window-status")) ?? null, null);
+  assert.deepEqual((await h.settings("status")).clients, []);
+  assert.deepEqual([h.firefox.button.text, (await h.h.run("DataConsent.status()")).paired], ["", false]);
+  const client = await h.paired("Agent");
+  const waits = await client.call("action.submit", {operations: [parkedNote], idempotencyKey: key(1)});
+  assert.equal(waits.result.state, "pending", "its window approves nothing");
+
+  const before = structuredClone(h.storage);
+  await h.h.call("removeProtocol2Data");
+  assert.deepEqual(structuredClone(h.storage), before, "a second start changes nothing");
+});
+
+test("a full event log keeps every entry when the last request of protocol 2 joins it", async () => {
+  const legacy = credentials();
+  const stored = protocol2Data(legacy);
+  const minute = index => `2026-01-01T10:${String(index).padStart(2, "0")}:00.000Z`;
+  // As many receipts as protocol 2 kept. The event log showed them and the last request.
+  stored["actionReceipts.v1"] = Array.from({length: 50}, (_, index) => ({
+    ...stored["actionReceipts.v1"][0],
+    id: String(index).padStart(32, "0"),
+    approvedAt: minute(index),
+  }));
+  const h = await harness({storage: structuredClone(stored)});
+  const log = (await h.h.message("events.html", {actionSettings: "history"})).result;
+  assert.deepEqual(
+    log.map(entry => entry.id),
+    ["a".repeat(32), ...stored["actionReceipts.v1"].map(({id}) => id).reverse()],
+  );
+  assert.equal(h.storage["actionReceipts.v1"].length, 51);
+  assert.doesNotMatch(JSON.stringify(h.storage), new RegExp(legacy.digest));
+});
+
+test("a request of protocol 2 that never ran or was stopped by the update ends, and other windows stay", async () => {
+  const legacy = credentials();
+  const cases = [
+    // Approved, and never executed: the event log shows it until it expires, as before.
+    [{state: "approved", completed: 0, startedAt: undefined, finishedAt: undefined}, "approved"],
+    [{state: "approved", completed: 0, startedAt: undefined, finishedAt: undefined, expiresAt: 1}, "expired"],
+    [{state: "running", completed: 0, finishedAt: undefined}, "interrupted"],
+    // Never approved, so the event log never showed it.
+    [{state: "pending", completed: 0, approvedAt: undefined, startedAt: undefined, finishedAt: undefined}, null],
+  ];
+  for (const [request, state] of cases) {
+    const window = {id: "2".repeat(32), expiresAt: Date.now() + 300000, scope: "all-clients"};
+    const stored = {...protocol2Data(legacy, request), "actionWindow.v1": window, "actionReceipts.v1": undefined};
+    const h = await harness({storage: structuredClone(stored)});
+    assert.equal(h.storage["actionAccess.v1"], undefined);
+    assert.deepEqual(h.storage["actionWindow.v1"], window, "a window for every client is not from protocol 2");
+    const log = (await h.h.message("events.html", {actionSettings: "history"})).result;
+    assert.deepEqual(
+      log.map(entry => entry.state),
+      state ? [state] : [],
+      JSON.stringify(request),
+    );
+    if (state === "interrupted") {
+      assert.equal(log[0].errorCode, "executionInterrupted");
+      assert.match(log[0].error, /Firefox interrupted execution/);
+    }
+    assert.equal(h.firefox.button.text, "", "nothing of protocol 2 waits for approval");
+  }
 });
 
 test("context notes respect the notes scope on reads and support open/parked writes with staleness checks", async () => {

@@ -1532,9 +1532,6 @@
   "commandWelcomeHideDetail": {
     "message": "Hide the first steps and stop checking them off. You can show them again in Settings."
   },
-  "optionsReadOnly": {
-    "message": "Read-only access"
-  },
   "optionsActivity": {
     "message": "Activity"
   },
@@ -1726,9 +1723,6 @@
       }
     }
   },
-  "reviewDescription": {
-    "message": "Let a connected tool inspect the web tabs in contexts you choose."
-  },
   "reviewSharedDescription": {
     "message": "Context names, tab titles, sanitized web addresses, and tree relationships."
   },
@@ -1741,82 +1735,8 @@
   "reviewIncludedAddresses": {
     "message": "Web addresses exclude query strings, fragments, and embedded credentials. Read-only access cannot change tabs, but it can bring an included tab to the front."
   },
-  "reviewContextScope": {
-    "message": "Context scope"
-  },
-  "reviewAllContexts": {
-    "message": "Allow all contexts"
-  },
-  "reviewAllContextsDescription": {
-    "message": "Include current and future named contexts. Saved contexts still need the permission below."
-  },
   "reviewContextsLegend": {
     "message": "Contexts it can read"
-  },
-  "reviewSavedContexts": {
-    "message": "Allow reading saved contexts"
-  },
-  "reviewSavedContextsDescription": {
-    "message": "Also share the web tabs of the contexts chosen above while they are saved and closed. Reading a saved context does not open it."
-  },
-  "reviewOptional": {
-    "message": "Optional information"
-  },
-  "reviewNotes": {
-    "message": "Allow reading tab notes"
-  },
-  "reviewNotesDescription": {
-    "message": "Share the complete text of notes on the included tabs. Notes may contain private or sensitive information."
-  },
-  "reviewLegacyTags": {
-    "message": "This connection currently shares issue-number tags only, not full notes. Saving replaces that older permission with your note choice above."
-  },
-  "reviewApprove": {
-    "message": "Approve read-only access"
-  },
-  "reviewSave": {
-    "message": "Save access"
-  },
-  "reviewCancel": {
-    "message": "Cancel pairing"
-  },
-  "reviewRevoke": {
-    "message": "Revoke access"
-  },
-  "reviewStatePairing": {
-    "message": "A tool is requesting access. Compare its code and choose permissions below."
-  },
-  "reviewStateAll": {
-    "message": "The connected tool can read all named contexts, including contexts created later."
-  },
-  "reviewStateSelected": {
-    "message": "The connected tool can read the selected contexts."
-  },
-  "reviewStateSaved": {
-    "message": "This includes saved contexts that are closed."
-  },
-  "reviewStateOpenOnly": {
-    "message": "Only open contexts can be read."
-  },
-  "reviewStateNone": {
-    "message": "No tool has access. Start pairing in the tool to grant access."
-  },
-  "reviewFingerprint": {
-    "message": "Approve only if the tool shows the same code: $CODE$",
-    "placeholders": {
-      "code": {
-        "content": "$1"
-      }
-    }
-  },
-  "reviewSaved": {
-    "message": "Read-only access saved."
-  },
-  "reviewRevoked": {
-    "message": "Access revoked."
-  },
-  "reviewCanceled": {
-    "message": "Pairing canceled."
   },
   "actionCapabilityMove": {
     "message": "Move tabs & branches"
@@ -1841,14 +1761,6 @@
   },
   "actionWindowStateAll": {
     "message": "Every change is approved until $TIME$.",
-    "placeholders": {
-      "time": {
-        "content": "$1"
-      }
-    }
-  },
-  "actionWindowStateClient": {
-    "message": "Automatic approval for the previously approved tool is enabled until $TIME$.",
     "placeholders": {
       "time": {
         "content": "$1"
@@ -1910,33 +1822,8 @@
   "actionPromptsDisabled": {
     "message": "Approval prompts are disabled. Tools can make supported changes without confirmation."
   },
-  "actionApprove": {
-    "message": "Approve this batch once"
-  },
   "actionReject": {
     "message": "Reject request"
-  },
-  "actionRequestSteps_one": {
-    "message": "Request $ID$: $COUNT$ step awaiting approval.",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      },
-      "id": {
-        "content": "$2"
-      }
-    }
-  },
-  "actionRequestSteps_other": {
-    "message": "Request $ID$: $COUNT$ steps awaiting approval.",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      },
-      "id": {
-        "content": "$2"
-      }
-    }
   },
   "actionCompareCode": {
     "message": "Compare this code with the one the tool shows: $CODE$",
@@ -2122,9 +2009,6 @@
         "content": "$1"
       }
     }
-  },
-  "actionApproved": {
-    "message": "Action approved."
   },
   "actionWindowEnabled": {
     "message": "Automatic approval enabled for five minutes."
@@ -2469,47 +2353,11 @@
   "error_approveInSettings": {
     "message": "Actions can only be approved in Context Tree settings."
   },
-  "error_reviewInSettings": {
-    "message": "Review access can only be managed in Context Tree settings."
-  },
-  "error_invalidPairing": {
-    "message": "Invalid pairing request."
-  },
-  "error_pairingWaiting": {
-    "message": "A pairing request is already waiting. Cancel it in Context Tree settings before starting again."
-  },
   "error_unknownReviewAction": {
     "message": "Unknown review access action."
   },
-  "error_reviewChanged": {
-    "message": "Review access changed. Refresh the settings and try again."
-  },
-  "error_invalidContextScope": {
-    "message": "Invalid context scope."
-  },
-  "error_invalidNotePermission": {
-    "message": "Invalid note permission."
-  },
-  "error_invalidSavedPermission": {
-    "message": "Invalid saved context permission."
-  },
   "error_chooseContext": {
     "message": "Choose at least one context."
-  },
-  "error_reviewNotApproved": {
-    "message": "Read-only access is not approved. Pair and approve a tool in Context Tree settings."
-  },
-  "error_reviewTooLarge": {
-    "message": "The read-only result is too large. Select fewer contexts, or turn off access to saved contexts or notes."
-  },
-  "error_reviewProtocol": {
-    "message": "This socket requires the paired review protocol."
-  },
-  "error_socketMethod": {
-    "message": "This socket accepts paired read-only requests and supported action requests only."
-  },
-  "error_invalidActionFields": {
-    "message": "Invalid action fields."
   },
   "error_actionSelection": {
     "message": "Choose all tabs or explicit tab IDs."
@@ -2532,44 +2380,11 @@
   "error_actionSplitTab": {
     "message": "A selected tab is in a split view with a tab that cannot be selected, and the two move together."
   },
-  "error_invalidActionCredential": {
-    "message": "Invalid action credential."
-  },
-  "error_actionCount": {
-    "message": "Submit between one and 100 operations."
-  },
-  "error_actionExists": {
-    "message": "An action request already exists. Finish or reject it in Context Tree settings."
-  },
-  "error_contextReference": {
-    "message": "Specify a context name or ID."
-  },
-  "error_contextAmbiguous": {
-    "message": "Context not found or ambiguous. Use its exact name or ID."
-  },
-  "error_actionType": {
-    "message": "Unsupported action type."
-  },
-  "error_actionAll": {
-    "message": "all must be true when present."
-  },
-  "error_invalidBranchSelection": {
-    "message": "Invalid branch selection."
-  },
-  "error_invalidTabId": {
-    "message": "Invalid tab ID."
-  },
-  "error_actionNoteLength": {
-    "message": "Notes must contain at most 10000 characters."
-  },
   "error_actionAcrossGroups": {
     "message": "A tab and its parent must be in the same Firefox tab group."
   },
   "error_invalidParentId": {
     "message": "Invalid parent ID."
-  },
-  "error_invalidWindowCredential": {
-    "message": "Invalid approval window credential."
   },
   "error_actionTooLarge": {
     "message": "This request is too large. Submit a smaller batch."
@@ -2585,9 +2400,6 @@
   },
   "error_stepMayBePartial": {
     "message": "The current step may have partially completed. Do not repeat it without inspecting the contexts."
-  },
-  "error_executionStarted": {
-    "message": "Execution started. If interrupted, inspect the contexts; this request cannot run again."
   },
   "error_tabsChangedIn": {
     "message": "Tabs changed in \"$CONTEXT$\". Submit a new request.",
@@ -2605,9 +2417,6 @@
   },
   "error_invalidWindowScope": {
     "message": "Invalid approval window scope."
-  },
-  "error_clientWindowRequest": {
-    "message": "Submit a request before approving a window for one tool."
   },
   "error_invalidPolicy": {
     "message": "Invalid approval policy."
@@ -2643,18 +2452,6 @@
         "content": "$1"
       }
     }
-  },
-  "error_actionNotFound": {
-    "message": "Action request or credential not found."
-  },
-  "error_unknownActionMethod": {
-    "message": "Unknown action method."
-  },
-  "error_approveBeforeExecute": {
-    "message": "Approve this exact request in Context Tree settings before executing it."
-  },
-  "error_approvalExpired": {
-    "message": "This approval expired. Submit a new request."
   },
   "error_approvalScreenTimeout": {
     "message": "The approval screen did not open. Try again."
@@ -3499,18 +3296,6 @@
       }
     }
   },
-  "error_reviewFocusInvalid": {
-    "message": "Invalid focus request."
-  },
-  "error_reviewContextNotApproved": {
-    "message": "This context is not approved for read-only access."
-  },
-  "error_reviewContextNotOpen": {
-    "message": "This context is not open."
-  },
-  "error_reviewTabNotOpen": {
-    "message": "This tab is no longer open."
-  },
   "error_moveDestination": {
     "message": "Choose a destination context or a new name."
   },
@@ -3651,9 +3436,6 @@
   },
   "clientsNone": {
     "message": "No tools are connected yet. One that asks to connect shows up here with its code."
-  },
-  "actionExpiryNote": {
-    "message": "Changes to the selected contexts invalidate approval. Execution may open parked contexts temporarily. Completed steps cannot be rolled back as a batch."
   },
   "clientAllContexts": {
     "message": "All contexts"

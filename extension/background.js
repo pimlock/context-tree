@@ -1957,7 +1957,7 @@ function connectBridge() {
     }
 
     function incompatible(protocols) {
-      port.postMessage({type: "incompatible", protocols: [REVIEW_BRIDGE_PROTOCOL, API_PROTOCOL]});
+      port.postMessage({type: "incompatible", protocols: [API_PROTOCOL]});
       const newer = protocols.some(value => typeof value === "number" && value > API_PROTOCOL);
       fail(
         newer
@@ -1989,10 +1989,8 @@ function connectBridge() {
           });
           return;
         }
-        if (message.protocol !== REVIEW_BRIDGE_PROTOCOL) return incompatible([message.protocol]);
-        protocol = REVIEW_BRIDGE_PROTOCOL;
-        port.postMessage({type: "review-ready", protocol: REVIEW_BRIDGE_PROTOCOL});
-        return;
+        // A host from before protocol 3, such as the Python bridge, names one protocol and no list.
+        return incompatible([message.protocol]);
       }
       if (message?.type === "error" && !ready) {
         bridgeProgram ??= hostProgramInSentence(message.error);
@@ -2002,12 +2000,11 @@ function connectBridge() {
         return;
       }
       if (message?.type === "ready" && !ready) {
-        if (message.protocol !== (protocol ?? REVIEW_BRIDGE_PROTOCOL)) {
+        if (protocol !== API_PROTOCOL || message.protocol !== API_PROTOCOL) {
           fail(bridgeFailure("hostOutdated", errorReply(contextTreeError("hostOutdated", HOST_UPDATE, HOST_SETUP))));
           port.disconnect();
           return;
         }
-        protocol = message.protocol;
         clearTimeout(timeout);
         ready = true;
         bridgeFailures = 0;
@@ -2016,22 +2013,16 @@ function connectBridge() {
         return;
       }
       if (!ready) return;
-      if (protocol === API_PROTOCOL) {
-        if (!apiTicket(message?.ticket)) return;
-        if (message.type === "cancel") return void apiCancel(message.ticket);
-        if (message.type !== "request") return;
-        const send = frame => {
-          if (nativePort === port) port.postMessage(frame);
-        };
-        const response = await apiRequest(message.request, message.ticket, progress =>
-          send({type: "progress", ticket: message.ticket, progress}),
-        );
-        if (response) send({type: "response", ticket: message.ticket, response});
-        return;
-      }
-      if (typeof message?.id !== "string") return;
-      const reply = await reviewRequest(message.request);
-      if (nativePort === port) port.postMessage({id: message.id, ...reply});
+      if (!apiTicket(message?.ticket)) return;
+      if (message.type === "cancel") return void apiCancel(message.ticket);
+      if (message.type !== "request") return;
+      const send = frame => {
+        if (nativePort === port) port.postMessage(frame);
+      };
+      const response = await apiRequest(message.request, message.ticket, progress =>
+        send({type: "progress", ticket: message.ticket, progress}),
+      );
+      if (response) send({type: "response", ticket: message.ticket, response});
     });
   });
   return nativeConnection;
@@ -2461,12 +2452,6 @@ browser.runtime.onMessage.addListener((message, sender) => {
     const turnsOff = message.actionSettings === "set-policy" && message.enabled === false;
     return reviewResult(turnsOff ? turnActionPolicyOff(message.policyId, save) : save);
   }
-  if (message?.reviewSettings) {
-    if (sender.id !== browser.runtime.id || sender.url?.split("#")[0] !== browser.runtime.getURL("options.html")) {
-      return Promise.resolve(errorReply(contextTreeError("reviewInSettings")));
-    }
-    return reviewResult(() => reviewSettings(message));
-  }
   if (message?.apiSettings) {
     if (sender.id !== browser.runtime.id || sender.url?.split("#")[0] !== browser.runtime.getURL("options.html")) {
       return Promise.resolve(errorReply(contextTreeError("approveInSettings")));
@@ -2479,7 +2464,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
   return request(message);
 });
 void serialize(loadFirstRun).catch(() => {});
-void serialize(recoverActions)
+void serialize(removeProtocol2Data)
   .then(() => serialize(recoverApiActions))
   .then(() => serialize(migrateActionPolicy))
   .then(startBridge)

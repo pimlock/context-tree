@@ -50,17 +50,6 @@ function requestActionWindowRevocation(id) {
   if (typeof id === "string" && ACTION_ID.test(id)) revokedActionWindows.add(id);
 }
 
-function actionFields(value, required, optional = []) {
-  invariant(
-    value &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      required.every(key => Object.hasOwn(value, key)) &&
-      Object.keys(value).every(key => [...required, ...optional].includes(key)),
-    "invalidActionFields",
-  );
-}
-
 function actionTree(tree) {
   return tree.map(tab => ({
     id: tab.id,
@@ -360,104 +349,6 @@ async function changedLoss(shown = [], steps) {
   return [...lost, ...shown].find(({id}) => unlisted(lost, id) !== unlisted(shown, id));
 }
 
-async function prepareAction(operations, digest, windowToken) {
-  invariant(typeof digest === "string" && REVIEW_DIGEST.test(digest), "invalidActionCredential");
-  invariant(Array.isArray(operations) && operations.length && operations.length <= 100, "actionCount");
-  const existing = (await browser.storage.local.get(ACTION_ACCESS_KEY))[ACTION_ACCESS_KEY];
-  invariant(
-    !existing ||
-      (existing.state !== "running" &&
-        (existing.expiresAt <= Date.now() || !["pending", "approved"].includes(existing.state))),
-    "actionExists",
-  );
-  const items = await contexts();
-  const state = {};
-  async function resolve(reference) {
-    invariant(typeof reference === "string" && reference.length > 0, "contextReference");
-    const matches = Object.values(items).filter(c => c.id === reference || c.name === reference);
-    invariant(matches.length === 1, "contextAmbiguous");
-    const {id} = matches[0];
-    if (!state[id]) state[id] = await actionContext(id);
-    return id;
-  }
-  const normalized = [];
-  for (const input of operations) {
-    invariant(["move", "close", "note", "reparent"].includes(input?.type), "actionType");
-    const selection = ["all", "tabIds", "includeDescendants"];
-    if (input.type === "move") actionFields(input, ["type", "source", "destination"], selection);
-    if (input.type === "close") actionFields(input, ["type", "context"], selection);
-    if (input.type === "note") actionFields(input, ["type", "context", "note"], ["tabId"]);
-    if (input.type === "reparent") actionFields(input, ["type", "context", "tabId", "parentId"]);
-    if (Object.hasOwn(input, "all")) invariant(input.all === true, "actionAll");
-    if (Object.hasOwn(input, "includeDescendants"))
-      invariant(typeof input.includeDescendants === "boolean", "invalidBranchSelection");
-    if (input.type === "reparent" || (input.type === "note" && Object.hasOwn(input, "tabId")))
-      invariant(typeof input.tabId === "string" && input.tabId.length > 0, "invalidTabId");
-    if (input.type === "note")
-      invariant(typeof input.note === "string" && input.note.length <= 10000, "actionNoteLength");
-    if (input.type === "reparent")
-      invariant(input.parentId === null || typeof input.parentId === "string", "invalidParentId");
-    const contextId = await resolve(input.type === "move" ? input.source : input.context);
-    const {source, destination, context, ...params} = input;
-    const operation = {...params, contextId};
-    if (input.type === "move") operation.destinationId = await resolve(destination);
-    normalized.push(operation);
-  }
-  const {snapshots, steps} = await actionSteps(normalized, state);
-  const record = {
-    id: crypto.randomUUID().replaceAll("-", ""),
-    digest,
-    state: "pending",
-    createdAt: new Date().toISOString(),
-    expiresAt: Date.now() + ACTION_TTL_MS,
-    snapshots,
-    steps,
-    lost: await lostSavedTabs(steps),
-    completed: 0,
-  };
-  const policy = await actionPolicy();
-  if (activeActionPolicy(policy)) {
-    Object.assign(record, {
-      state: "approved",
-      approvedAt: new Date().toISOString(),
-      autoApproved: true,
-      approvalMode: "unrestricted",
-      approvalPolicyId: policy.id,
-    });
-  }
-  if (windowToken !== undefined)
-    invariant(typeof windowToken === "string" && REVIEW_DIGEST.test(windowToken), "invalidWindowCredential");
-  const grant = await actionWindow();
-  if (
-    record.state === "pending" &&
-    activeActionWindow(grant) &&
-    (grant.scope === "all-clients" ||
-      (windowToken !== undefined && (await tokenDigest(windowToken)) === grant.digest)) &&
-    activeActionWindow(grant)
-  ) {
-    Object.assign(record, {
-      state: "approved",
-      approvedAt: new Date().toISOString(),
-      autoApproved: true,
-      approvalMode: "window",
-      approvalWindowId: grant.id,
-      approvalScope: grant.scope ?? "client",
-      expiresAt: grant.expiresAt,
-    });
-  }
-  invariant(JSON.stringify(record).length <= 500000, "actionTooLarge");
-  const history = (await browser.storage.local.get(ACTION_HISTORY_KEY))[ACTION_HISTORY_KEY] ?? [];
-  if (existing) history.push({...actionReceipt(existing), ...actionLogDetails(existing), digest: existing.digest});
-  await browser.storage.local.set({[ACTION_ACCESS_KEY]: record, [ACTION_HISTORY_KEY]: history.slice(-50)});
-  return {
-    id: record.id,
-    code: pairingCode(digest),
-    state: record.state,
-    expiresAt: record.expiresAt,
-    ...(record.approvalMode && {approvalMode: record.approvalMode, autoApproved: record.autoApproved}),
-  };
-}
-
 async function actionWindow() {
   return (await browser.storage.local.get(ACTION_WINDOW_KEY))[ACTION_WINDOW_KEY];
 }
@@ -473,99 +364,21 @@ async function checkActionAuthorization(record) {
   invariant(activeActionWindow(grant) && grant.id === record.approvalWindowId, "windowExpired");
 }
 
-async function actionRecord(id) {
-  const record = (await browser.storage.local.get(ACTION_ACCESS_KEY))[ACTION_ACCESS_KEY];
-  if (!id || record?.id === id) return record;
-  const history = (await browser.storage.local.get(ACTION_HISTORY_KEY))[ACTION_HISTORY_KEY] ?? [];
-  return history.find(receipt => receipt.id === id);
-}
-
-async function storeAction(record) {
-  await browser.storage.local.set({[ACTION_ACCESS_KEY]: record});
-}
-
-async function recoverActions() {
-  const record = await actionRecord();
-  if (record?.state === "running") {
-    await storeAction({
-      ...record,
-      state: "interrupted",
-      finishedAt: new Date().toISOString(),
-      error: ERROR_MESSAGES.executionInterrupted,
-      errorCode: "executionInterrupted",
-      errorParams: [],
-    });
-  }
-}
-
-async function checkActionSnapshots(record) {
-  for (const expected of record.snapshots) {
-    const current = actionSnapshot(await actionContext(expected.id));
-    // Rebuilt in one key order: Chrome's storage gives stored objects back with their keys sorted.
-    invariant(JSON.stringify(current) === JSON.stringify(actionSnapshot(expected)), "tabsChangedIn", expected.name);
-  }
-  const changed = await changedLoss(record.lost, record.steps);
-  invariant(!changed, "tabsChangedIn", changed?.name);
-}
-
-// A request whose tabs changed can never run, so it ends and a new one can take its place.
-async function endIfStale(record) {
-  try {
-    await checkActionSnapshots(record);
-  } catch (error) {
-    if (error.code === "tabsChangedIn") {
-      await storeAction({
-        ...record,
-        state: "rejected",
-        finishedAt: new Date().toISOString(),
-        error: error.message,
-        errorCode: error.code,
-        errorParams: error.params,
-      });
-    }
-    throw error;
-  }
-}
-
 async function actionSettings(message) {
   if (message.actionSettings === "window-status") {
     const grant = await actionWindow();
-    return activeActionWindow(grant)
-      ? {id: grant.id, expiresAt: grant.expiresAt, scope: grant.scope ?? "client"}
-      : null;
+    return activeActionWindow(grant) ? {id: grant.id, expiresAt: grant.expiresAt, scope: grant.scope} : null;
   }
   if (message.actionSettings === "approve-window") {
     invariant(!activeActionPolicy(await actionPolicy()), "policyActive");
     invariant(!activeActionWindow(await actionWindow()), "windowActive");
-    const record = await actionRecord();
-    const allClients = message.scope === "all-clients";
-    invariant(message.scope === undefined || allClients, "invalidWindowScope");
-    if (!allClients) {
-      invariant(
-        record && record.id === message.id && record.state === "pending" && record.expiresAt > Date.now(),
-        "clientWindowRequest",
-      );
-      await checkActionSnapshots(record);
-    }
+    invariant(message.scope === "all-clients", "invalidWindowScope");
     const grant = {
       id: crypto.randomUUID().replaceAll("-", ""),
       expiresAt: Date.now() + ACTION_WINDOW_MS,
-      ...(allClients ? {scope: "all-clients"} : {digest: record.digest}),
+      scope: "all-clients",
     };
-    const changes = {[ACTION_WINDOW_KEY]: grant};
-    if (record?.state === "pending" && record.expiresAt > Date.now()) {
-      changes[ACTION_ACCESS_KEY] = {
-        ...record,
-        state: "approved",
-        approvedAt: new Date().toISOString(),
-        expiresAt: Math.min(record.expiresAt, grant.expiresAt),
-        approvalMode: "window",
-        approvalWindowId: grant.id,
-        approvalScope: allClients ? "all-clients" : "client",
-        autoApproved: allClients,
-      };
-    }
-    await browser.storage.local.set(changes);
+    await browser.storage.local.set({[ACTION_WINDOW_KEY]: grant});
     return {};
   }
   if (message.actionSettings === "policy") {
@@ -589,30 +402,14 @@ async function actionSettings(message) {
       enabled,
       ...(enabled && {enabledAt: kept ? previous.enabledAt : new Date().toISOString()}),
     };
-    const record = await actionRecord();
-    const changes = {[ACTION_POLICY_KEY]: policy};
-    if (enabled && ["pending", "approved"].includes(record?.state) && record.expiresAt > Date.now()) {
-      changes[ACTION_ACCESS_KEY] = {
-        ...record,
-        state: "approved",
-        approvedAt: new Date().toISOString(),
-        autoApproved: true,
-        approvalMode: "unrestricted",
-        approvalPolicyId: policy.id,
-      };
-    } else if (record?.state === "approved" && record.approvalMode === "unrestricted") {
-      changes[ACTION_ACCESS_KEY] = {...record, state: "rejected", revokedAt: new Date().toISOString()};
-    }
-    await browser.storage.local.set(changes);
+    await browser.storage.local.set({[ACTION_POLICY_KEY]: policy});
     await browser.storage.local.remove(ACTION_WINDOW_KEY);
     if (previous) revokedActionPolicies.delete(previous.id);
     return {};
   }
   if (message.actionSettings === "history") {
-    const stored = await browser.storage.local.get([ACTION_ACCESS_KEY, ACTION_HISTORY_KEY]);
-    const record = stored[ACTION_ACCESS_KEY];
-    const history = stored[ACTION_HISTORY_KEY] ?? [];
-    return [...history, ...(record ? [record] : [])]
+    const history = (await browser.storage.local.get(ACTION_HISTORY_KEY))[ACTION_HISTORY_KEY] ?? [];
+    return history
       .filter(
         entry =>
           entry.approvedAt ||
@@ -626,42 +423,11 @@ async function actionSettings(message) {
       .sort((a, b) => (b.time || 0) - (a.time || 0) || a.order - b.order)
       .map(({entry}) => entry);
   }
-  const record = await actionRecord();
-  if (message.actionSettings === "status") {
-    if (!record) return null;
-    const {digest, ...visible} = record;
-    const grant = await actionWindow();
-    return {
-      ...visible,
-      code: pairingCode(digest),
-      approvalWindow: activeActionWindow(grant) ? {id: grant.id, expiresAt: grant.expiresAt} : null,
-    };
-  }
-  if (message.actionSettings === "revoke-window") {
-    const grant = await actionWindow();
-    invariant(grant && grant.id === message.windowId, "windowChanged");
-    await browser.storage.local.remove(ACTION_WINDOW_KEY);
-    if (record?.state === "approved" && record.approvalWindowId === grant.id) {
-      await storeAction({...record, state: "rejected", revokedAt: new Date().toISOString()});
-    }
-    revokedActionWindows.delete(grant.id);
-    return {};
-  }
-  invariant(record && record.id === message.id, "requestChanged");
-  if (message.actionSettings === "reject") {
-    invariant(["pending", "approved"].includes(record.state), "cannotReject");
-    await storeAction({...record, state: "rejected"});
-    return {};
-  }
-  invariant(message.actionSettings === "approve" && record.state === "pending", "cannotApprove");
-  invariant(record.expiresAt > Date.now(), "requestExpired");
-  await endIfStale(record);
-  await storeAction({
-    ...record,
-    state: "approved",
-    approvedAt: new Date().toISOString(),
-    expiresAt: Date.now() + ACTION_TTL_MS,
-  });
+  invariant(message.actionSettings === "revoke-window", "requestChanged");
+  const grant = await actionWindow();
+  invariant(grant && grant.id === message.windowId, "windowChanged");
+  await browser.storage.local.remove(ACTION_WINDOW_KEY);
+  revokedActionWindows.delete(grant.id);
   return {};
 }
 
@@ -980,7 +746,6 @@ function actionReceipt(record) {
     ...(record.startedAt && {startedAt: record.startedAt}),
     ...(record.finishedAt && {finishedAt: record.finishedAt}),
     ...(record.error && {error: record.error}),
-    ...(record.state === "running" && {warning: ERROR_MESSAGES.executionStarted}),
   };
 }
 
@@ -996,43 +761,40 @@ function actionLogDetails(record) {
   };
 }
 
-async function actionResponse(record) {
-  const receipt = actionReceipt(record);
-  const grant = await actionWindow();
-  if (
-    activeActionWindow(grant) &&
-    ((grant.scope === "all-clients" && record.approvalWindowId === grant.id) || grant.digest === record.digest)
-  ) {
-    receipt.approvalWindow = {id: grant.id, expiresAt: grant.expiresAt, scope: grant.scope ?? "client"};
-  }
-  return receipt;
-}
+const REVIEW_ACCESS_KEY = "reviewAccess.v1";
 
-async function actionRequest(request) {
-  if (request.method === "action.prepare") {
-    actionFields(request, ["v", "method", "digest", "operations"], ["windowToken"]);
-    return prepareAction(request.operations, request.digest, request.windowToken);
+// Protocol 2 of the local API is gone, and nothing else used what it stored. This removes its read-only grant and
+// pairing request, its action request, and a five-minute window that was for one client. A request that the event log
+// showed stays there as a receipt, and no receipt keeps the digest of its client's token.
+async function removeProtocol2Data() {
+  const keys = [REVIEW_ACCESS_KEY, ACTION_ACCESS_KEY, ACTION_WINDOW_KEY, ACTION_HISTORY_KEY, BRIDGE_KEY];
+  const stored = await browser.storage.local.get(keys);
+  const changes = {};
+  const record = stored[ACTION_ACCESS_KEY];
+  const history = stored[ACTION_HISTORY_KEY] ?? [];
+  const isLogged = history.some(receipt => receipt.id === record?.id);
+  if ((record && !isLogged) || history.some(receipt => receipt.digest)) {
+    const ended =
+      record?.state === "running"
+        ? {
+            ...record,
+            state: "interrupted",
+            finishedAt: new Date().toISOString(),
+            error: ERROR_MESSAGES.executionInterrupted,
+            errorCode: "executionInterrupted",
+            errorParams: [],
+          }
+        : record;
+    const last = ended && !isLogged ? [{...actionReceipt(ended), ...actionLogDetails(ended)}] : [];
+    // The event log showed every receipt and the request, and nothing is added from now on.
+    changes[ACTION_HISTORY_KEY] = [...history, ...last].map(({digest, ...receipt}) => receipt);
   }
-  actionFields(request, ["v", "method", "id", "token"]);
-  const record = await actionRecord(request.id);
-  invariant(
-    record &&
-      typeof request.id === "string" &&
-      ACTION_ID.test(request.id) &&
-      record.id === request.id &&
-      typeof request.token === "string" &&
-      REVIEW_DIGEST.test(request.token) &&
-      (await tokenDigest(request.token)) === record.digest,
-    "actionNotFound",
-  );
-  if (request.method === "action.status") return actionResponse(record);
-  invariant(request.method === "action.execute", "unknownActionMethod");
-  if (["running", "succeeded", "failed", "interrupted"].includes(record.state)) return actionResponse(record);
-  invariant(record.state === "approved", "approveBeforeExecute");
-  invariant(record.expiresAt > Date.now(), "approvalExpired");
-  await checkActionAuthorization(record);
-  await endIfStale(record);
-  invariant(record.expiresAt > Date.now(), "approvalExpired");
-  await runActionSteps(record, record.steps, storeAction);
-  return actionResponse(record);
+  // Up to 0.30.0 the connection was on without a stored choice. Someone whose only tool came through protocol 2 still
+  // gets one start of the host, and Settings then says that it is too old.
+  if (stored[REVIEW_ACCESS_KEY]?.grant && stored[BRIDGE_KEY] === undefined) changes[BRIDGE_KEY] = {enabled: true};
+  if (Object.keys(changes).length) await browser.storage.local.set(changes);
+  const isForOneClient = stored[ACTION_WINDOW_KEY] && stored[ACTION_WINDOW_KEY].scope !== "all-clients";
+  const dead = [REVIEW_ACCESS_KEY, ACTION_ACCESS_KEY, ...(isForOneClient ? [ACTION_WINDOW_KEY] : [])];
+  const left = dead.filter(key => stored[key] !== undefined);
+  if (left.length) await browser.storage.local.remove(left);
 }

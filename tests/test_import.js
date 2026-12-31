@@ -4,7 +4,8 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
+const {connectHost} = require("./helpers/native");
 
 function setup(contexts = {}) {
   const firefox = createFirefox({contexts});
@@ -193,7 +194,17 @@ test("import refuses ambiguous destination containers", async () => {
 
 test("the local socket cannot import contexts", async () => {
   const h = setup();
-  const reply = await h.socket("context.import", {name: "Sneaky", tabs: [row("a", null, {active: true})]});
-  assert.equal(reply.ok, false);
+  await h.idle();
+  await settle();
+  const host = await connectHost(h.firefox, h);
+  const client = host.client("Agent", {write: true});
+  await client.pair();
+  const [{id: clientId}] = (await h.message("options.html", {apiSettings: "status"})).result.clients;
+  const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
+  const approved = await h.message("options.html", {apiSettings: "approve-pairing", clientId, scopes});
+  assert.equal(approved.ok, true, approved.error);
+  assert.equal((await client.call("context.list")).ok, true);
+  const reply = await client.call("context.import", {name: "Sneaky", tabs: [row("a", null, {active: true})]});
+  assert.equal(reply.error.code, "unknown_method");
   assert.deepEqual(savedContexts(h.firefox.storage), {});
 });

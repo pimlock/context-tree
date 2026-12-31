@@ -645,7 +645,6 @@ test("tools can neither save nor load files, and a loaded context gives none of 
     const params = {text: FIXTURE, contexts: [0], archive: []};
     const reply = await client.call(`contexts-file.${method}`, params);
     assert.equal(reply.ok, false, method);
-    assert.equal((await s.h.socket(`contexts-file.${method}`, params)).ok, false, method);
   }
   assert.equal(s.contexts().length, 1);
   // Also when the file names the IDs that the tool may read.

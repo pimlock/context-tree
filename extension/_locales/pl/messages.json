@@ -1872,9 +1872,6 @@
   "commandWelcomeHideDetail": {
     "message": "Ukryj pierwsze kroki i przestań je odhaczać. Możesz je znów pokazać w ustawieniach."
   },
-  "optionsReadOnly": {
-    "message": "Dostęp tylko do odczytu"
-  },
   "optionsActivity": {
     "message": "Aktywność"
   },
@@ -2078,9 +2075,6 @@
       }
     }
   },
-  "reviewDescription": {
-    "message": "Pozwól połączonemu narzędziu przeglądać karty internetowe w wybranych kontekstach."
-  },
   "reviewSharedDescription": {
     "message": "Nazwy kontekstów, tytuły kart, oczyszczone adresy stron i relacje w drzewie."
   },
@@ -2093,82 +2087,8 @@
   "reviewIncludedAddresses": {
     "message": "Adresy stron nie zawierają parametrów zapytania, fragmentów ani osadzonych danych logowania. Dostęp tylko do odczytu nie może zmieniać kart, ale może przenieść uwzględnioną kartę na wierzch."
   },
-  "reviewContextScope": {
-    "message": "Zakres kontekstów"
-  },
-  "reviewAllContexts": {
-    "message": "Zezwól na wszystkie konteksty"
-  },
-  "reviewAllContextsDescription": {
-    "message": "Uwzględnia obecne i przyszłe nazwane konteksty. Zapisane konteksty nadal wymagają uprawnienia poniżej."
-  },
   "reviewContextsLegend": {
     "message": "Konteksty, które może odczytać"
-  },
-  "reviewSavedContexts": {
-    "message": "Zezwól na odczyt zapisanych kontekstów"
-  },
-  "reviewSavedContextsDescription": {
-    "message": "Udostępnia także karty internetowe wybranych powyżej kontekstów, gdy są zapisane i zamknięte. Odczyt zapisanego kontekstu nie otwiera go."
-  },
-  "reviewOptional": {
-    "message": "Informacje opcjonalne"
-  },
-  "reviewNotes": {
-    "message": "Zezwól na odczyt notatek kart"
-  },
-  "reviewNotesDescription": {
-    "message": "Udostępnia pełny tekst notatek na uwzględnionych kartach. Notatki mogą zawierać prywatne lub poufne informacje."
-  },
-  "reviewLegacyTags": {
-    "message": "To połączenie udostępnia obecnie tylko znaczniki z numerami zgłoszeń, a nie pełne notatki. Zapisanie zastąpi to starsze uprawnienie Twoim wyborem powyżej."
-  },
-  "reviewApprove": {
-    "message": "Zatwierdź dostęp tylko do odczytu"
-  },
-  "reviewSave": {
-    "message": "Zapisz dostęp"
-  },
-  "reviewCancel": {
-    "message": "Anuluj parowanie"
-  },
-  "reviewRevoke": {
-    "message": "Cofnij dostęp"
-  },
-  "reviewStatePairing": {
-    "message": "Narzędzie prosi o dostęp. Porównaj jego kod i wybierz uprawnienia poniżej."
-  },
-  "reviewStateAll": {
-    "message": "Połączone narzędzie może odczytywać wszystkie nazwane konteksty, także utworzone później."
-  },
-  "reviewStateSelected": {
-    "message": "Połączone narzędzie może odczytywać wybrane konteksty."
-  },
-  "reviewStateSaved": {
-    "message": "Obejmuje to zapisane konteksty, które są zamknięte."
-  },
-  "reviewStateOpenOnly": {
-    "message": "Odczytać można tylko otwarte konteksty."
-  },
-  "reviewStateNone": {
-    "message": "Żadne narzędzie nie ma dostępu. Rozpocznij parowanie w narzędziu, aby przyznać dostęp."
-  },
-  "reviewFingerprint": {
-    "message": "Zatwierdź tylko wtedy, gdy narzędzie pokazuje ten sam kod: $CODE$",
-    "placeholders": {
-      "code": {
-        "content": "$1"
-      }
-    }
-  },
-  "reviewSaved": {
-    "message": "Zapisano dostęp tylko do odczytu."
-  },
-  "reviewRevoked": {
-    "message": "Cofnięto dostęp."
-  },
-  "reviewCanceled": {
-    "message": "Anulowano parowanie."
   },
   "actionCapabilityMove": {
     "message": "Przenoszenie kart i gałęzi"
@@ -2193,14 +2113,6 @@
   },
   "actionWindowStateAll": {
     "message": "Każda zmiana jest zatwierdzana do $TIME$.",
-    "placeholders": {
-      "time": {
-        "content": "$1"
-      }
-    }
-  },
-  "actionWindowStateClient": {
-    "message": "Automatyczne zatwierdzanie dla wcześniej zatwierdzonego narzędzia jest włączone do $TIME$.",
     "placeholders": {
       "time": {
         "content": "$1"
@@ -2278,55 +2190,8 @@
   "actionPromptsDisabled": {
     "message": "Monity o zatwierdzenie są wyłączone. Narzędzia mogą wprowadzać obsługiwane zmiany bez potwierdzenia."
   },
-  "actionApprove": {
-    "message": "Zatwierdź tę partię jednorazowo"
-  },
   "actionReject": {
     "message": "Odrzuć żądanie"
-  },
-  "actionRequestSteps_one": {
-    "message": "Żądanie $ID$: $COUNT$ krok czeka na zatwierdzenie.",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      },
-      "id": {
-        "content": "$2"
-      }
-    }
-  },
-  "actionRequestSteps_few": {
-    "message": "Żądanie $ID$: $COUNT$ kroki czekają na zatwierdzenie.",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      },
-      "id": {
-        "content": "$2"
-      }
-    }
-  },
-  "actionRequestSteps_many": {
-    "message": "Żądanie $ID$: $COUNT$ kroków czeka na zatwierdzenie.",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      },
-      "id": {
-        "content": "$2"
-      }
-    }
-  },
-  "actionRequestSteps_other": {
-    "message": "Żądanie $ID$: $COUNT$ kroku czeka na zatwierdzenie.",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      },
-      "id": {
-        "content": "$2"
-      }
-    }
   },
   "actionCompareCode": {
     "message": "Porównaj ten kod z tym, który pokazuje narzędzie: $CODE$",
@@ -2622,9 +2487,6 @@
         "content": "$1"
       }
     }
-  },
-  "actionApproved": {
-    "message": "Zatwierdzono działanie."
   },
   "actionWindowEnabled": {
     "message": "Włączono automatyczne zatwierdzanie na pięć minut."
@@ -3007,47 +2869,11 @@
   "error_approveInSettings": {
     "message": "Działania można zatwierdzać tylko w ustawieniach Context Tree."
   },
-  "error_reviewInSettings": {
-    "message": "Dostępem do odczytu można zarządzać tylko w ustawieniach Context Tree."
-  },
-  "error_invalidPairing": {
-    "message": "Nieprawidłowe żądanie parowania."
-  },
-  "error_pairingWaiting": {
-    "message": "Żądanie parowania już czeka. Anuluj je w ustawieniach Context Tree, zanim zaczniesz od nowa."
-  },
   "error_unknownReviewAction": {
     "message": "Nieznane działanie dostępu do odczytu."
   },
-  "error_reviewChanged": {
-    "message": "Dostęp do odczytu się zmienił. Odśwież ustawienia i spróbuj ponownie."
-  },
-  "error_invalidContextScope": {
-    "message": "Nieprawidłowy zakres kontekstów."
-  },
-  "error_invalidNotePermission": {
-    "message": "Nieprawidłowe uprawnienie do notatek."
-  },
-  "error_invalidSavedPermission": {
-    "message": "Nieprawidłowe uprawnienie do zapisanych kontekstów."
-  },
   "error_chooseContext": {
     "message": "Wybierz co najmniej jeden kontekst."
-  },
-  "error_reviewNotApproved": {
-    "message": "Dostęp tylko do odczytu nie jest zatwierdzony. Sparuj i zatwierdź narzędzie w ustawieniach Context Tree."
-  },
-  "error_reviewTooLarge": {
-    "message": "Wynik odczytu jest za duży. Wybierz mniej kontekstów albo wyłącz dostęp do zapisanych kontekstów lub notatek."
-  },
-  "error_reviewProtocol": {
-    "message": "To gniazdo wymaga sparowanego protokołu odczytu."
-  },
-  "error_socketMethod": {
-    "message": "To gniazdo przyjmuje tylko sparowane żądania odczytu i obsługiwane żądania działań."
-  },
-  "error_invalidActionFields": {
-    "message": "Nieprawidłowe pola działania."
   },
   "error_actionSelection": {
     "message": "Wybierz wszystkie karty lub podaj identyfikatory kart."
@@ -3070,44 +2896,11 @@
   "error_actionSplitTab": {
     "message": "Zaznaczona karta jest w widoku podzielonym z kartą, której nie można zaznaczyć, a obie przenoszą się razem."
   },
-  "error_invalidActionCredential": {
-    "message": "Nieprawidłowe poświadczenie działania."
-  },
-  "error_actionCount": {
-    "message": "Wyślij od 1 do 100 operacji."
-  },
-  "error_actionExists": {
-    "message": "Żądanie działania już istnieje. Dokończ je lub odrzuć w ustawieniach Context Tree."
-  },
-  "error_contextReference": {
-    "message": "Podaj nazwę lub identyfikator kontekstu."
-  },
-  "error_contextAmbiguous": {
-    "message": "Nie znaleziono kontekstu lub nazwa jest niejednoznaczna. Użyj dokładnej nazwy lub identyfikatora."
-  },
-  "error_actionType": {
-    "message": "Nieobsługiwany typ działania."
-  },
-  "error_actionAll": {
-    "message": "Jeśli podano all, musi mieć wartość true."
-  },
-  "error_invalidBranchSelection": {
-    "message": "Nieprawidłowy wybór gałęzi."
-  },
-  "error_invalidTabId": {
-    "message": "Nieprawidłowy identyfikator karty."
-  },
-  "error_actionNoteLength": {
-    "message": "Notatki mogą mieć najwyżej 10000 znaków."
-  },
   "error_actionAcrossGroups": {
     "message": "Karta i jej karta nadrzędna muszą być w tej samej grupie kart Firefoksa."
   },
   "error_invalidParentId": {
     "message": "Nieprawidłowy identyfikator rodzica."
-  },
-  "error_invalidWindowCredential": {
-    "message": "Nieprawidłowe poświadczenie okna zatwierdzania."
   },
   "error_actionTooLarge": {
     "message": "To żądanie jest za duże. Wyślij mniejszą partię."
@@ -3123,9 +2916,6 @@
   },
   "error_stepMayBePartial": {
     "message": "Bieżący krok mógł zostać wykonany częściowo. Nie powtarzaj go bez sprawdzenia kontekstów."
-  },
-  "error_executionStarted": {
-    "message": "Rozpoczęto wykonywanie. Jeśli zostanie przerwane, sprawdź konteksty; tego żądania nie można uruchomić ponownie."
   },
   "error_tabsChangedIn": {
     "message": "Karty w „$CONTEXT$” się zmieniły. Wyślij nowe żądanie.",
@@ -3143,9 +2933,6 @@
   },
   "error_invalidWindowScope": {
     "message": "Nieprawidłowy zakres okna zatwierdzania."
-  },
-  "error_clientWindowRequest": {
-    "message": "Wyślij żądanie przed zatwierdzeniem okna dla konkretnego narzędzia."
   },
   "error_invalidPolicy": {
     "message": "Nieprawidłowe zasady zatwierdzania."
@@ -3181,18 +2968,6 @@
         "content": "$1"
       }
     }
-  },
-  "error_actionNotFound": {
-    "message": "Nie znaleziono żądania działania lub poświadczenia."
-  },
-  "error_unknownActionMethod": {
-    "message": "Nieznana metoda działania."
-  },
-  "error_approveBeforeExecute": {
-    "message": "Przed wykonaniem zatwierdź dokładnie to żądanie w ustawieniach Context Tree."
-  },
-  "error_approvalExpired": {
-    "message": "To zatwierdzenie wygasło. Wyślij nowe żądanie."
   },
   "error_approvalScreenTimeout": {
     "message": "Ekran zatwierdzania się nie otworzył. Spróbuj ponownie."
@@ -4182,18 +3957,6 @@
       }
     }
   },
-  "error_reviewFocusInvalid": {
-    "message": "Nieprawidłowe żądanie przejścia do karty."
-  },
-  "error_reviewContextNotApproved": {
-    "message": "Ten kontekst nie jest zatwierdzony do dostępu tylko do odczytu."
-  },
-  "error_reviewContextNotOpen": {
-    "message": "Ten kontekst nie jest otwarty."
-  },
-  "error_reviewTabNotOpen": {
-    "message": "Ta karta nie jest już otwarta."
-  },
   "error_moveDestination": {
     "message": "Wybierz kontekst docelowy lub nową nazwę."
   },
@@ -4334,9 +4097,6 @@
   },
   "clientsNone": {
     "message": "Żadne narzędzie nie jest jeszcze połączone. To, które poprosi o połączenie, pojawi się tu ze swoim kodem."
-  },
-  "actionExpiryNote": {
-    "message": "Zmiany w wybranych kontekstach unieważniają zatwierdzenie. Wykonanie może tymczasowo otworzyć zaparkowane konteksty. Ukończonych kroków nie można wycofać jako partii."
   },
   "clientAllContexts": {
     "message": "Wszystkie konteksty"
