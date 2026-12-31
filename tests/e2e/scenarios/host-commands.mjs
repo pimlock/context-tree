@@ -29,7 +29,7 @@ const EXPECTED = {
   },
 };
 
-// A host that speaks only protocol 2, which this extension no longer accepts from a host that lists its protocols.
+// A host that lists only protocol 2, which this extension does not speak.
 const OLD_HOST = `#!/usr/bin/env python3
 import json, struct, sys
 hello = json.dumps({"type": "hello", "protocols": [2], "hostVersion": "0.0.1"}).encode()

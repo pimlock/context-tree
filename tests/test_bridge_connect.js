@@ -94,7 +94,7 @@ async function background(globals) {
   return {firefox, h, status: async () => (await h.message("options.html", {bridge: "status"})).bridge};
 }
 
-test("a protocol 3 host is accepted, and a protocol 2 bridge still gets review-ready", async () => {
+test("a protocol 3 host is accepted", async () => {
   const {firefox, h, status} = await background();
   const port = fakePort();
   firefox.browser.runtime.connectNative = () => port;
@@ -107,20 +107,58 @@ test("a protocol 3 host is accepted, and a protocol 2 bridge still gets review-r
   assert.deepEqual({...(await connection)}, {ok: true});
   assert.deepEqual(await status(), {state: "connected", protocol: 3});
   assert.deepEqual(firefox.storage["bridge.v1"], {enabled: true});
+});
 
-  const old = await background();
-  const legacy = fakePort();
-  old.firefox.browser.runtime.connectNative = () => legacy;
-  const legacyConnection = old.h.call("connectBridge");
-  legacy.onMessage.fire({type: "hello", protocol: 2});
-  legacy.onMessage.fire({type: "ready", protocol: 2});
-  assert.deepEqual({...(await legacyConnection)}, {ok: true});
-  assert.deepEqual(legacy.sent, [{type: "review-ready", protocol: 2}]);
-  legacy.onMessage.fire({id: "1", request: {v: 2, method: "review.pair", digest: "a".repeat(64)}});
-  await settle();
-  await old.h.idle();
-  await settle();
-  assert.deepEqual(legacy.sent[1], {id: "1", ok: true, result: {code: "aaaa-aaaa-aaaa-aaaa"}});
+// The Python bridge said `hello` with one protocol, waited for `review-ready`, and sent requests with an id.
+test("a protocol 2 bridge is refused, gets no answer to its requests, and Settings says to update the host", async () => {
+  for (const frames of [
+    [{type: "hello", protocol: 2}],
+    [{type: "ready", protocol: 2}],
+    [
+      {type: "hello", protocols: [3]},
+      {type: "ready", protocol: 2},
+    ],
+  ]) {
+    const timers = manualTimers();
+    const {firefox, h, status} = await background(timers.globals);
+    firefox.storage["bridge.v1"] = {enabled: true};
+    const port = fakePort();
+    firefox.browser.runtime.connectNative = () => port;
+    const connection = h.call("connectBridge");
+    for (const frame of frames) port.onMessage.fire(frame);
+    const reply = structuredClone(await connection);
+    assert.equal(reply.ok, false, JSON.stringify(frames));
+    assert.equal(reply.code, "hostOutdated");
+    assert.match(
+      reply.error,
+      /Update the local host with `brew upgrade context-tree`, then run `context-tree setup`\./,
+    );
+    assert.equal(port.disconnected, true);
+    assert.equal(
+      port.sent.some(frame => frame.type === "review-ready"),
+      false,
+    );
+    if (frames[0].protocol === 2 && frames[0].type === "hello") {
+      assert.deepEqual(port.sent, [{type: "incompatible", protocols: [3]}]);
+    }
+    const sent = port.sent.length;
+    port.onMessage.fire({type: "ready", protocol: 2});
+    port.onMessage.fire({id: "1", request: {v: 2, method: "review.pair", digest: "a".repeat(64)}});
+    port.onMessage.fire({id: "2", request: {v: 2, method: "review.tabs", token: "a".repeat(64)}});
+    await settle();
+    await h.idle();
+    await settle();
+    assert.equal(port.sent.length, sent, "nothing answers protocol 2");
+    assert.equal(firefox.storage["reviewAccess.v1"], undefined, "and nothing waits to be paired");
+    const shown = await status();
+    assert.equal(shown.state, "hostOutdated");
+    assert.equal(shown.code, "hostOutdated");
+    assert.equal(shown.retryAt, undefined, "updating is the only fix, so it does not retry");
+    assert.deepEqual(
+      timers.pending().filter(timer => timer.ms !== 6000),
+      [],
+    );
+  }
 });
 
 test("a host with no protocol in common is told which ones this extension speaks, and Settings says what to update", async () => {
@@ -137,7 +175,7 @@ test("a host with no protocol in common is told which ones this extension speaks
     port.onMessage.fire({type: "hello", protocols, hostVersion: "9.0.0"});
     const result = await connection;
     assert.match(result.error, error);
-    assert.deepEqual(port.sent, [{type: "incompatible", protocols: [2, 3]}]);
+    assert.deepEqual(port.sent, [{type: "incompatible", protocols: [3]}]);
     assert.equal(port.disconnected, true);
     await settle();
     assert.equal((await status()).state, state);

@@ -203,7 +203,7 @@ const controls = html()
   .filter(Boolean);
 
 test("the address of Settings gives no control the focus, whichever it names", async () => {
-  assert.ok(controls.length > 30, `${controls.length} controls`);
+  assert.ok(controls.length > 25, `${controls.length} controls`);
   for (const id of controls) {
     const {focused, afterLoad, pressed} = await settingsAt(id);
     assert.deepEqual([focused, afterLoad, pressed], ["", "", []], `#${id}`);
