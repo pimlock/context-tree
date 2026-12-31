@@ -5232,33 +5232,65 @@ test("random work in windows that come back: only pages that are newer are asked
   assert.ok(asked > 20, `${asked} questions`);
 });
 
-test("a window that closes while an auto-save reads the next one is no error, and the next one is saved", async () => {
-  const contexts = {
-    work: {id: "work", name: "Work", tabs: tree()},
-    trip: {id: "trip", name: "Trip", tabs: [tab("t", null, {active: true})]},
+// Closes a window of `h` at the first call to Firefox during a save for which `isMoment(windowId, ...args)` says so.
+function closesDuringSave(h, area, method, isMoment) {
+  const call = h.firefox.browser[area][method];
+  const state = {closed: undefined};
+  h.firefox.browser[area][method] = async (...args) => {
+    const windowId = isMoment(...args);
+    if (windowId !== undefined && h.firefox.windows.has(windowId)) {
+      h.firefox.browser[area][method] = call;
+      state.closed = windowId;
+      await closeWindow(h, windowId);
+    }
+    return call(...args);
   };
-  const h = await settled(setup({contexts, live: ["work", "trip"]}));
+  return state;
+}
+
+const TWO = {
+  work: {id: "work", name: "Work", tabs: tree()},
+  trip: {id: "trip", name: "Trip", tabs: [tab("t", null, {active: true})]},
+};
+
+test("a window that closes while an auto-save reads the next one is no error, and the next one is saved", async () => {
+  const h = await settled(setup({contexts: TWO, live: ["work", "trip"]}));
   const windows = [windowOf(h, "work"), windowOf(h, "trip")];
   await open(h, page("new"), {windowId: windows[0]});
   await open(h, page("more"), {windowId: windows[1]});
   // The save has read one of the two windows and asks for the tabs of the other one, when the user closes the first.
-  const {query} = h.firefox.browser.tabs;
   let read;
-  h.firefox.browser.tabs.query = async options => {
+  const state = closesDuringSave(h, "tabs", "query", options => {
     const asked = windows.includes(options?.windowId) ? options.windowId : undefined;
-    if (asked !== undefined && read !== undefined && read !== asked) {
-      h.firefox.browser.tabs.query = query;
-      await closeWindow(h, read);
-    }
+    const first = read;
     read ??= asked;
-    return query(options);
-  };
+    return asked !== undefined && first !== undefined && first !== asked ? first : undefined;
+  });
   await pass(h, 20000);
-  assert.equal(h.firefox.browser.tabs.query, query, "the window closed during the save");
-  assert.equal(h.firefox.windows.has(read), false);
+  assert.equal(state.closed, read, "the window closed during the save");
   const [closed, left] = read === windows[0] ? ["work", "trip"] : ["trip", "work"];
   assert.equal(urls(h, left).at(-1), left === "work" ? "new" : "more");
   // The closed one keeps what it had, as before.
   assert.equal(urls(h, closed).includes(closed === "work" ? "new" : "more"), false);
   assert.deepEqual((await h.request("error.list")).result.errors, []);
+});
+
+test("a window that closes after an auto-save has read them all is no error either", async () => {
+  const h = await settled(setup({contexts: TWO, live: ["work", "trip"]}));
+  // After a restart the background asks Firefox again which tabs left each window, right before it compares that window.
+  h.timers.length = 0;
+  for (const group of Object.values(h.firefox.events)) for (const event of Object.values(group)) event.listeners = [];
+  const again = {...h, ...loadBackground(h.firefox, {globals: h.globals})};
+  await again.idle();
+  const windows = [windowOf(h, "work"), windowOf(h, "trip")];
+  await open(again, page("new"), {windowId: windows[0]});
+  await open(again, page("more"), {windowId: windows[1]});
+  const state = closesDuringSave(h, "sessions", "getWindowValue", (windowId, key) =>
+    key === "movedTabs" && windows.includes(windowId) ? windowId : undefined,
+  );
+  await pass(again, 20000);
+  assert.notEqual(state.closed, undefined, "the window closed during the save");
+  const left = state.closed === windows[0] ? "trip" : "work";
+  assert.equal(urls(h, left).at(-1), left === "work" ? "new" : "more");
+  assert.deepEqual((await again.request("error.list")).result.errors, []);
 });

@@ -409,18 +409,18 @@ async function saveOpenContexts(windowIds) {
   const savedByUser = userSavedIds(items);
   const handled = [];
   for (const window of live) {
-    // The window closed while the next ones were read. Its context keeps what it had.
-    if (!savedWindows.has(window.windowId)) continue;
     const context = items[window.contextId];
     const closed = new Set(closedInWindows.get(window.windowId));
     const moved = await tabsMovedFrom(window.windowId);
+    // The window closed since it was read. Its context keeps what it had.
+    if (!savedWindows.has(window.windowId)) continue;
     const next = await withLiveTabs(context, window, {
       isElsewhere: async id => moved.has(id) && (await open.savedElsewhere(id, window.contextId, items, live)),
       isClosed: async id => closed.has(id) && !(await open.isOpen(id)),
       savedByUser,
     });
     const here = new Set(window.tabs.map(node => node.id));
-    if (savedWindows.get(window.windowId).isCurrent)
+    if (savedWindows.get(window.windowId)?.isCurrent)
       next.tabs = await withReopened(window.windowId, next.tabs, here, window.readAt);
     handled.push({windowId: window.windowId, closed});
     droppableTabs.set(window.windowId, new Set(next.tabs.flatMap(node => (isDroppable(node) ? [node.id] : []))));
