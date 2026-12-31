@@ -253,8 +253,8 @@ test("the palette leads to the page that opened by itself, or opens the button",
 
 // ---------- Connecting ----------
 
-async function connectsAtStart(storage) {
-  const firefox = createFirefox({storage});
+async function connectsAtStart(stored) {
+  const firefox = stored.browser ? stored : createFirefox({storage: stored});
   let connections = 0;
   firefox.browser.runtime.connectNative = () => {
     connections++;
@@ -273,8 +273,40 @@ test("Firefox starts the native host only for someone who turned the connection 
   assert.deepEqual(await connectsAtStart({"bridge.v1": {enabled: false}}), {connections: 0, enabled: false});
   // Versions that connected by themselves did not always store the choice.
   assert.deepEqual(await connectsAtStart({"apiClients.v1": {c: client}}), {connections: 1, enabled: true});
-  const old = {"reviewAccess.v1": {grant: {digest: "d"}}};
-  assert.deepEqual(await connectsAtStart(old), {connections: 0, enabled: undefined}, "protocol 2 pairs no tool");
+  assert.deepEqual(await connectsAtStart({"reviewAccess.v1": {grant: {digest: "d"}}}), {connections: 1, enabled: true});
   const off = {"apiClients.v1": {c: client}, "bridge.v1": {enabled: false}};
   assert.deepEqual(await connectsAtStart(off), {connections: 0, enabled: false});
+});
+
+// Up to 0.30.0 the connection was on without a stored choice, so the grant is the only sign that the bridge was in use.
+test("a tool of protocol 2 still turns the connection on once, so that Settings can say that its host is too old", async () => {
+  const grant = {digest: "d", contextIds: [], allContexts: true};
+  const pending = {digest: "e", expiresAt: Date.now() + 600000};
+  for (const [stored, expected] of [
+    [{"reviewAccess.v1": {grant}}, {connections: 1, enabled: true}],
+    [{"reviewAccess.v1": {grant, pending}}, {connections: 1, enabled: true}],
+    [
+      {"reviewAccess.v1": {grant}, "bridge.v1": {enabled: false}},
+      {connections: 0, enabled: false},
+    ],
+    [
+      {"reviewAccess.v1": {grant}, "bridge.v1": {enabled: true}},
+      {connections: 1, enabled: true},
+    ],
+    // Nobody approved it, so no tool was connected.
+    [{"reviewAccess.v1": {pending}}, {connections: 0, enabled: undefined}],
+    [{"reviewAccess.v1": {}}, {connections: 0, enabled: undefined}],
+    [
+      {"actionReceipts.v1": [{id: "a", digest: "d", state: "succeeded", completed: 1, total: 1}]},
+      {connections: 0, enabled: undefined},
+    ],
+    [{}, {connections: 0, enabled: undefined}],
+  ]) {
+    const firefox = createFirefox({storage: structuredClone(stored)});
+    const connects = await connectsAtStart(firefox);
+    assert.deepEqual({connections: connects.connections, enabled: connects.enabled}, expected, JSON.stringify(stored));
+    assert.equal(firefox.storage["reviewAccess.v1"], undefined, "the grant is gone either way");
+    const again = await connectsAtStart(firefox);
+    assert.equal(again.enabled, expected.enabled, "the next start keeps the choice");
+  }
 });

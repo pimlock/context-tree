@@ -1037,7 +1037,27 @@ test("switching approval-free mode on and off clears timed approval", async () =
   assert.equal(next.result.state, "pending");
 });
 
-test("approval-free mode preserves supported operations and the boundaries of unpaired clients", async () => {
+test("approval-free mode preserves snapshot checks, supported operations, and the boundaries of unpaired clients", async () => {
+  // A batch runs as soon as it is submitted, so its tabs can change only between its steps.
+  const live = await tool({live: ["source"]});
+  await live.settings("set-policy", {enabled: true, policyId: null});
+  const child = [...live.tabs.values()].find(item => item.metadata?.id === "child");
+  const original = live.sandbox.browser.sessions.setTabValue;
+  let closed = false;
+  live.sandbox.browser.sessions.setTabValue = async (...args) => {
+    await original(...args);
+    if (closed) return;
+    closed = true;
+    await live.sandbox.browser.tabs.remove(child.id);
+  };
+  const {result} = await live.submit([
+    {type: "note", context: "source", tabId: "parent", note: "First"},
+    {type: "note", context: "source", tabId: "child", note: "Second"},
+  ]);
+  assert.deepEqual([result.state, result.completed], ["failed", 1]);
+  assert.match(result.error.message, /Tabs changed during execution/);
+  assert.equal(live.record(result.actionId).approvalMode, "unrestricted");
+
   const h = await tool();
   await h.settings("set-policy", {enabled: true, policyId: null});
   const open = [{type: "open", context: "source", url: "https://example.com"}];

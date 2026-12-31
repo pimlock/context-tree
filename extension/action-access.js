@@ -760,8 +760,9 @@ const REVIEW_ACCESS_KEY = "reviewAccess.v1";
 // pairing request, its action request, and a five-minute window that was for one client. A request that the event log
 // showed stays there as a receipt, and no receipt keeps the digest of its client's token.
 async function removeProtocol2Data() {
-  const keys = [REVIEW_ACCESS_KEY, ACTION_ACCESS_KEY, ACTION_WINDOW_KEY, ACTION_HISTORY_KEY];
+  const keys = [REVIEW_ACCESS_KEY, ACTION_ACCESS_KEY, ACTION_WINDOW_KEY, ACTION_HISTORY_KEY, BRIDGE_KEY];
   const stored = await browser.storage.local.get(keys);
+  const changes = {};
   const record = stored[ACTION_ACCESS_KEY];
   const history = stored[ACTION_HISTORY_KEY] ?? [];
   const isLogged = history.some(receipt => receipt.id === record?.id);
@@ -778,9 +779,13 @@ async function removeProtocol2Data() {
           }
         : record;
     const last = ended && !isLogged ? [{...actionReceipt(ended), ...actionLogDetails(ended)}] : [];
-    const receipts = [...history, ...last].map(({digest, ...receipt}) => receipt);
-    await browser.storage.local.set({[ACTION_HISTORY_KEY]: receipts.slice(-50)});
+    // The event log showed every receipt and the request, and nothing is added from now on.
+    changes[ACTION_HISTORY_KEY] = [...history, ...last].map(({digest, ...receipt}) => receipt);
   }
+  // Up to 0.30.0 the connection was on without a stored choice. Someone whose only tool came through protocol 2 still
+  // gets one start of the host, and Settings then says that it is too old.
+  if (stored[REVIEW_ACCESS_KEY]?.grant && stored[BRIDGE_KEY] === undefined) changes[BRIDGE_KEY] = {enabled: true};
+  if (Object.keys(changes).length) await browser.storage.local.set(changes);
   const isForOneClient = stored[ACTION_WINDOW_KEY] && stored[ACTION_WINDOW_KEY].scope !== "all-clients";
   const dead = [REVIEW_ACCESS_KEY, ACTION_ACCESS_KEY, ...(isForOneClient ? [ACTION_WINDOW_KEY] : [])];
   const left = dead.filter(key => stored[key] !== undefined);

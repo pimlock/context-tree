@@ -1,6 +1,6 @@
 // Protocol 2 of the local API is gone. What the Python bridge left in Firefox is removed when the extension starts, while
-// the event log keeps its entries. The bridge itself is refused: Settings says that the host is too old and how to update
-// it, nothing answers the bridge's requests, and the installed host connects again.
+// the event log keeps its entries. The bridge itself is refused: Settings says by itself that the host is too old and how
+// to update it, nothing answers the bridge's requests, and the installed host connects again.
 import {chmodSync, existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -91,11 +91,20 @@ export default async function oldBridge(ctx) {
   const keys = ["reviewAccess.v1", "actionAccess.v1", "actionWindow.v1", "actionReceipts.v1"];
   const read = page => page.evaluate(names => browser.storage.local.get(names), keys);
 
-  // 1. An update from a version that served protocol 2: its data is there when the extension starts.
+  // 1. An update from a version that served protocol 2: its data is there when the extension starts, and the bridge is
+  // the registered host. Up to 0.30.0 the connection was on without a stored choice.
   let settings = await ctx.openExtensionPage("options.html#tools", {width: 1200, height: 900});
   await waitForState(settings, "off");
   const before = stored(ctx.pageUrl("Merged pull request"));
-  await settings.evaluate(data => browser.storage.local.set(data), before);
+  await settings.evaluate(async data => {
+    await browser.storage.local.remove("bridge.v1");
+    await browser.storage.local.set(data);
+  }, before);
+  const received = join(ctx.bridgeDir, "bridge-received.log");
+  const host = join(ctx.bridgeDir, "bridge.py");
+  writeFileSync(host, bridge(received));
+  chmodSync(host, 0o755);
+  writeFileSync(manifest, JSON.stringify({...JSON.parse(registration), path: host}));
   await ctx.flushConsoleErrors();
   await ctx.inFirefox(`(async () => {
     const {AddonManager} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
@@ -132,22 +141,19 @@ export default async function oldBridge(ctx) {
   await ctx.shot(events, "event-log");
   await events.close();
 
-  // 2. The bridge is still registered as the host, and the user turns the connection on.
+  // 2. The start tried the host once, without a click, and Settings says what is wrong.
   settings = await ctx.openExtensionPage("options.html#tools", {width: 1200, height: 900});
-  await waitForState(settings, "off");
+  await waitForState(settings, "hostOutdated");
+  assert.equal(await settings.$eval("#bridge-enabled", input => input.checked), true);
+  assert.deepEqual(await settings.evaluate(async () => (await browser.storage.local.get("bridge.v1"))["bridge.v1"]), {
+    enabled: true,
+  });
   assert.equal(
     await settings.evaluate(() => document.querySelectorAll('[id^="review-"], #action-approve, #action-reject').length),
     0,
     "Settings has no section for the grant of protocol 2, and no card for its request",
   );
   assert.equal(await settings.$eval("#action-window", row => row.hidden), true, "its window approves nothing");
-  const received = join(ctx.bridgeDir, "bridge-received.log");
-  const host = join(ctx.bridgeDir, "bridge.py");
-  writeFileSync(host, bridge(received));
-  chmodSync(host, 0o755);
-  writeFileSync(manifest, JSON.stringify({...JSON.parse(registration), path: host}));
-  await settings.click("#bridge-enabled");
-  await waitForState(settings, "hostOutdated");
   const platform = await settings.evaluate(() => navigator.platform);
   const expected = platform.startsWith("Linux") ? UPDATE.linux : UPDATE.mac;
   const commands = await settings.$$eval("#bridge-commands code", items => items.map(item => item.textContent));

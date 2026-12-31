@@ -1425,6 +1425,7 @@ test("what protocol 2 stored is removed at startup, and its requests stay in the
     assert.equal(h.storage[key], undefined, key);
   }
   assert.doesNotMatch(JSON.stringify(h.storage), new RegExp(`${legacy.digest}|${"b".repeat(64)}`));
+  assert.deepEqual(h.storage["bridge.v1"], {enabled: true}, "the start still tries the host of that tool once");
   const [first, last] = h.storage["actionReceipts.v1"];
   const {digest, ...receipt} = stored["actionReceipts.v1"][0];
   assert.deepEqual(first, receipt, "an earlier receipt keeps everything but the digest");
@@ -1463,6 +1464,26 @@ test("what protocol 2 stored is removed at startup, and its requests stay in the
   const before = structuredClone(h.storage);
   await h.h.call("removeProtocol2Data");
   assert.deepEqual(structuredClone(h.storage), before, "a second start changes nothing");
+});
+
+test("a full event log keeps every entry when the last request of protocol 2 joins it", async () => {
+  const legacy = credentials();
+  const stored = protocol2Data(legacy);
+  const minute = index => `2026-01-01T10:${String(index).padStart(2, "0")}:00.000Z`;
+  // As many receipts as protocol 2 kept. The event log showed them and the last request.
+  stored["actionReceipts.v1"] = Array.from({length: 50}, (_, index) => ({
+    ...stored["actionReceipts.v1"][0],
+    id: String(index).padStart(32, "0"),
+    approvedAt: minute(index),
+  }));
+  const h = await harness({storage: structuredClone(stored)});
+  const log = (await h.h.message("events.html", {actionSettings: "history"})).result;
+  assert.deepEqual(
+    log.map(entry => entry.id),
+    ["a".repeat(32), ...stored["actionReceipts.v1"].map(({id}) => id).reverse()],
+  );
+  assert.equal(h.storage["actionReceipts.v1"].length, 51);
+  assert.doesNotMatch(JSON.stringify(h.storage), new RegExp(legacy.digest));
 });
 
 test("a request of protocol 2 that never ran or was stopped by the update ends, and other windows stay", async () => {

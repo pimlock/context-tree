@@ -305,6 +305,7 @@
           "readTabNodes",
           "recordAnalytics",
           "removeProtocol2Data",
+          "BRIDGE_KEY",
           "recoverApiActions",
           "regroupReopenedTabs",
           "rememberAddress",
