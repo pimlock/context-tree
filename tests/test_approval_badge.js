@@ -79,7 +79,9 @@ const ends = {
   "cancelled by the client": (_h, client, actionId) => client.call("action.cancel", {actionId}),
   "rejected because the client was removed": (h, client) => h.settings("revoke-client", {clientId: client.id}),
   "refused because its tabs changed": async (h, _client, actionId) => {
-    h.firefox.storage["contexts.v1"].work.tabs[0].url = "https://example.com/other";
+    await h.background.changeSaved(({work}) => {
+      work.tabs[0].url = "https://example.com/other";
+    });
     await h.background.message("options.html", {apiSettings: "approve-action", actionId});
   },
 };

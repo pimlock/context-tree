@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 function setup(contexts = {}) {
   const firefox = createFirefox({contexts});
@@ -37,7 +37,7 @@ test("an imported context is saved parked with fresh IDs and its tree, selection
   assert.equal(reply.ok, true, reply.error);
   assert.deepEqual({...reply.result, id: undefined}, {id: undefined, name: "Research", tabs: 3, containers: 0});
   assert.equal(h.firefox.windows.size, 0, "importing never opens a window");
-  const saved = h.firefox.storage["contexts.v1"][reply.result.id];
+  const saved = savedContexts(h.firefox.storage)[reply.result.id];
   const [pin, group, child] = saved.tabs;
   assert.equal(new Set(saved.tabs.map(t => t.id)).size, 3);
   assert.equal(
@@ -140,7 +140,7 @@ test("import keeps pages Firefox cannot reopen so they come back as placeholders
     tabs: [row("a", null, {active: true}), row("f", "a", {url: "file:///Users/me/report.pdf"})],
   });
   assert.equal(reply.ok, true, reply.error);
-  const saved = h.firefox.storage["contexts.v1"][reply.result.id];
+  const saved = savedContexts(h.firefox.storage)[reply.result.id];
   assert.deepEqual(
     saved.tabs.map(t => t.url),
     ["https://example.com/a", "file:///Users/me/report.pdf"],
@@ -153,7 +153,7 @@ for (const [label, [tabs, containers, error]] of Object.entries(invalid)) {
     const reply = await h.request("context.import", {name: "New", tabs, containers});
     assert.equal(reply.ok, false);
     assert.match(reply.error, error);
-    assert.deepEqual(Object.keys(h.firefox.storage["contexts.v1"]), ["existing"]);
+    assert.deepEqual(Object.keys(savedContexts(h.firefox.storage)), ["existing"]);
     assert.equal(h.firefox.identities.length, 0);
   });
 }
@@ -172,7 +172,7 @@ test("import maps containers by name, color and icon and creates missing ones on
     h.firefox.identities.map(i => i.name),
     ["Work", "Personal"],
   );
-  const saved = h.firefox.storage["contexts.v1"][reply.result.id];
+  const saved = savedContexts(h.firefox.storage)[reply.result.id];
   assert.deepEqual(
     saved.tabs.map(t => t.cookieStoreId),
     ["firefox-container-7", h.firefox.identities[1].cookieStoreId],
@@ -195,5 +195,5 @@ test("the local socket cannot import contexts", async () => {
   const h = setup();
   const reply = await h.socket("context.import", {name: "Sneaky", tabs: [row("a", null, {active: true})]});
   assert.equal(reply.ok, false);
-  assert.deepEqual(h.firefox.storage["contexts.v1"], {});
+  assert.deepEqual(savedContexts(h.firefox.storage), {});
 });

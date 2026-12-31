@@ -247,18 +247,12 @@ export default async function parkOlderWindow(ctx) {
   }
   assert.ok(!(await record(beachId)).includes("Kite"));
   // What is saved after such a crash: a tab that only an auto-save had saved, and that the window doesn't have.
-  await control.evaluate(
-    async (id, url) => {
-      const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-      const context = contexts[id];
-      const [first] = context.tabs;
-      const lost = {...first, id: crypto.randomUUID(), parentId: first.id, url, active: false, autoSaved: true};
-      context.tabs.push({...lost, title: "Boat", pageTitle: "Boat"});
-      await browser.storage.local.set({"contexts.v1": contexts});
-    },
-    beachId,
-    ctx.pageUrl("Boat"),
-  );
+  await ctx.changeSaved(control, ({[beachId]: context}) => {
+    const [first] = context.tabs;
+    const url = ctx.pageUrl("Boat");
+    const lost = {...first, id: crypto.randomUUID(), parentId: first.id, url, active: false, autoSaved: true};
+    context.tabs.push({...lost, title: "Boat", pageTitle: "Boat"});
+  });
   assert.deepEqual(await drops(), ["Boat"]);
   await control.evaluate(win => browser.windows.update(win, {focused: true}), beach);
   await ctx.settle(500);

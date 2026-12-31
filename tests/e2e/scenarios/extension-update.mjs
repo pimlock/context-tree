@@ -1,5 +1,7 @@
 // Firefox updates the extension while it runs, from a local update server (#421). With a group page open the update waits:
-// the page stays, and a restart of Firefox installs the new version and brings the page back. With no page of the
+// the page stays, and a restart of Firefox installs the new version and brings the page back. The profile then has its
+// contexts where versions before the context store kept them, all under "contexts.v1": the new version moves them, repairs
+// an old tree, and keeps the window in its context. With no page of the
 // extension open, the next update waits while a note is typed but not saved (#495), and is installed soon after that. The
 // one after it is installed at once. Then the Add-ons Manager shows its release notes. It uses a Firefox of its own, with an installed
 // package and a profile that outlives the restart, as the harness has a temporary add-on, which is never updated.
@@ -158,11 +160,115 @@ export default async function extensionUpdate(ctx) {
     assert.equal(await running(), "1.0.0", "the update waits");
     assert.equal(await inIt("window.groupTab.isConnected && !window.groupTab.closing"), true, "the page stays open");
 
+    // What an extension page gets from this code, which runs there.
+    // A tab that Firefox brought back is not there for a moment while it loads.
+    const inGroup = async body => {
+      let reply;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        reply = await inPage(group, `(async () => JSON.stringify(await (${body})()))()`);
+        if (reply !== "no such page") break;
+        await sleep(100);
+      }
+      assert.notEqual(reply, "no such page", "the group page is open");
+      return JSON.parse(reply);
+    };
+    const call = (method, params) =>
+      inGroup(`async () => {
+        const reply = await browser.runtime.sendMessage({v: 1, method: ${J(method)}, params: ${J(params)}});
+        if (!reply.ok) throw new Error(reply.error);
+        return reply.result;
+      }`);
+    const node = (id, parentId, extra = {}) => ({
+      id,
+      parentId,
+      title: id,
+      url: ctx.pageUrl(id),
+      active: false,
+      pinned: false,
+      folded: false,
+      containerId: null,
+      ...extra,
+    });
+    const windowId = await inGroup("async () => (await browser.windows.getCurrent()).id");
+    const {id: tripId} = await call("context.bind", {windowId, name: "Trip"});
+    const tabs = [node("Plan", null, {active: true}), node("Map", "Plan"), node("Tickets", "Map")];
+    const {id: parkedId} = await call("context.import", {name: "Parked", tabs});
+    // The profile of a version before the context store: one key with every context, and one of them with a pinned tab
+    // under an unpinned one, which only versions before that rule saved.
+    const old = await inGroup(`async () => {
+      const {"contextIndex.v1": index} = await browser.storage.local.get("contextIndex.v1");
+      const keys = index.ids.map(id => "context.v1." + id);
+      const stored = await browser.storage.local.get(keys);
+      const contexts = Object.fromEntries(index.ids.map(id => [id, stored["context.v1." + id]]));
+      const tab = (id, parentId, pinned) => ({id, parentId, title: id, url: "https://example.com/" + id, pinned});
+      contexts.damaged = {
+        id: "damaged",
+        name: "Damaged",
+        savedAt: new Date().toISOString(),
+        tabs: [tab("Work", null, false), tab("Mail", "Work", true), tab("Letter", "Mail", false)],
+      };
+      await browser.storage.local.set({"contexts.v1": contexts});
+      await browser.storage.local.remove([...keys, "contextIndex.v1", "contextsBackup.v1"]);
+      return contexts;
+    }`);
+    assert.deepEqual(Object.keys(old), [tripId, parkedId, "damaged"]);
+
     await quit();
     await start();
     await until("the restart installs the update", running, "1.1.0");
     await until("the page is back, once", async () => (await urls()).filter(url => url === group).length, 1);
     assert.equal(await inIt('gBrowser.tabs.filter(tab => tab.label === "Alpha").length'), 1, "with the other tab");
+
+    // Firefox loads a tab that it brought back only when it is shown.
+    await inIt(
+      `gBrowser.selectedTab = gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === ${J(group)}); 1`,
+    );
+    await until("the page loads", () => inPage(group, "document.readyState"), "complete");
+    const moved = await inGroup(`async () => {
+      const all = await browser.storage.local.get(null);
+      const index = all["contextIndex.v1"];
+      return {
+        keys: Object.keys(all).filter(key => /^context(s|Index|sBackup)?\\.v1/.test(key)).sort(),
+        ids: index.ids,
+        schema: index.schema,
+        backedUp: typeof index.backupAt,
+        backup: all["contextsBackup.v1"],
+        contexts: Object.fromEntries(index.ids.map(id => [id, all["context.v1." + id]])),
+      };
+    }`);
+    log("the keys after the update", moved.keys);
+    const keys = ["contextIndex.v1", "contextsBackup.v1", ...Object.keys(old).map(id => `context.v1.${id}`)].sort();
+    assert.deepEqual(moved.keys, keys, "one key for each context, the index and the backup, and no contexts.v1");
+    assert.deepEqual([moved.ids, moved.schema, moved.backedUp], [Object.keys(old), 1, "number"]);
+    assert.deepEqual(moved.backup, {contexts: old}, "the backup is what the earlier version had");
+    assert.deepEqual(moved.contexts[parkedId], old[parkedId], "a parked context is as it was");
+    const shape = ({tabs}) =>
+      tabs.map(({id, parentId, pinned}) => `${id}${pinned ? "*" : ""}${parentId ? `<${parentId}` : ""}`);
+    assert.deepEqual(shape(old.damaged), ["Work", "Mail*<Work", "Letter<Mail"]);
+    assert.deepEqual(shape(moved.contexts.damaged), ["Mail*", "Work", "Letter<Mail"], "the old tree is repaired");
+    const list = await call("context.list", {});
+    const restored = await inGroup("async () => (await browser.windows.getCurrent()).id");
+    log(
+      "the contexts after the update",
+      list.map(({name, tabs, windowId: open}) => [name, tabs, open !== null]),
+    );
+    assert.deepEqual(
+      list.map(({id, name, windowId: open}) => [id, name, open]),
+      [
+        [tripId, "Trip", restored],
+        [parkedId, "Parked", null],
+        ["damaged", "Damaged", null],
+      ],
+      "the window is still the one of its context",
+    );
+    assert.equal(list[1].tabs, 3);
+    // The new version saves a change under the context's own key, and nothing else.
+    await call("context.rename", {contextId: parkedId, name: "Parked for later"});
+    const after = await inGroup(`async () => {
+      const all = await browser.storage.local.get(null);
+      return {name: all[${J(`context.v1.${parkedId}`)}].name, hasOld: "contexts.v1" in all};
+    }`);
+    assert.deepEqual(after, {name: "Parked for later", hasOld: false});
 
     await inIt(`for (const tab of [...gBrowser.tabs]) {
       if (tab.linkedBrowser.currentURI.schemeIs("moz-extension")) gBrowser.removeTab(tab);

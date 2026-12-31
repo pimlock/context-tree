@@ -5,7 +5,7 @@
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const {test} = require("node:test");
-const {createClock, createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createClock, createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 const token = "c".repeat(64);
 const digest = createHash("sha256").update(token).digest("hex");
@@ -196,6 +196,7 @@ function setupSaved(grant, prTabs) {
 test("a client finds closed PRs in a parked context and closes only those, leaving it parked", async () => {
   const h = setupSaved({contextIds: ["prs"], includeSaved: true});
   const windowsBefore = [...h.firefox.windows.keys()];
+  await h.idle();
   const storedBefore = structuredClone(h.firefox.storage);
   const [context, ...others] = await h.review();
   assert.deepEqual(others, []);
@@ -237,9 +238,11 @@ test("a batch against a parked context is refused once its saved tabs change", a
   const operations = [{type: "close", context: "prs", tabIds: ["pr-1"]}];
   const {id} = (await h.socket("action.prepare", {digest, operations})).result;
   assert.equal((await h.approve(id)).ok, true);
-  h.firefox.storage["contexts.v1"].prs.tabs[2].url = "https://github.example/acme/app/pull/3";
+  await h.changeSaved(({prs}) => {
+    prs.tabs[2].url = "https://github.example/acme/app/pull/3";
+  });
   assert.match((await h.socket("action.execute", {id, token})).error, /changed/);
-  assert.equal(h.firefox.storage["contexts.v1"].prs.tabs.length, 3);
+  assert.equal(savedContexts(h.firefox.storage).prs.tabs.length, 3);
 });
 
 test("grants without the saved-context opt-in never expose parked contexts", async () => {

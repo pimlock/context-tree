@@ -74,16 +74,8 @@ export default async function returnedWindowsSaveEarly(ctx) {
       assert.notEqual(reply.type, "exception", JSON.stringify(reply.exceptionDetails));
     };
     // Counts how often the background writes the contexts.
-    await control.evaluate(() => {
-      window.contextWrites = 0;
-      window.contextSaves = [];
-      browser.storage.onChanged.addListener(changes => {
-        if (!changes["contexts.v1"]) return;
-        window.contextWrites++;
-        window.contextSaves.push(changes["contexts.v1"].newValue);
-      });
-    });
-    const writes = () => control.evaluate(() => window.contextWrites);
+    await ctx.recordSaves(control);
+    const writes = () => control.evaluate(() => window.contextSaves.length);
 
     // Every save of a context so far, and its saved state now, as "title:group < parent".
     const grouped = (tabs, groups = []) =>

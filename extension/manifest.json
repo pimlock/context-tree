@@ -60,6 +60,7 @@
       "undo.js",
       "closed-places.js",
       "archive.js",
+      "context-store.js",
       "returned-windows.js",
       "own-windows.js",
       "auto-save.js",

@@ -194,10 +194,12 @@ async function memory(session, hostUrlPart) {
 async function waitForSave(page, contextId, count) {
   const deadline = Date.now() + 60000;
   for (;;) {
-    const saved = await page.evaluate(
-      async id => (await browser.storage.local.get("contexts.v1"))["contexts.v1"][id].tabs.length,
-      contextId,
-    );
+    // The reference can still store all contexts under one key.
+    const saved = await page.evaluate(async id => {
+      const own = `context.v1.${id}`;
+      const stored = await browser.storage.local.get([own, "contexts.v1"]);
+      return (stored[own] ?? stored["contexts.v1"][id]).tabs.length;
+    }, contextId);
     if (saved >= count) return;
     if (Date.now() > deadline) throw new Error(`Only ${saved} of ${count} tabs were saved`);
     await sleep(100);

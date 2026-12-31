@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground} = require("./helpers/firefox");
+const {createFirefox, loadBackground, savedContexts, tab} = require("./helpers/firefox");
 const {sessionStorage} = require("./helpers/session-storage");
 
 const BASE = "moz-extension://test/";
@@ -182,4 +182,52 @@ test("the Chrome build does not listen for updates, so Chrome installs them as b
   delete firefox.browser.runtime.getBrowserInfo;
   loadBackground(firefox);
   assert.equal(firefox.events.runtime.onUpdateAvailable.listeners.length, 0);
+});
+
+// The version that the update installs stores each context under its own key (context-store.js). The profile still has
+// them all under "contexts.v1", as the version before left them. tests/test_context_store.js has the move itself.
+test("after an update from a version that stored all contexts under one key, they are all there and go on being saved", async () => {
+  const work = {id: "work", name: "Work", savedAt: "2026-11-30T12:00:00.000Z", tabs: [tab("w1", null, {active: true})]};
+  const trip = {id: "trip", name: "Trip", savedAt: "2026-11-29T12:00:00.000Z", tabs: [tab("t1"), tab("t2", "t1")]};
+  const old = {id: "old", name: "Old", tabs: [tab("o1")], archivedAt: 5};
+  const firefox = createFirefox({
+    contexts: {work, trip},
+    live: ["work"],
+    storage: {"archivedContexts.v1": {old}, "contextUsage.v1": {work: 2, trip: 1}},
+  });
+  const before = structuredClone(firefox.storage);
+  const h = loadBackground(firefox);
+  const reply = await h.request("context.list");
+  assert.equal(reply.ok, true, reply.error);
+  const [windowId] = firefox.windows.keys();
+  assert.deepEqual(
+    reply.result.map(({id, name, tabs, windowId: open, lastUsedAt}) => [id, name, tabs, open, lastUsedAt]),
+    [
+      ["work", "Work", 1, windowId, 2],
+      ["trip", "Trip", 2, null, 1],
+    ],
+  );
+  assert.equal("contexts.v1" in firefox.storage, false);
+  assert.deepEqual(firefox.storage["contextsBackup.v1"], {contexts: before["contexts.v1"]});
+  assert.deepEqual(firefox.storage["archivedContexts.v1"], before["archivedContexts.v1"]);
+  assert.deepEqual(firefox.storage["contextUsage.v1"], before["contextUsage.v1"]);
+  assert.deepEqual(savedContexts(firefox.storage).trip, trip);
+
+  // The open context is saved under its own key, and the parked one opens with its tree.
+  const renamed = await h.request("context.rename", {contextId: "work", name: "Work now"});
+  assert.equal(renamed.ok, true, renamed.error);
+  assert.equal(firefox.storage["context.v1.work"].name, "Work now");
+  const opened = await h.request("context.open", {contextId: "trip"});
+  assert.equal(opened.ok, true, opened.error);
+  const tree = await h.request("tree.get", {windowId: opened.result.windowId});
+  assert.deepEqual(
+    tree.result.map(({id, parentId}) => [id, parentId]),
+    [
+      ["t1", null],
+      ["t2", "t1"],
+    ],
+  );
+  const restored = await h.request("archive.restore", {contextId: "old"});
+  assert.equal(restored.ok, true, restored.error);
+  assert.deepEqual(firefox.storage["contextIndex.v1"].ids, ["work", "trip", "old"]);
 });

@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, tab, savedContexts, storesContexts} = require("./helpers/firefox");
 
 // A window bound to the context "home" with the given tabs, and helpers that read it as a user sees it.
 function setup(tabs, options = {}) {
@@ -146,7 +146,7 @@ test("parking and reopening a context brings its groups and their notes back", a
   await request("group.note.set", {groupId, note: "Remember"});
   await request("context.park");
 
-  const saved = firefox.storage["contexts.v1"].home;
+  const saved = savedContexts(firefox.storage).home;
   assert.deepEqual(saved.groups, [{id: groupId, title: "Trip", color: "pink", collapsed: true, note: "Remember"}]);
   assert.deepEqual(
     saved.tabs.map(item => item.groupId),
@@ -184,10 +184,10 @@ test("saving a context whose groups are gone drops them from the saved context",
   const {firefox, request, group} = setup(row("a", "b"));
   const groupId = await group("G", ["a"]);
   await request("context.save");
-  assert.equal(firefox.storage["contexts.v1"].home.groups.length, 1);
+  assert.equal(savedContexts(firefox.storage).home.groups.length, 1);
   await request("group.ungroup", {groupId});
   await request("context.save");
-  assert.equal("groups" in firefox.storage["contexts.v1"].home, false);
+  assert.equal("groups" in savedContexts(firefox.storage).home, false);
 });
 
 test("a whole group moves to another context with its note; part of one moves as plain tabs", async () => {
@@ -215,7 +215,7 @@ test("a failed move puts the group back", async () => {
   });
   const groupId = await group("G", ["b", "c"]);
   await request("group.note.set", {groupId, note: "Kept"});
-  firefox.fault.storageSet = values => "contexts.v1" in values;
+  firefox.fault.storageSet = storesContexts;
   const reply = await background.request("group.move", {windowId, groupId, contextId: "away"});
   assert.equal(reply.ok, false);
   firefox.fault.storageSet = null;
@@ -266,7 +266,7 @@ test("closing tabs of a parked context drops a group without tabs", async () => 
   await group("G", ["b"]);
   await request("context.park");
   await request("tab.close", {contextId: "home", tabIds: ["b"]});
-  assert.equal("groups" in firefox.storage["contexts.v1"].home, false);
+  assert.equal("groups" in savedContexts(firefox.storage).home, false);
 });
 
 test("approved changes from a client keep whole groups and refuse a parent in another group", async () => {
@@ -279,7 +279,7 @@ test("approved changes from a client keep whole groups and refuse a parent in an
     {type: "move", contextId: "home", destinationId: "away", tabIds: ["b", "c"]},
   ]);
   await background.call("applyActionStep", JSON.parse(JSON.stringify(state.steps[0])));
-  const {home, away} = firefox.storage["contexts.v1"];
+  const {home, away} = savedContexts(firefox.storage);
   assert.equal("groups" in home, false);
   assert.deepEqual(
     away.groups.map(item => item.title),
@@ -536,7 +536,7 @@ test("a tab dragged from another window leaves its group, also as the group's on
     assert.deepEqual([moved.parentId, moved.groupId, moved.note, moved.title], [parentId, undefined, "Read", "Mine"]);
     assert.deepEqual(await page.request("group.list", {windowId: away}), []);
     assert.deepEqual(await page.request("group.list"), []);
-    const {"contexts.v1": saved} = await page.firefox.browser.storage.local.get("contexts.v1");
+    const saved = savedContexts(page.firefox.storage);
     assert.equal(saved.away.groups, undefined);
     assert.equal(saved.away.tabs.find(({id}) => id === "s").parentId, parentId);
   }
@@ -798,7 +798,7 @@ test("a client's later step keeps the groups of a context that an earlier step o
     {type: "note", contextId: "home", tabId: "c", note: "hi"},
   ]);
   for (const step of steps) await background.call("applyActionStep", JSON.parse(JSON.stringify(step)));
-  const {home} = firefox.storage["contexts.v1"];
+  const {home} = savedContexts(firefox.storage);
   assert.equal(home.tabs.find(node => node.id === "c").note, "hi");
   assert.deepEqual(
     home.groups.map(item => [item.title, item.note]),
@@ -1368,7 +1368,7 @@ test("a group goes to the chosen place in another window, never inside a branch,
       assert.deepEqual([note, color], ["Kept", "red"]);
       const parents = await page.parents(target);
       assert.deepEqual([parents.g1, parents.g2, parents.g3, parents.a1], [null, "g1", null, "a"], place);
-      const saved = page.firefox.storage["contexts.v1"].away.tabs.map(({id}) => id);
+      const saved = savedContexts(page.firefox.storage).away.tabs.map(({id}) => id);
       assert.deepEqual(saved, expected.replace(/:\w+/g, "").split(" "));
     }
   }

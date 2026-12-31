@@ -27,10 +27,8 @@ export default async function ownWindows(ctx) {
     })),
   });
   const urls = async () => {
-    const {open, stored} = await page.evaluate(async () => ({
-      open: (await browser.tabs.query({})).map(tab => tab.url),
-      stored: Object.values((await browser.storage.local.get("contexts.v1"))["contexts.v1"]).flatMap(({tabs}) => tabs),
-    }));
+    const open = await page.evaluate(async () => (await browser.tabs.query({})).map(tab => tab.url));
+    const stored = Object.values(await ctx.savedContexts(page)).flatMap(({tabs}) => tabs);
     return {open, stored: stored.map(({url}) => url)};
   };
   const count = async url => (await urls()).open.filter(other => other === url).length;

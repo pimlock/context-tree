@@ -201,6 +201,37 @@ export async function launch({
       return reply.result;
     },
 
+    /**
+     * The saved contexts as the extension stores them, ID -> context: each under a key of its own, listed by
+     * "contextIndex.v1" (extension/context-store.js).
+     */
+    savedContexts(page) {
+      return page.evaluate(async () => {
+        const {"contextIndex.v1": index} = await browser.storage.local.get("contextIndex.v1");
+        const ids = index?.ids ?? [];
+        const stored = await browser.storage.local.get(ids.map(id => `context.v1.${id}`));
+        return Object.fromEntries(ids.map(id => [id, stored[`context.v1.${id}`]]));
+      });
+    },
+
+    /**
+     * Saves contexts as no request does, for setup. `change` gets a copy of the saved contexts, ID -> context, and
+     * changes, adds or deletes in it. The worker's context store stores the result, as the worker keeps the contexts in
+     * memory and would not see a write to storage. Not for a scenario with attachWorker: false.
+     */
+    async changeSaved(page, change) {
+      const before = await this.savedContexts(page);
+      const after = structuredClone(before);
+      await change(after);
+      const isChanged = id => JSON.stringify(after[id]) !== JSON.stringify(before[id]);
+      const saved = Object.keys(after)
+        .filter(isChanged)
+        .map(id => after[id]);
+      const removed = Object.keys(before).filter(id => !Object.hasOwn(after, id));
+      // biome-ignore lint/correctness/noUndeclaredVariables: a function of the worker, where this runs.
+      await worker.evaluate(stored => storeContexts(stored), {saved, removed});
+    },
+
     async shot(page, name) {
       shotIndex += 1;
       const path = join(outDir, `${String(shotIndex).padStart(2, "0")}-${name}.png`);

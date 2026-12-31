@@ -6,7 +6,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts, storesContexts} = require("./helpers/firefox");
 const {connectHost} = require("./helpers/native");
 
 const MINE = "https://example.com/mine";
@@ -139,7 +139,7 @@ function watch(h, moment, {act, skips = []}) {
 }
 
 function places({firefox}) {
-  const saved = Object.values(firefox.storage["contexts.v1"]).flatMap(({tabs}) => tabs);
+  const saved = Object.values(savedContexts(firefox.storage)).flatMap(({tabs}) => tabs);
   const archived = Object.values(firefox.storage["archivedContexts.v1"] ?? {}).flatMap(({tabs}) => tabs);
   const stored = [...saved, ...archived];
   const open = [...firefox.tabs.values()];
@@ -199,7 +199,7 @@ const SCENARIOS = {
   },
   "creating a context fails": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"]);
+    failsAt(h.firefox.browser.storage.local, "set", storesContexts);
     h.run = () => h.request("context.create", {name: "New"});
     return h;
   },
@@ -217,7 +217,7 @@ const SCENARIOS = {
   },
   "a move to a new context fails": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"]);
+    failsAt(h.firefox.browser.storage.local, "set", storesContexts);
     const params = {windowId: h.windowOf("work"), newContextName: "New", tabIds: ["w2"]};
     h.run = () => h.request("tab.move", params);
     return h;
@@ -379,9 +379,9 @@ for (const [kind, newTab] of Object.entries(NEW_TAB_PAGES)) {
           `${name}: Firefox's list of closed windows has no new tab page`,
         );
         const {windows, windowTabs} = h.firefox;
-        const nameOf = id => (id ? h.firefox.storage["contexts.v1"][id]?.name : null);
+        const nameOf = id => (id ? savedContexts(h.firefox.storage)[id]?.name : null);
         const shown = [...windows.values()].map(win => [nameOf(win.contextId), windowTabs(win.id).map(({url}) => url)]);
-        const saved = Object.values(h.firefox.storage["contexts.v1"]).map(context => [
+        const saved = Object.values(savedContexts(h.firefox.storage)).map(context => [
           context.name,
           context.tabs.map(({url}) => url),
         ]);

@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
 const {connectHost, schemaErrors} = require("./helpers/native");
 
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
@@ -290,7 +290,9 @@ test("tab.focus and context.open bring a context to the front, opening a parked 
 test("context.open opens a context with no saved tabs as a window with a blank tab (#162)", async () => {
   const h = await harness();
   const client = await h.paired("Alfred", {...ALL, write: false});
-  h.firefox.storage["contexts.v1"].trip.tabs = [];
+  await h.h.changeSaved(({trip}) => {
+    trip.tabs = [];
+  });
   const opened = valid("context.open", await client.call("context.open", {context: "Trip"}));
   assert.deepEqual(opened.result, {context: {id: "trip", name: "Trip"}, opened: true});
   const tripWindow = [...h.firefox.windows.values()].find(win => win.contextId === "trip");
@@ -930,7 +932,9 @@ test("a client whose chosen context was deleted can still be restricted", async 
   const h = await harness();
   const one = await h.paired("One", {...ALL, allContexts: false, contextIds: ["trip"]}, ["close"]);
   const two = await h.paired("Two", {...ALL, allContexts: false, contextIds: ["reviews", "trip"]}, ["close"]);
-  delete h.storage["contexts.v1"].trip;
+  await h.h.changeSaved(saved => {
+    delete saved.trip;
+  });
   const clients = Object.fromEntries((await h.settings("status")).clients.map(client => [client.id, client]));
   assert.deepEqual(structuredClone(clients[two.id].scopes.contextIds), ["reviews"]);
   for (const {id} of [one, two]) {
@@ -1444,7 +1448,7 @@ test("context notes respect the notes scope on reads and support open/parked wri
   ]);
   assert.equal((await h.h.request("context.note.get", {contextId: "reviews"})).result.note, "Auth PRs merged");
   assert.equal((await h.h.request("context.note.get", {contextId: "trip"})).result.note, "");
-  assert.equal(Object.hasOwn(h.storage["contexts.v1"].trip, "note"), false);
+  assert.equal(Object.hasOwn(savedContexts(h.storage).trip, "note"), false);
 
   // Manual approval detects staleness if the context's note changes before approval.
   const manual = await h.paired("ManualAgent", ALL);

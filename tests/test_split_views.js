@@ -4,7 +4,7 @@
 // user dropped them, in the tab strip and in the tree.
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {createFirefox, loadBackground, loadScript, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, loadScript, tab, savedContexts, storesContexts} = require("./helpers/firefox");
 
 function setup(tabs, {splits = [], contexts = {}, live = ["home"]} = {}) {
   const firefox = createFirefox({contexts: {home: {id: "home", name: "Home", tabs}, ...contexts}, live});
@@ -240,7 +240,7 @@ test("moving one tab of a split view to a context takes both, with their notes, 
   assert.equal(moved, 2);
   assert.equal(strip(), "a d");
   assert.equal(strip(otherId), "x [b c] y");
-  const saved = id => firefox.storage["contexts.v1"][id].tabs;
+  const saved = id => savedContexts(firefox.storage)[id].tabs;
   assert.deepEqual(
     saved("trip").map(({id, note}) => [id, note]),
     [
@@ -414,7 +414,8 @@ test("a move that fails brings both tabs back together", async () => {
     contexts: {trip: {id: "trip", name: "Trip", tabs: row("x")}},
     live: ["home", "trip"],
   });
-  firefox.fault.storageSet = values => "contexts.v1" in values;
+  await background.idle();
+  firefox.fault.storageSet = storesContexts;
   const reply = await background.request("tab.move", {windowId, tabIds: ["b"], contextId: "trip"});
   assert.equal(reply.ok, false);
   assert.equal(strip(), "a [b c] d e f");
@@ -435,7 +436,7 @@ test("parking a context with a split view does not store the split", async () =>
   const {firefox, request} = setup(row("a", "b"), {splits: [["a", "b"]]});
   firefox.openWindow([{url: "https://example.com/other"}]);
   await request("context.park", {});
-  assert.equal(firefox.storage["contexts.v1"].home.tabs.length, 2);
+  assert.equal(savedContexts(firefox.storage).home.tabs.length, 2);
   assert.doesNotMatch(JSON.stringify(firefox.storage), /splitId/);
 });
 

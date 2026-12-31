@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createClock, createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createClock, createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 function setup({contexts = {}, live = [], storage, time = Date.UTC(2026, 0, 15, 12), restoreTabsLazily} = {}) {
   const firefox = createFirefox({contexts, live, storage, clock: createClock(time), restoreTabsLazily});
@@ -1449,7 +1449,7 @@ test("a tab's last viewed time survives parking and reopening its context", asyn
 
   assert.equal((await h.request("context.park", {windowId})).ok, true);
   assert.deepEqual(
-    h.firefox.storage["contexts.v1"].work.tabs.map(row => [row.id, row.lastUsedAt]),
+    savedContexts(h.firefox.storage).work.tabs.map(row => [row.id, row.lastUsedAt]),
     [
       ["a", 100],
       ["b", viewedAt],
@@ -1558,7 +1558,9 @@ test("context list counts an open context's tabs in its window and a parked cont
   const [windowId] = h.firefox.windows.keys();
   await h.request("tab.open", {windowId, url: "https://example.com/two", active: false});
   await h.request("tab.open", {windowId, url: "https://example.com/three", active: false});
-  h.firefox.storage["contexts.v1"].work.tabs = [];
+  await h.changeSaved(({work}) => {
+    work.tabs = [];
+  });
   const counts = async () =>
     Object.fromEntries((await h.request("context.list")).result.map(({id, tabs}) => [id, tabs]));
   assert.deepEqual(await counts(), {work: 3, trip: 2});
@@ -1685,7 +1687,7 @@ test("naming a window validates the name and saves every tab, including pages Fi
   const reply = (await h.request("context.bind", {windowId, name: "  Work  "})).result;
   assert.equal(reply.name, "Work");
   assert.equal(reply.tabs, 3);
-  const saved = h.firefox.storage["contexts.v1"][reply.id];
+  const saved = savedContexts(h.firefox.storage)[reply.id];
   assert.deepEqual(links(saved.tabs), [
     ["a", null],
     ["debug", "a"],
@@ -1738,7 +1740,7 @@ test("pages Firefox cannot reopen come back as placeholders that keep their plac
   assert.equal(parked.ok, true, parked.error);
   assert.equal(h.firefox.windows.has(windowId), false, "the whole window closes; nothing is left behind");
   assert.deepEqual(
-    h.firefox.storage["contexts.v1"].work.tabs.map(row => [row.id, row.url]),
+    savedContexts(h.firefox.storage).work.tabs.map(row => [row.id, row.url]),
     [
       ["file", local],
       ["a", "https://example.com/a"],
@@ -1759,14 +1761,14 @@ test("renaming a context keeps its tabs, validates the name, and works while it 
     assert.equal((await h.request("context.rename", {contextId: "work", name})).ok, false, JSON.stringify(name));
   }
   assert.equal((await h.request("context.rename", {contextId: "missing", name: "X"})).error, "Context not found.");
-  const before = h.firefox.storage["contexts.v1"].work;
+  const before = savedContexts(h.firefox.storage).work;
   const reply = await h.request("context.rename", {contextId: "work", name: "  Deep work "});
   assert.deepEqual(JSON.parse(JSON.stringify(reply.result)), {id: "work", name: "Deep work"});
-  const after = h.firefox.storage["contexts.v1"].work;
+  const after = savedContexts(h.firefox.storage).work;
   assert.equal(after.name, "Deep work");
   assert.deepEqual(after.tabs, before.tabs);
   assert.equal((await h.request("context.rename", {contextId: "home", name: "Home (saved)"})).ok, true);
-  assert.equal(h.firefox.storage["contexts.v1"].home.name, "Home (saved)");
+  assert.equal(savedContexts(h.firefox.storage).home.name, "Home (saved)");
   assert.equal(
     (await h.request("context.rename", {contextId: "work", name: "deep WORK"})).ok,
     true,
@@ -1820,7 +1822,7 @@ test("switching contexts saves the source, opens the destination and closes the 
     ],
   );
   assert.equal(h.firefox.windowTabs(target)[0].discarded, true, "background tabs reopen unloaded");
-  assert.equal(h.firefox.storage["contexts.v1"].work.tabs.length, 3);
+  assert.equal(savedContexts(h.firefox.storage).work.tabs.length, 3);
 });
 
 test("parking the last open window keeps Firefox open with a blank window", async () => {
@@ -1877,7 +1879,7 @@ test("while a page asks whether to leave, parking the last window ends with an e
     [["work", windowId, 1]],
     "the context stays open in its window, with its tabs saved",
   );
-  assert.ok(h.firefox.storage["contexts.v1"].work.savedAt);
+  assert.ok(savedContexts(h.firefox.storage).work.savedAt);
 
   await leave();
   await new Promise(resolve => setImmediate(resolve));
@@ -2080,7 +2082,7 @@ test("context.note.get and context.note.set store, list, validate, clear, and pr
   assert.deepEqual((await h.request("context.note.get", {contextId: "work"})).result, {
     note: "Sprint 42\nReview auth PRs",
   });
-  assert.equal(h.firefox.storage["contexts.v1"].work.note, "Sprint 42\nReview auth PRs");
+  assert.equal(savedContexts(h.firefox.storage).work.note, "Sprint 42\nReview auth PRs");
 
   const setParked = await h.request("context.note.set", {contextId: "parked", note: "Revisit next week"});
   assert.equal(setParked.ok, true, setParked.error);
@@ -2105,12 +2107,12 @@ test("context.note.get and context.note.set store, list, validate, clear, and pr
   assert.equal((await h.request("context.rename", {contextId: "work", name: "Work 2"})).ok, true);
   assert.equal((await h.request("context.note.get", {contextId: "work"})).result.note, "Sprint 42\nReview auth PRs");
   assert.equal((await h.request("context.park", {windowId})).ok, true);
-  assert.equal(h.firefox.storage["contexts.v1"].work.note, "Sprint 42\nReview auth PRs");
+  assert.equal(savedContexts(h.firefox.storage).work.note, "Sprint 42\nReview auth PRs");
 
   // Clearing removes the note property from storage.
   const cleared = await h.request("context.note.set", {contextId: "work", note: ""});
   assert.equal(cleared.ok, true, cleared.error);
   assert.deepEqual(cleared.result, {note: ""});
-  assert.equal(Object.hasOwn(h.firefox.storage["contexts.v1"].work, "note"), false);
+  assert.equal(Object.hasOwn(savedContexts(h.firefox.storage).work, "note"), false);
   assert.equal((await h.request("context.list")).result.find(c => c.id === "work").note, "");
 });

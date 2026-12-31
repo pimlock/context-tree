@@ -310,7 +310,7 @@ async function undoClosedBranch(record) {
       const known = [...(emptied?.groups ?? []), ...liveGroups, ...(context.groups ?? []), ...(undo.groups ?? [])];
       const groups = groupsOf(tabs, known);
       const {groups: _, ...rest} = context;
-      await save(items, {...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
+      await saveContext({...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
     }
     if (emptied) {
       const watch = returningWindows.get(windowId);

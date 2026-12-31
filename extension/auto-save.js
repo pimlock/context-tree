@@ -27,8 +27,8 @@ const AUTO_SAVE_BURST_MS = 5000;
 // long, as Firefox's own session store does.
 const AUTO_SAVE_MINOR_MS = 15000;
 
-// Every write stores all contexts, which takes about half a second for 12,000 tabs. After a slow save the next one waits
-// this many times as long, up to AUTO_SAVE_BURST_MS, so that saving never takes up the background's time.
+// A write stores all tabs of a context, and one with 12,000 tabs took about half a second. After a slow save the next one
+// waits this many times as long, up to AUTO_SAVE_BURST_MS, so that saving never takes up the background's time.
 const AUTO_SAVE_REST = 10;
 
 const changedWindows = new Set();
@@ -371,7 +371,8 @@ async function saveOpenContexts(windowIds) {
     if (contextId) bound.push({windowId: id, contextId});
   }
   if (!bound.length) return false;
-  const items = await contexts();
+  const stored = await contexts();
+  const items = {...stored};
   const live = [];
   let empty = false;
   for (const {windowId, contextId} of bound) {
@@ -442,7 +443,7 @@ async function saveOpenContexts(windowIds) {
         return false;
       }
     }
-    await browser.storage.local.set({[DATA_KEY]: items});
+    await storeContexts({saved: Object.values(items).filter(context => context !== stored[context.id])});
   }
   for (const {windowId, closed} of handled) for (const id of closed) closedInWindows.get(windowId)?.delete(id);
   for (const {windowId, contextId, tabs} of live) {

@@ -129,7 +129,7 @@ export const ARCHIVED = [
   ]),
 ];
 
-/** The context as the extension saves it (contexts.v1 in background.js), with times that end at `now`. */
+/** The context as the extension saves it (see context-store.js), with times that end at `now`. */
 export function savedContext(context, now, urlOf) {
   const lastUsed = now - (context.lastUsed ?? 0) * DAY;
   return {

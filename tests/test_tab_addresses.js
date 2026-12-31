@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 const SLOW = {url: "about:blank", status: "loading", title: "slow.example/report"};
 
@@ -24,7 +24,7 @@ function setup(tabs, extra = {}) {
   const [windowId] = firefox.windows.keys();
   const native = id => [...firefox.tabs.values()].find(item => item.metadata?.id === id);
   const request = (method, params = {}) => background.request(method, {windowId, ...params});
-  const saved = (id = "home") => firefox.storage["contexts.v1"][id];
+  const saved = (id = "home") => savedContexts(firefox.storage)[id];
   return {firefox, background, windowId, native, request, saved, waited};
 }
 
