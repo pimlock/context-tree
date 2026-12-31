@@ -1626,7 +1626,7 @@ async function latestClosedTab(windowId) {
   return {lastModified: closed[0].lastModified, ...closed[0].tab};
 }
 
-/** @param {string} sessionId @param {number} [windowId] */
+/** @param {string} sessionId @param {number} [windowId] @returns {Promise<{windowId: number, tabId: NativeTabId}>} */
 async function restoreClosedTab(sessionId, windowId) {
   invariant(typeof sessionId === "string" && sessionId, "closedSessionId");
   const sessions = await browser.sessions.getRecentlyClosed({});
@@ -1645,7 +1645,7 @@ async function restoreClosedTab(sessionId, windowId) {
       reportUnlessGone("restoreClosedTab: give the tab its place"),
     );
   await browser.windows.update(tab.windowId, {focused: true});
-  return {windowId: tab.windowId, tabId: tab.id};
+  return {windowId: tab.windowId, tabId: /** @type {NativeTabId} */ (tab.id)};
 }
 
 // A reopened tab without a node is the saved tab of the window's context with its address and title, if exactly one such
