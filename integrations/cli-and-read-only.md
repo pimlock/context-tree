@@ -115,7 +115,7 @@ Add `--json` for output that programs can read. `context-tree help` lists everyt
 
 **Tools that you connected with the old Python bridge**
 
-They still work, but can't change tabs. Settings shows them under **Read-only access**. To use everything, install `context-tree`, run `context-tree setup`, and approve the tool again. Then click **Revoke access** for the old one.
+They no longer connect, and Settings says that the local host is outdated. Install `context-tree`, run `context-tree setup`, and approve the tool again.
 
 ## What a tool can read
 

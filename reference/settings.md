@@ -100,8 +100,6 @@ Each connected tool has its own settings. You choose them when you approve the t
 
 **Remove access** disconnects a tool for good. It has to ask again to come back.
 
-A tool that you paired with the old Python bridge shows under **Read-only access** instead. See [Change or remove access](https://pimlock.github.io/context-tree/integrations/cli-and-read-only.md#change-or-remove-access) for how to connect it again.
-
 ## Getting started
 
 **Show the steps** opens a short list of things to try, and **Hide these steps** puts it away. The palette has **Getting started**, and **Hide getting started** while the steps show.
