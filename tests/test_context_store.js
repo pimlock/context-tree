@@ -716,6 +716,61 @@ test("a context that was copied is not copied again when only the order of its k
   }
 });
 
+test("whatever the version before changes between starts that can't remove the old key, each state is saved once", async () => {
+  // Which context it was, and what was written in it: a copy has other IDs and another name, and these two as they were.
+  const stateOf = item => `${item.tabs[0].url} ${item.note ?? ""}`;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    let random = seed;
+    // The same choices in every run.
+    const pick = count => {
+      random = (random * 48271) % 2147483647;
+      return random % count;
+    };
+    const first = {...three(), delta: context("delta", "Delta"), epsilon: context("epsilon", "Epsilon")};
+    const {firefox} = await wentBack(first, () => {});
+    const met = new Set(Object.values(first).map(stateOf));
+    let changes = 0;
+    let moved = {};
+    for (let round = 0; round < 40; round++) {
+      changedThere(firefox, items => {
+        for (let count = pick(4); count > 0; count--) {
+          const ids = Object.keys(items);
+          const id = ids[pick(ids.length)];
+          const change = pick(10);
+          // Mostly a note. Else a new context, also under a name that is taken, one context less, or one as it first was.
+          if (change < 6) items[id].note = `Note ${++changes}`;
+          else if (change < 8) items[`new-${++changes}`] = context(`new-${changes}`, items[id].name);
+          else if (change < 9 && ids.length > 1) delete items[id];
+          else if (first[id]) items[id] = structuredClone(first[id]);
+        }
+      });
+      for (const item of Object.values(firefox.storage[OLD])) met.add(stateOf(item));
+      await stuckStart(firefox);
+      const saved = Object.values(savedContexts(firefox.storage)).map(stateOf);
+      assert.deepEqual([...saved].sort(), [...met].sort(), `choices ${seed}, start ${round + 1}`);
+      const names = savedNames(firefox.storage);
+      assert.equal(new Set(names).size, names.length, "each under a name of its own");
+      // The index remembers contexts of the old value that it moved last, and no others.
+      if (firefox.storage[INDEX].moved !== moved.digest) {
+        moved = {digest: firefox.storage[INDEX].moved, ids: Object.keys(firefox.storage[OLD])};
+      }
+      assert.deepEqual(
+        keptIds(firefox.storage).filter(id => !moved.ids.includes(id)),
+        [],
+      );
+    }
+    assert.ok(met.size > 40, `${met.size} states`);
+    firefox.fault.storageRemove = null;
+    const h = await restart({firefox});
+    assert.equal((await listed(h)).length, met.size);
+    assert.deepEqual(
+      Object.keys(firefox.storage[INDEX]).sort(),
+      ["ids", "schema"],
+      "40 days on, without the backup too",
+    );
+  }
+});
+
 test("the index remembers only the old contexts that differ, however often the old value changes", async () => {
   const seed = Object.fromEntries(Array.from({length: 30}, (_, i) => [`c${i}`, context(`c${i}`, `C${i}`)]));
   const {firefox} = await wentBack(seed, items => {
