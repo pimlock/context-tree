@@ -35,22 +35,15 @@ export default async function autoSaveContext(ctx) {
       return tabs.length === count && tabs.every(tab => tab.status === "complete" && tab.url !== "about:blank");
     });
   // Each write of the contexts, as the number of saved tabs per context.
-  await control.evaluate(() => {
-    window.writes = [];
-    browser.storage.onChanged.addListener(changes => {
-      const contexts = changes["contexts.v1"]?.newValue;
-      if (contexts) {
-        window.writes.push(
-          Object.fromEntries(Object.values(contexts).map(({name, tabs}) => [name, tabs.map(tab => tab.title)])),
-        );
-      }
-    });
-  });
+  await ctx.recordSaves(control);
   const writes = async () => {
-    const list = await control.evaluate(() => window.writes);
-    await control.evaluate(() => {
-      window.writes = [];
-    });
+    const list = await control.evaluate(() =>
+      window.contextSaves
+        .splice(0)
+        .map(contexts =>
+          Object.fromEntries(Object.values(contexts).map(({name, tabs}) => [name, tabs.map(tab => tab.title)])),
+        ),
+    );
     return list;
   };
   const named = async (name, pages) => {

@@ -73,6 +73,7 @@
       "contexts-file-limits.js",
       "contexts-file.js",
       "contexts-file-store.js",
+      "context-store.js",
       "api-schema.js",
       "api-v3.js",
       "shortcuts.js",

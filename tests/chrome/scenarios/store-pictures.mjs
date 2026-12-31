@@ -62,7 +62,9 @@ async function takePictures(ctx) {
 
   const control = await ctx.openExtensionPage("options.html");
   const now = Date.now();
-  await store(control, "contexts.v1", Object.fromEntries(ALL.map(item => [item.id, savedContext(item, now, urlOf)])));
+  await ctx.changeSaved(control, saved => {
+    for (const item of ALL) saved[item.id] = savedContext(item, now, urlOf);
+  });
   await store(control, "firstRun.v1", {done: ["name", "child"]});
 
   const windows = {};

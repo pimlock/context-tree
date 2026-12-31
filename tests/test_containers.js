@@ -5,7 +5,7 @@ const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const {createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 const WORK = "firefox-container-1";
 const PERSONAL = "firefox-container-2";
@@ -207,7 +207,7 @@ test("a client's batch works on a parked context whose container was deleted, an
   await background.run("runActionSteps(batch, batch.steps, async () => {})");
   assert.equal(record.state, "succeeded", record.error);
   assert.equal(record.lostContainers, 2);
-  const saved = firefox.storage["contexts.v1"].trip.tabs;
+  const saved = savedContexts(firefox.storage).trip.tabs;
   assert.deepEqual(
     saved.map(({id, note}) => [id, note]),
     [

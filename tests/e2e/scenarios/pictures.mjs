@@ -72,10 +72,9 @@ async function takePictures(ctx, all, sites) {
 
   const control = await ctx.openExtensionPage("options.html", {width: 900, height: 700});
   const now = Date.now();
-  await control.evaluate(
-    saved => browser.storage.local.set({"contexts.v1": saved}),
-    Object.fromEntries(all.map(context => [context.id, savedContext(context, now, urlOf)])),
-  );
+  await ctx.changeSaved(control, saved => {
+    for (const context of all) saved[context.id] = savedContext(context, now, urlOf);
+  });
   await control.evaluate(
     (archived, steps) => browser.storage.local.set({"archivedContexts.v1": archived, "firstRun.v1": steps}),
     Object.fromEntries(

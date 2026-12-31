@@ -73,18 +73,13 @@ export default async function renameTabs(ctx) {
   await setup.evaluate(() => browser.storage.local.set({"searchIncludeSavedContexts.v1": true}));
 
   // Two group pages as an earlier version saved them after a rename: the row's name changed, the page's URL did not.
-  await setup.evaluate(
-    async (id, names) => {
-      const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-      for (const item of contexts[id].tabs) {
-        const name = names[item.title];
-        if (name) Object.assign(item, {label: name, title: name, pageTitle: item.title});
-      }
-      await browser.storage.local.set({"contexts.v1": contexts});
-    },
-    contextId,
-    {"Old group": "New group", "First name": "Later name"},
-  );
+  const names = {"Old group": "New group", "First name": "Later name"};
+  await ctx.changeSaved(setup, ({[contextId]: context}) => {
+    for (const item of context.tabs) {
+      const name = names[item.title];
+      if (name) Object.assign(item, {label: name, title: name, pageTitle: item.title});
+    }
+  });
 
   const {windowId} = await ctx.call(setup, "context.open", {contextId});
   const tree = () => ctx.call(setup, "tree.get", {windowId, appearance: true});

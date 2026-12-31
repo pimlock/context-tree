@@ -33,11 +33,12 @@ function background() {
       });
     },
   };
-  loadBackground(firefox);
+  const {idle} = loadBackground(firefox);
   return {
     opened,
     state,
     popupFor,
+    idle,
     storage: firefox.storage,
     press: (name, tab) => firefox.events.commands.onCommand.fire(name, tab),
   };
@@ -224,6 +225,7 @@ test("pressing two shortcuts quickly leaves no scope behind", async () => {
 
 test("shortcuts are not counted as actions or as palette command use", async () => {
   const h = background();
+  await h.idle();
   const before = structuredClone(h.storage);
   h.press("search-tabs", {windowId: 7});
   h.press("open-command-palette", {windowId: 7});

@@ -301,7 +301,7 @@ async function lostSavedTabs(steps) {
       : [],
   );
   if (!emptied.length) return [];
-  const items = await contexts();
+  const items = {...(await contexts())};
   for (const {operation} of steps) {
     const {type, contextId: id, name} = operation;
     if (type === "create") items[id] ??= {id, name, tabs: []};
@@ -435,14 +435,14 @@ async function actionSettings(message) {
 async function saveActionChange(id, change) {
   const {windowId} = await actionContext(id);
   const items = await contexts();
-  if (windowId !== null) await save(items, await captureChange(items[id], windowId, change));
+  if (windowId !== null) await saveContext(await captureChange(items[id], windowId, change));
 }
 
 async function saveActionContext(id) {
   const current = await actionContext(id);
   const items = await contexts();
   const snapshot = current.windowId === null ? items[id] : (await capture(items[id], current.windowId)).snapshot;
-  await save(items, snapshot ?? {...items[id], tabs: [], savedAt: new Date().toISOString()});
+  await saveContext(snapshot ?? {...items[id], tabs: [], savedAt: new Date().toISOString()});
 }
 
 // How many saved tabs go with a context that a step leaves empty, of those that were not among its tabs, `listed` for the
@@ -458,7 +458,7 @@ async function unlistedSavedTabs(contextId, listed) {
 async function createSavedContext({contextId, name, note}) {
   const items = await contexts();
   const context = {...namedContext(items, {contextId}, name), ...(note && {note}), tabs: []};
-  await save(items, {...context, savedAt: new Date().toISOString()});
+  await saveContext({...context, savedAt: new Date().toISOString()});
 }
 
 // Calls `lost` with the number of tabs that opened without their container, because it was deleted, and `dropped` with
@@ -499,6 +499,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
       const now = saves.get(id);
       return now && now.url !== url ? {url: now.url, title: now.title, pageTitle: now.pageTitle} : {};
     };
+    const changed = [];
     for (const expected of step.after) {
       const {groups: _, ...rest} = items[expected.id];
       const tabs = expected.tabs.map(({tabId, splitId, groupId, ...tab}) => ({
@@ -507,14 +508,14 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
         ...(groupId && groupIds.get(tab.id) && {groupId: groupIds.get(tab.id)}),
       }));
       const groups = groupsOf(tabs, saved);
-      items[expected.id] = {
+      changed.push({
         ...rest,
         ...(groups.length && {groups}),
         tabs,
         savedAt: new Date().toISOString(),
-      };
+      });
     }
-    await browser.storage.local.set({[DATA_KEY]: items});
+    await storeContexts({saved: changed});
   } else if (operation.type === "move") {
     // Another window of the context still has its tabs. They stay saved, also when that window closes from now on.
     const isElsewhere = (await openWindows()).some(win => win.contextId === source.id && win.id !== source.windowId);
@@ -582,19 +583,19 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
       if (leftover.length === 1 && leftover[0].url === "about:blank") {
         const unlisted = await unlistedSavedTabs(source.id, step.before.find(c => c.id === source.id).tabs);
         const saved = contextById(await contexts(), source.id);
-        if (!isElsewhere) await save(await contexts(), {...saved, tabs: [], savedAt: new Date().toISOString()});
+        if (!isElsewhere) await saveContext({...saved, tabs: [], savedAt: new Date().toISOString()});
         // Closing the blank tab closes the window, unless the user has just opened another tab there.
         const isGone = await closeOwnBlank(leftover[0].tabId);
         const isClosed = isGone && (await closeEmptiedWindow(source.windowId, new Set([leftover[0].tabId])));
         if (!isClosed || isElsewhere) {
-          if (!isElsewhere) await save(await contexts(), saved);
+          if (!isElsewhere) await saveContext(saved);
           // `moveTabs` has taken out the moved tabs, except those that another window of the context has too.
           if ((await actionContext(source.id)).windowId !== null)
             await saveActionChange(source.id, {removed: isGone ? leftover : []});
           else {
             const items = await contexts();
             const tabs = pruneTree(items[source.id].tabs, id => id !== leftover[0].id);
-            await save(items, {...items[source.id], tabs, savedAt: new Date().toISOString()});
+            await saveContext({...items[source.id], tabs, savedAt: new Date().toISOString()});
           }
         } else dropped(unlisted);
       }
@@ -613,7 +614,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
               if (!isRefusal(error)) reportUnlessGone("action step: save the destination")(error);
             });
           } else if (!moved)
-            await save(await contexts(), {
+            await saveContext({
               ...contextById(await contexts(), destination.id),
               tabs: [],
               savedAt: new Date().toISOString(),
@@ -643,7 +644,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
       if (!step.after[0].tabs.length && !others.length) {
         dropped(await unlistedSavedTabs(source.id, step.before[0].tabs));
         const items = await contexts();
-        await save(items, {...items[source.id], tabs: [], savedAt: new Date().toISOString()});
+        await saveContext({...items[source.id], tabs: [], savedAt: new Date().toISOString()});
       } else if (!step.after[0].tabs.length) await saveActionChange(source.id, {removed: closing});
     } else if (operation.type === "note") {
       await tabNote({contextId: source.id, tabId: operation.tabId, note: operation.note}, true);

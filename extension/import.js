@@ -92,6 +92,6 @@ async function importContext({name, tabs, containers = [], createContainers = fa
       cookieStoreId: identities.get(tab.containerId),
     })),
   };
-  await save(items, snapshot);
+  await saveContext(snapshot);
   return {id: snapshot.id, name, tabs: tabs.length, containers: containers.length};
 }

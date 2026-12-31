@@ -402,6 +402,9 @@ async function moveTabs(
     : toWindow
       ? {targetId: liveDestination.id}
       : {targetId: await openContext(destination, windows, false, !follow)};
+  // Opening the context saved it with the name of its new window, which the save below goes on from.
+  const opened = !fillsEmpty && !liveDestination && (await contexts())[destination.id];
+  if (opened) destination = {...destination, window: withWindow(opened).window};
   const destinationTree = fillsEmpty ? [] : liveDestination ? destinationTabs : await windowTree(destinationWindowId);
   const placementTarget = placing ? destinationTree.find(tab => tab.id === targetId) : null;
   if (placing) invariant(placementTarget, "placementTabMissing");
@@ -477,15 +480,15 @@ async function moveTabs(
     if (fillsEmpty) await closeOwnBlank(blankId);
 
     if (destination || source) {
-      const next = {...items};
+      const saved = [];
       const moved = transferred.map(tab => tab.id);
       if (destination) {
-        next[destination.id] = withWindow(await captureChange(destination, destinationWindowId, {added: moved}));
+        saved.push(withWindow(await captureChange(destination, destinationWindowId, {added: moved})));
       }
       if (source) {
-        next[source.id] = withWindow(await captureChange(source, windowId, {removed: transferred}));
+        saved.push(withWindow(await captureChange(source, windowId, {removed: transferred})));
       }
-      await browser.storage.local.set({[DATA_KEY]: next});
+      await storeContexts({saved});
     }
   } catch (error) {
     try {

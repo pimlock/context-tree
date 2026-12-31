@@ -297,12 +297,12 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   await markElsewhere(file, saved);
   const matches = matchContainers(file.containers, containers);
   const created = createContainers === true ? await createMissingContainers(file, all, matches) : [];
-  const [next, nextArchive, nextUsage] = [{...items}, {...archived}, {...usage}];
+  const [added, nextArchive, nextUsage] = [[], {...archived}, {...usage}];
   const loaded = {contexts: {}, archive: {}};
   const newNames = freeNames(Object.values(items).map(({name}) => name));
   for (const context of chosen) {
     const stored = storedContext({...context, name: newNames(context.name)}, matches);
-    next[stored.id] = stored;
+    added.push(stored);
     if (context.lastUsedAt) nextUsage[stored.id] = context.lastUsedAt;
     loaded.contexts[stored.id] = await contextDigest(stored);
   }
@@ -313,7 +313,7 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   }
   try {
     // One write, so that all of it is there or nothing.
-    await browser.storage.local.set({[DATA_KEY]: next, [ARCHIVE_KEY]: nextArchive, [CONTEXT_USAGE_KEY]: nextUsage});
+    await storeContexts({saved: added, others: {[ARCHIVE_KEY]: nextArchive, [CONTEXT_USAGE_KEY]: nextUsage}});
   } catch {
     await removeContainers(created);
     throw contextTreeError("fileNotStored");
@@ -348,10 +348,13 @@ async function undoContextsFile({contexts: loaded = {}, archive: loadedArchive =
       removed.push(list[id]);
     }
   }
-  for (const {id} of removed) for (const list of [items, archived, usage]) delete list[id];
-  await browser.storage.local.set({[DATA_KEY]: items, [ARCHIVE_KEY]: archived, [CONTEXT_USAGE_KEY]: usage});
+  for (const {id} of removed) for (const list of [archived, usage]) delete list[id];
+  await storeContexts({
+    removed: removed.map(({id}) => id),
+    others: {[ARCHIVE_KEY]: archived, [CONTEXT_USAGE_KEY]: usage},
+  });
   for (const context of removed) Drafts.forgetContext(context);
-  const unused = await unusedContainers(containers, [...Object.values(items), ...Object.values(archived)]);
+  const unused = await unusedContainers(containers, [...Object.values(await contexts()), ...Object.values(archived)]);
   await removeContainers(unused);
   return {containersKept: containers.length - unused.length};
 }

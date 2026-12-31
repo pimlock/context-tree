@@ -392,15 +392,9 @@ export default async function keepTabIdentity(ctx) {
       await loaded(both, tab => tab.title === "Weekly report" && tab.status === "complete");
       const {id: failing} = await ctx.call(palette, "context.park", {windowId: both, name: "Failing"});
       const urls = [`https://127.0.0.1:${untrusted.address().port}/`, "http://127.0.0.1:25/"];
-      await palette.evaluate(
-        async (id, urls) => {
-          const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-          for (const [index, tab] of contexts[id].tabs.entries()) tab.url = urls[index];
-          await browser.storage.local.set({"contexts.v1": contexts});
-        },
-        failing,
-        urls,
-      );
+      await ctx.changeSaved(palette, ({[failing]: context}) => {
+        for (const [index, tab] of context.tabs.entries()) tab.url = urls[index];
+      });
       const {windowId: opened} = await ctx.call(palette, "context.open", {contextId: failing});
       const [, second] = await tabsOf(opened);
       await palette.evaluate(async id => void (await browser.tabs.update(id, {active: true})), second.id);
