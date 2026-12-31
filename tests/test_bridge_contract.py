@@ -946,6 +946,19 @@ class SetupTests(BridgeTestCase):
             self.assertIn(f", or {CONNECT_AGAIN}", text)
             self.assertNotIn("reload the extension", text)
 
+    def test_doctor_says_how_to_reconnect_after_the_last_host_stopped(self):
+        """After the extension refused a host as too old, it waits for the button, also once the host is updated."""
+        self.cli("setup", "--no-pair")
+        refused = self.firefox(connect=False)
+        refused.hello()
+        refused.send({"type": "incompatible", "protocols": [4]})
+        self.assertNotEqual(refused.process.wait(WAIT), 0)
+        doctor = self.cli("doctor").stdout
+        self.assertIn("The last one stopped: Context Tree in Firefox speaks protocol 4, newer than this host", doctor)
+        reconnect = f"To reconnect, turn on {CONNECT_SWITCH}, or {CONNECT_AGAIN}. {CONNECT_PLACE}"
+        self.assertIn(f"then reconnect. {reconnect}", doctor)
+        self.assertEqual(doctor.count(CONNECT_PLACE), 1, doctor)
+
     def test_pair_suggests_alfred_only_on_macos(self):
         text = self.cli("pair", "--help").stdout
         self.assertIn("Client to pair: cli", text)

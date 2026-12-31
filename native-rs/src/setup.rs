@@ -395,6 +395,8 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
     let in_browser = running.as_ref().map_or_else(String::new, |name| format!(" in {name}"));
     match running_host() {
         None => {
+            // A host's reason for stopping (host.rs) ends with "then reconnect" and names no control.
+            let connect = format!("{TURN_ON}, or {TRY_AGAIN}. {PLACE}");
             let reason = status
                 .as_ref()
                 .filter(|status| status.get("ok") == Some(&Value::Bool(false)))
@@ -402,12 +404,11 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
                 .map_or_else(
                     || {
                         format!(
-                            "No host is running. Start {} with Context Tree. If it runs, {TURN_ON}, or {TRY_AGAIN}. \
-                             {PLACE}",
+                            "No host is running. Start {} with Context Tree. If it runs, {connect}",
                             browser.name()
                         )
                     },
-                    |message| format!("No host is running. The last one stopped: {message}"),
+                    |message| format!("No host is running. The last one stopped: {message} To reconnect, {connect}"),
                 );
             report.add(out, json_output, "fail", "host", reason)?;
             return finish(out, json_output, report);
