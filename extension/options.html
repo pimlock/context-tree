@@ -23,7 +23,6 @@
   <script src="search-settings.js" defer></script>
   <script src="data-consent.js" defer></script>
   <script src="consent-settings.js" defer></script>
-  <script src="review-settings.js" defer></script>
   <script src="action-settings.js" defer></script>
   <script src="client-settings.js" defer></script>
   <script src="context-order.js" defer></script>
@@ -68,11 +67,6 @@
           <p class="description" data-i18n="actionPendingDescription"></p>
           <div id="action-queue"></div>
           <p id="action-state" class="status-panel" role="status" data-i18n="actionNonePending"></p>
-          <div id="action-details" hidden></div>
-          <div class="actions">
-            <button id="action-approve" class="primary" type="button" data-i18n="actionApprove" hidden></button>
-            <button id="action-reject" class="quiet" type="button" data-i18n="actionReject" hidden></button>
-          </div>
           <div id="approval-window-slot"></div>
         </section>
       </div>
@@ -303,42 +297,6 @@
               </ul>
             </details>
           </div>
-          <section id="review-section" class="card legacy-access" aria-labelledby="review-heading" hidden>
-            <h2 id="review-heading" data-i18n="optionsReadOnly"></h2>
-            <p class="description" data-i18n="reviewDescription"></p>
-            <p id="review-state" class="status-panel" role="status"></p>
-            <p id="review-fingerprint" class="status-panel" hidden></p>
-            <form id="review-form" hidden>
-              <h3 data-i18n="reviewContextScope"></h3>
-              <label class="check">
-                <input id="review-all-contexts" type="checkbox" aria-describedby="review-scope-description">
-                <span><strong data-i18n="reviewAllContexts"></strong><span id="review-scope-description" class="description" data-i18n="reviewAllContextsDescription"></span></span>
-              </label>
-              <fieldset id="review-context-selection">
-                <legend data-i18n="reviewContextsLegend"></legend>
-                <div class="actions selection-actions">
-                  <button id="review-select-all" class="quiet" type="button" data-i18n="selectAll"></button>
-                  <button id="review-deselect-all" class="quiet" type="button" data-i18n="deselectAll"></button>
-                </div>
-                <div id="review-contexts"></div>
-              </fieldset>
-              <label class="check">
-                <input id="review-saved" type="checkbox" aria-describedby="review-saved-description">
-                <span><strong data-i18n="reviewSavedContexts"></strong><span id="review-saved-description" class="description" data-i18n="reviewSavedContextsDescription"></span></span>
-              </label>
-              <h3 data-i18n="reviewOptional"></h3>
-              <label class="check">
-                <input id="review-notes" type="checkbox" aria-describedby="review-notes-description">
-                <span><strong data-i18n="reviewNotes"></strong><span id="review-notes-description" class="description" data-i18n="reviewNotesDescription"></span></span>
-              </label>
-              <p id="read-legacy-tags" class="description" data-i18n="reviewLegacyTags" hidden></p>
-              <div class="actions review-actions">
-                <button id="review-approve" class="primary" type="submit" data-i18n="reviewApprove"></button>
-                <button id="review-cancel" type="button" data-i18n="reviewCancel" hidden></button>
-                <button id="review-revoke" class="danger quiet" type="button" data-i18n="reviewRevoke" hidden></button>
-              </div>
-            </form>
-          </section>
         </div>
       </section>
       <section id="welcome" class="pane" aria-labelledby="welcome-title" hidden>
@@ -363,7 +321,6 @@
       <div id="settings-messages">
         <p id="clients-status" role="status"></p>
         <p id="action-status" role="status"></p>
-        <p id="review-status" role="status"></p>
         <p id="bridge-status" role="status"></p>
         <p id="sidebar-settings-status" role="status"></p>
         <p id="park-settings-status" role="status"></p>

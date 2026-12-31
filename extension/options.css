@@ -61,12 +61,12 @@ main, .tools-blocks, #requests, #client-pairings { min-width: 0; display: grid; 
 .pane > h1 + h2 { margin-top: 0; }
 .tools-blocks > section:not(.card) { display: grid; gap: 10px; }
 .card { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
-#approval-screen, .client-card.pairing, .legacy-access { display: grid; gap: 12px; padding: 18px; }
+#approval-screen, .client-card.pairing { display: grid; gap: 12px; padding: 18px; }
 #approval-screen, .client-card.pairing { border-color: var(--accent); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 53px; padding: 12px 18px; color: inherit; text-decoration: none; }
 label.row { cursor: pointer; }
 a.row:hover { background: var(--surface); }
-.card:not(#approval-screen, .client-card, .legacy-access) > :not([hidden], .no-match) ~ *, #home-tools .row ~ .row { border-top: 1px solid var(--line); }
+.card:not(#approval-screen, .client-card) > :not([hidden], .no-match) ~ *, #home-tools .row ~ .row { border-top: 1px solid var(--line); }
 #home-tools > .card { background: none; border: 0; }
 .tab-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); border-radius: 9px 9px 0 0; overflow: hidden; }
 .tab-counts:empty { display: none; }
@@ -202,22 +202,16 @@ ul.disclosure-body { padding-inline-start: 36px; }
 .action-card > .lost-tabs { padding: 0; }
 .action-reason { overflow-wrap: anywhere; }
 .status-panel { padding: 10px 14px; font-size: 13px; background: var(--surface); border-radius: 7px; overflow-wrap: anywhere; }
-#action-details { display: grid; gap: 10px; overflow-wrap: anywhere; }
-:is(#action-details, .action-card) details { padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
-:is(#action-details, .action-card) summary { font-weight: 550; cursor: pointer; }
+.action-card details { padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.action-card summary { font-weight: 550; cursor: pointer; }
 /* Where a title or a name starts and ends, whatever is written in it. */
 /* Stacked accents stay with their own text. The margin leaves room for scripts taller than Latin. */
 :has(> bdi), .client-card h3 { overflow-y: clip; overflow-clip-margin: .3em; }
 :not(.action-tab) > .named { background: color-mix(in srgb, currentColor 13%, transparent); border-radius: 3px; }
-:is(#action-details, .action-card) pre { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border-radius: 6px; }
+.action-card pre { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border-radius: 6px; }
 .action-tab { margin: 7px 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* The protocol 3 queue has its own cards; the empty-state line is for protocol 2 requests only. */
-#approval-screen:has(#action-queue > *) #action-state.idle { display: none; }
-
-#review-form { display: grid; gap: 10px; }
-#review-form fieldset { padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
-#review-form legend { padding: 0 6px; color: var(--muted); font-size: 12px; }
-#review-contexts { max-height: 240px; overflow-y: auto; }
+/* The queue has its own cards, so the line that says nothing waits shows only without them. */
+#approval-screen:has(#action-queue > *) #action-state { display: none; }
 
 #settings-messages { position: sticky; bottom: 16px; display: grid; gap: 8px; }
 #settings-messages p { padding: 10px 14px; font-size: 13px; background: var(--card); border: 1px solid var(--selected-line); border-radius: 8px; box-shadow: 0 4px 16px #15234418; overflow-wrap: anywhere; }
@@ -225,9 +219,9 @@ ul.disclosure-body { padding-inline-start: 36px; }
 
 /* Requests show above Home and Tools and agents, while there are any. */
 main:not([data-view="home"], [data-view="tools"]) #requests { display: none; }
-#approval-screen:not(:target):not(:has(#action-queue > *, #action-details:not([hidden]))) { display: none; }
-#requests:not(:has(#client-pairings > *, #action-queue > *, #action-details:not([hidden]), #approval-screen:target)) { display: none; }
-body:not(:has(#client-pairings > *, #action-queue > *, #action-details:not([hidden]), #review-fingerprint:not([hidden]))) .nav-attention { display: none; }
+#approval-screen:not(:target):not(:has(#action-queue > *)) { display: none; }
+#requests:not(:has(#client-pairings > *, #action-queue > *, #approval-screen:target)) { display: none; }
+body:not(:has(#client-pairings > *, #action-queue > *)) .nav-attention { display: none; }
 
 .no-match, main[data-view="search"] .pane .card:has([data-search]):not(:has([data-search]:not(.no-match))) { display: none; }
 

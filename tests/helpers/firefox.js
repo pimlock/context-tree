@@ -3,7 +3,7 @@
 // Shared in-memory simulation of the Firefox WebExtension APIs used by the
 // background scripts. It models windows, tabs, session values and local
 // storage closely enough to exercise behaviour through public entry points
-// (request(), reviewRequest(), event listeners) without launching Firefox.
+// (request(), event listeners) without launching Firefox.
 
 const {readFileSync} = require("node:fs");
 const {webcrypto} = require("node:crypto");
@@ -891,8 +891,6 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     call,
     // Internal API used by the extension's own pages (protocol v1).
     request: async (method, params = {}) => plain(await call("request", {v: 1, method, params})),
-    // Local socket API (protocol v2) forwarded by the native bridge.
-    socket: async (method, fields = {}) => plain(await call("reviewRequest", {v: 2, method, ...fields})),
     // A message from one of the extension's pages, through the listener Firefox calls.
     message: async (page, message) => {
       sandbox.__message = clone(message);

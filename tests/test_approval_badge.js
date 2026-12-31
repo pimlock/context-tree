@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
 const {fakeI18n} = require("./helpers/i18n");
-const {connectHost, credentials} = require("./helpers/native");
+const {connectHost} = require("./helpers/native");
 
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
 const NONE = ["", "Contexts"];
@@ -138,15 +138,8 @@ test("after a restart of Firefox the badge counts only what still waits", async 
   assert.deepEqual(await restart(), NONE);
 });
 
-test("a batch from an old client counts too, and one that runs without asking does not", async () => {
+test("a batch that runs without asking does not count", async () => {
   const h = await harness();
-  const {digest} = credentials();
-  const operations = [{type: "note", context: "work", tabId: "a", note: "x"}];
-  await h.background.socket("action.prepare", {digest, operations});
-  assert.deepEqual(await h.shown(), ONE);
-  const [record] = [h.firefox.storage["actionAccess.v1"]];
-  await h.background.message("options.html", {actionSettings: "reject", id: record.id});
-  assert.deepEqual(await h.shown(), NONE);
   const client = await h.paired("Agent");
   await h.settings("update-client", {clientId: client.id, scopes: ALL, autoApprove: ["note"]});
   const seen = [];
