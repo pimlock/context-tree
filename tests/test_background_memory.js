@@ -303,3 +303,37 @@ test("nothing is noted about a window that closes while an auto-save reads anoth
   // It is among the windows with a change until the next auto-save.
   assert.deepEqual({...knownOf(h, windowId), changedWindows: false}, NOTHING);
 });
+
+test("a window that closes while the window of another empty context is saved does not go on waiting for its tabs", {
+  todo: "the pass over the windows comes to the closed one and starts its wait, which nothing ends",
+}, async () => {
+  const contexts = {first: {id: "first", name: "First", tabs: []}, second: {id: "second", name: "Second", tabs: []}};
+  const firefox = createFirefox({contexts});
+  const open = id => firefox.openWindow([{url: `https://example.com/${id}`, active: true}], {contextId: id}).windowId;
+  const [first, second] = [open("first"), open("second")];
+  const later = [];
+  const background = loadBackground(firefox, {globals: {setTimeout: run => later.push(run)}});
+  const h = {firefox, background};
+  await background.idle();
+  await settle();
+  const {query} = firefox.browser.tabs;
+  let isClosed = false;
+  firefox.browser.tabs.query = async (...args) => {
+    // The pass has listed both windows by now, and is reading the first one.
+    if (!isClosed && args[0]?.windowId === first) {
+      isClosed = true;
+      await closeWindow(h, second);
+    }
+    return query(...args);
+  };
+  await background.run("serialize(() => saveReturnedContexts())");
+  assert.ok(isClosed);
+  // The wait of the first window ends, and its timers with it.
+  for (let turn = 0; turn < 5; turn++) {
+    for (const run of later.splice(0)) await run();
+    await background.idle();
+  }
+  // While a window waits, every tab that closes has all the windows looked at again.
+  assert.equal(background.run("hasReturningWindows()"), false);
+  assert.deepEqual(knownOf(h, second), NOTHING);
+});
