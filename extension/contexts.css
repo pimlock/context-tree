@@ -114,9 +114,9 @@ mark { background: none; color: var(--accent); font-weight: 650; }
 .option:hover:has(.close-row) .meta, .option:has(.close-row:focus-visible) .meta { visibility: hidden; }
 .close-row:hover:not(:disabled) { color: var(--fg); background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }
 .empty { padding: 24px 12px; color: var(--muted); text-align: center; }
-/* What keeps the palette from listing contexts and tabs (page-notice.js), where the results start. */
-#page-notice { flex: 0 1 auto; min-height: 2.9em; margin: 10px 12px 4px; padding: 9px 12px; overflow-y: auto; border: 1px solid var(--saved); border-radius: 7px; background: var(--bg); line-height: 1.45; overflow-wrap: break-word; }
-#page-notice:empty { display: none; }
+/* What keeps the palette from listing contexts and tabs (page-notice.js), where the results start. Empty, it takes no
+   room, but is not `display: none`: like #draft-status, the live region is there before its first text. */
+#page-notice:not(:empty) { flex: 0 1 auto; min-height: 2.9em; margin: 10px 12px 4px; padding: 9px 12px; overflow-y: auto; border: 1px solid var(--saved); border-radius: 7px; background: var(--bg); line-height: 1.45; overflow-wrap: break-word; }
 #page-notice p { margin: 0; }
 #page-notice p + p { margin-block-start: 6px; }
 

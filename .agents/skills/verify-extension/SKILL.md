@@ -165,6 +165,11 @@ git ignores. Commit a scenario under
 
 - The background keeps the saved contexts in memory (`extension/context-store.js`). It does not see what a page writes to
   `storage.local`, and its next save replaces it: use `ctx.changeSaved`, which goes through the background's store.
+- The store reads the contexts once, when the background starts. For a store that refuses (`contextsNewer`,
+  `contextsNotRead`), store what it refuses and start the extension again with `AddonManager`'s `addon.reload()` through
+  `ctx.inFirefox`. That closes the extension's pages, and a page opened right after it can find no background yet: wait
+  until a request such as `error.list` is answered. A call of the browser fails for the background when a page replaces it
+  through `browser.runtime.getBackgroundPage()`. See `contexts-not-read.mjs`.
 - `page.goto()` to `moz-extension://` never resolves under Firefox BiDi; `openExtensionPage` works
   around it. Don't call `goto` on extension URLs yourself.
 - `ctx.browser.pages()` can miss an extension page that the extension opened itself: Firefox sometimes sends no

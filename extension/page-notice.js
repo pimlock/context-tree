@@ -1,8 +1,8 @@
 "use strict";
 
 // A page's notice: what keeps the page from showing its content, said where that content would be. A notice has a kind
-// and a text. The element shows one line for each kind, and nothing of it shows while it has none (`:empty` in the
-// page's CSS).
+// and a text. The element shows one line for each kind, and takes no room while it has none (`:empty` in the page's
+// CSS).
 //
 // The element is a live region (role="status" in the page's HTML), as the status line is. A screen reader reads a
 // notice when it comes and says nothing when it goes, and the focus stays where it is. A text that is shown already is
