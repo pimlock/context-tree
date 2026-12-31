@@ -19,7 +19,9 @@ async function savedContexts() {
 
 // The tabs of open contexts whose address is still unknown after a moment, as {id, title, contextId}.
 async function waitingTabs(open) {
-  await Promise.all(open.map(({id}) => waitForAddresses(id).catch(() => {})));
+  // The tabs that did not load in time are the ones this returns.
+  const late = error => error?.code === "tabsNotLoaded" || reportUnlessGone("waitingTabs")(error);
+  await Promise.all(open.map(({id}) => waitForAddresses(id).catch(late)));
   const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
   const tabs = (await browser.tabs.query({})).filter(
     tab => contextIds.has(tab.windowId) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
@@ -81,7 +83,7 @@ async function createContextsFile() {
   // So that open contexts are in the file as they are now. A full disk must not keep the user from what is saved already.
   const isStale = await saveOpenContexts(open.map(({id}) => id)).then(
     () => false,
-    () => true,
+    reportUnlessGone("createContextsFile: save the open contexts", true),
   );
   const {items, archived, usage, containers} = await savedContexts();
   const waitingIds = new Set(waiting.map(({id}) => id));
@@ -107,7 +109,9 @@ async function createContextsFile() {
     isTooLarge = true;
   }
   // Without it, such a page is only a "Saved page" after loading.
-  await rememberAddons(contextTabs(Object.values(items), Object.values(archived))).catch(() => {});
+  await rememberAddons(contextTabs(Object.values(items), Object.values(archived))).catch(
+    reportUnlessGone("createContextsFile: remember the add-ons"),
+  );
   // First, as the user can do something about them.
   const lost = addressProblems([...Object.values(items), ...Object.values(archived)], waiting);
   problems.count += lost.length;
@@ -277,7 +281,8 @@ async function createMissingContainers(file, chosen, matches) {
 }
 
 async function removeContainers(containers) {
-  for (const {cookieStoreId} of containers) await browser.contextualIdentities.remove(cookieStoreId).catch(() => {});
+  for (const {cookieStoreId} of containers)
+    await browser.contextualIdentities.remove(cookieStoreId).catch(reportUnlessGone("removeContainers"));
 }
 
 // Adds the chosen contexts of the file. `contexts` and `archive` are their places in the preview.

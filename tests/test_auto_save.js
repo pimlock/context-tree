@@ -457,6 +457,7 @@ test("a failed save does not forget that the user closed a tab", async () => {
   const {h, opened, remove} = await withAutoSaved(["one"]);
   const {storageSet} = h.firefox.fault;
   h.firefox.fault.storageSet = storesContexts;
+  h.expectReports("saveChangedWindows: Error: Simulated storageSet failure");
   await remove(opened[0]);
   await pass(h, 1000);
   assert.deepEqual(urls(h), [...SAVED, "one"]);
@@ -2642,6 +2643,7 @@ test("a tab moved out of an older window keeps the name, note and folding that i
   const failed = await start();
   const {storageSet} = failed.h.firefox.fault;
   failed.h.firefox.fault.storageSet = storesContexts;
+  failed.h.expectReports("request tab.move: Error: Simulated storageSet failure");
   const params = {windowId: failed.older, contextId: "home", tabIds: ["b"]};
   assert.equal((await failed.h.request("tab.move", params)).ok, false);
   failed.h.firefox.fault.storageSet = storageSet;
@@ -2649,6 +2651,8 @@ test("a tab moved out of an older window keeps the name, note and folding that i
   await pass(failed.h, 20000);
   assert.deepEqual([nodeOf(failed.h, "b").label, nodeOf(failed.h, "b").note], ["Bee", "Honey"]);
 });
+
+const FAILED_SAVE = "request context.save: Error: Simulated storageSet failure";
 
 test("saves that fail in an older window do not make it the current one after a stop", async () => {
   for (const failures of [1, 2, 3]) {
@@ -2664,6 +2668,7 @@ test("saves that fail in an older window do not make it the current one after a 
     await pass(h, 700);
     const {storageSet} = h.firefox.fault;
     h.firefox.fault.storageSet = storesContexts;
+    h.expectReports(FAILED_SAVE);
     for (let i = 0; i < failures; i++) {
       assert.equal((await h.request("context.save", {windowId: older})).ok, false);
     }
@@ -2681,6 +2686,7 @@ test("a window stays current after several saves by the user that failed, and a 
     let h = await settled(setup());
     const {storageSet} = h.firefox.fault;
     h.firefox.fault.storageSet = storesContexts;
+    h.expectReports(FAILED_SAVE);
     for (let i = 0; i < failures; i++) {
       assert.equal((await h.request("context.save", {windowId: windowOf(h)})).ok, false);
     }
@@ -4488,6 +4494,7 @@ test("a save that fails is tried again", async () => {
   const h = await settled(setup());
   const {storageSet} = h.firefox.fault;
   h.firefox.fault.storageSet = storesContexts;
+  h.expectReports("saveChangedWindows: Error: Simulated storageSet failure");
   await open(h, page("new"));
   await pass(h, 1000);
   h.firefox.fault.storageSet = storageSet;
@@ -5261,4 +5268,86 @@ test("random work in windows that come back: only pages that are newer are asked
   let asked = 0;
   for (let seed = 1; seed <= (Number(process.env.CT_SEEDS) || 60); seed++) asked += await randomPages(seed);
   assert.ok(asked > 20, `${asked} questions`);
+});
+
+// Closes a window of `h` at the first call to Firefox during a save for which `isMoment(windowId, ...args)` says so.
+function closesDuringSave(h, area, method, isMoment) {
+  const call = h.firefox.browser[area][method];
+  const state = {closed: undefined};
+  h.firefox.browser[area][method] = async (...args) => {
+    const windowId = isMoment(...args);
+    if (windowId !== undefined && h.firefox.windows.has(windowId)) {
+      h.firefox.browser[area][method] = call;
+      state.closed = windowId;
+      await closeWindow(h, windowId);
+    }
+    return call(...args);
+  };
+  return state;
+}
+
+const TWO = {
+  work: {id: "work", name: "Work", tabs: tree()},
+  trip: {id: "trip", name: "Trip", tabs: [tab("t", null, {active: true})]},
+};
+
+test("a window that closes while an auto-save reads the next one is no error, and the next one is saved", async () => {
+  const h = await settled(setup({contexts: TWO, live: ["work", "trip"]}));
+  const windows = [windowOf(h, "work"), windowOf(h, "trip")];
+  await open(h, page("new"), {windowId: windows[0]});
+  await open(h, page("more"), {windowId: windows[1]});
+  // The save has read one of the two windows and asks for the tabs of the other one, when the user closes the first.
+  let read;
+  const state = closesDuringSave(h, "tabs", "query", options => {
+    const asked = windows.includes(options?.windowId) ? options.windowId : undefined;
+    const first = read;
+    read ??= asked;
+    return asked !== undefined && first !== undefined && first !== asked ? first : undefined;
+  });
+  await pass(h, 20000);
+  assert.equal(state.closed, read, "the window closed during the save");
+  const [closed, left] = read === windows[0] ? ["work", "trip"] : ["trip", "work"];
+  assert.equal(urls(h, left).at(-1), left === "work" ? "new" : "more");
+  // The closed one keeps what it had, as before.
+  assert.equal(urls(h, closed).includes(closed === "work" ? "new" : "more"), false);
+  assert.deepEqual((await h.request("error.list")).result.errors, []);
+});
+
+test("a window that closes after an auto-save has read them all is no error either", async () => {
+  const h = await settled(setup({contexts: TWO, live: ["work", "trip"]}));
+  // After a restart the background asks Firefox again which tabs left each window, right before it compares that window.
+  h.timers.length = 0;
+  for (const group of Object.values(h.firefox.events)) for (const event of Object.values(group)) event.listeners = [];
+  const again = {...h, ...loadBackground(h.firefox, {globals: h.globals})};
+  await again.idle();
+  const windows = [windowOf(h, "work"), windowOf(h, "trip")];
+  await open(again, page("new"), {windowId: windows[0]});
+  await open(again, page("more"), {windowId: windows[1]});
+  const state = closesDuringSave(h, "sessions", "getWindowValue", (windowId, key) =>
+    key === "movedTabs" && windows.includes(windowId) ? windowId : undefined,
+  );
+  await pass(again, 20000);
+  assert.notEqual(state.closed, undefined, "the window closed during the save");
+  const left = state.closed === windows[0] ? "trip" : "work";
+  assert.equal(urls(h, left).at(-1), left === "work" ? "new" : "more");
+  assert.deepEqual((await again.request("error.list")).result.errors, []);
+});
+
+// Firefox answers "An unexpected error occurred" for every failure of its storage but a full disk (normalizeStorageError
+// in ExtensionStorageIDB.sys.mjs), and for failures of other calls too.
+test("an auto-save that fails with Firefox's message for a broken storage is reported", async () => {
+  const h = await settled(setup());
+  h.firefox.fault.storageSet = values => {
+    if (values["contexts.v1"]) throw new Error("An unexpected error occurred");
+  };
+  h.expectReports("saveChangedWindows: Error: An unexpected error occurred");
+  await open(h, page("new"));
+  await pass(h, 120000);
+  assert.deepEqual(urls(h), ["root", "a", "a1", "b", "other"], "nothing was saved");
+  const {result} = await h.request("error.list");
+  assert.ok(result.total > 0);
+  assert.deepEqual(
+    [...new Set(result.errors.map(({where, error}) => `${where}: ${error}`))],
+    ["saveChangedWindows: Error: An unexpected error occurred"],
+  );
 });

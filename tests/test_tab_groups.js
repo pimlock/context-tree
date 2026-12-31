@@ -217,6 +217,10 @@ test("a failed move puts the group back", async () => {
   await request("group.note.set", {groupId, note: "Kept"});
   await background.idle();
   firefox.fault.storageSet = storesContexts;
+  background.expectReports(
+    "openContext: save the window's name: Error: Simulated storageSet failure",
+    "request group.move: Error: Simulated storageSet failure",
+  );
   const reply = await background.request("group.move", {windowId, groupId, contextId: "away"});
   assert.equal(reply.ok, false);
   firefox.fault.storageSet = null;
@@ -299,6 +303,7 @@ test("a window that Firefox does not close keeps its groups", async () => {
   firefox.browser.windows.remove = async () => {
     throw new Error("Simulated close failure");
   };
+  background.expectReports("request context.park: Error: Simulated close failure");
   assert.equal((await background.request("context.park", {windowId})).ok, false);
   assert.equal(nativeStrip(), "a b:new c");
   const [kept] = await request("group.list");

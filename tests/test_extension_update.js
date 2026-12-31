@@ -117,6 +117,7 @@ test("an update waits when Firefox can't tell whether something is typed, and lo
       throw new Error("Not now");
     },
   };
+  h.expectReports("installUpdate: Error: Not now");
   h.offer();
   await h.idle();
   assert.equal(h.reloads(), 0);
@@ -170,6 +171,7 @@ test("when Firefox can't list the tabs, the update waits, and requests go on (#4
   h.firefox.browser.tabs.query = async () => {
     throw new Error("Not now");
   };
+  h.expectReports("installUpdate: Error: Not now");
   h.offer();
   await h.idle();
   h.firefox.browser.tabs.query = query;

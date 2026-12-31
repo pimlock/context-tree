@@ -24,7 +24,8 @@ A scenario is an ES module exporting \`default async function (ctx)\`, where ctx
 firefox.mjs (openExtensionPage, openTab, pageUrl, paletteLoaded, call, shot, text, focused, tab, contextMenu, refocus,
 colorScheme, settle, consoleErrors, expectErrors, flushConsoleErrors, inFirefox) plus \`assert\` and
 \`log(step, data)\` (written to report.json).
-Throwing fails the run, and so does an error in the console that the scenario did not pass to expectErrors. Screenshots and report.json go to --out (default: tests/e2e/artifacts/<name>).`;
+Throwing fails the run, and so does an error in the console, or one that the background reported (error.list), that the
+scenario did not pass to expectErrors. Screenshots and report.json go to --out (default: tests/e2e/artifacts/<name>).`;
 
 const {values, positionals} = parseArgs({
   allowPositionals: true,
@@ -51,7 +52,7 @@ if (["doctor", "run", "shot"].includes(command)) {
 // firefox.mjs reads CT_EXTENSION_DIR at import time, so it is imported after parsing --extension.
 if (values.extension) process.env.CT_EXTENSION_DIR = resolve(values.extension);
 const {EXTENSION_DIR, REPO_ROOT, findFirefox, firefoxVersion, launch} = await import("./firefox.mjs");
-const {compareErrors} = await import("./extension-errors.mjs");
+const {addReported, compareErrors} = await import("./extension-errors.mjs");
 
 function check(name, fn) {
   try {
@@ -128,8 +129,11 @@ async function run(scenarioPath, {name, body}) {
   let failure = null;
   try {
     await body({...session, assert, log});
+    // What the background reported, also if the console did not show it.
+    report.reportedErrors = await session.reportedErrors();
     // Here and not only in each scenario, whose own check can run before Firefox has handed over the last errors.
     await session.flushConsoleErrors();
+    if (report.reportedErrors) addReported(session.consoleErrors, report.reportedErrors);
     const {unexpected, missing} = compareErrors(session.consoleErrors, session.expectedErrors);
     if (unexpected.length) throw new Error(`Unexpected errors in the console:\n${unexpected.join("\n")}`);
     if (missing.length) throw new Error(`Expected errors that did not happen:\n${missing.join("\n")}`);

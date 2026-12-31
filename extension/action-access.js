@@ -543,7 +543,9 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
               destinationPlaceholder = (await browser.tabs.query({windowId: window.id}))[0].id;
               await browser.sessions.setWindowValue(window.id, WINDOW_KEY, context.id);
             } catch (error) {
-              await closeOwnWindow(window.id, {blankId: destinationPlaceholder}).catch(() => {});
+              await closeOwnWindow(window.id, {blankId: destinationPlaceholder}).catch(
+                reportUnlessGone("action step: close the new window"),
+              );
               throw error;
             }
           } else {
@@ -609,6 +611,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
           if (remaining) {
             await saveActionContext(destination.id).catch(error => {
               if (!moved) throw error;
+              if (!isRefusal(error)) reportUnlessGone("action step: save the destination")(error);
             });
           } else if (!moved)
             await saveContext({
@@ -622,6 +625,7 @@ async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed
         // A page can keep its window open, as when it asks before it is left. The move is made all the same.
         await parkAgain(context.id).catch(error => {
           if (!moved) throw error;
+          if (!isRefusal(error)) reportUnlessGone("action step: park the context again")(error);
         });
       }
     }

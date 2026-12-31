@@ -159,6 +159,7 @@ test("a context whose tabs fail to open for another reason still fails", async (
   firefox.browser.tabs.create = async () => {
     throw new Error("Firefox said no");
   };
+  background.expectReports("request context.open: Error: Firefox said no");
   const reply = await background.request("context.open", {windowId, contextId: "trip"});
   assert.equal(reply.ok, false);
   assert.match(reply.error, /Firefox said no/);
@@ -342,6 +343,7 @@ test("a reopen that fails half way leaves the tab as it was", async () => {
     if (id === kept.id) throw new Error("Firefox said no");
     return remove(id);
   };
+  h.background.expectReports("request tab.reopen-in-container: Error: Firefox said no");
   const reply = await h.background.request("tab.reopen-in-container", {
     windowId: h.windowId,
     tabIds: ["a"],

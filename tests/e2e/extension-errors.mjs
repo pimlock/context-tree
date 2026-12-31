@@ -114,6 +114,10 @@ function format({page, kind, text, file, line}, base) {
   return `[${source}] ${message}${place && line ? ` (${place}:${line})` : ""}`;
 }
 
+/** Whether a recorded error is `message`, with or without its `(file:line)`. */
+const isMessage = (line, message) =>
+  line.startsWith(message) && /^( \([^()]*:\d+\))?$/.test(line.slice(message.length));
+
 /**
  * Compares recorded errors with the ones a scenario expects, each `[page] message` without the `(file:line)`. Every
  * expected error accounts for one recorded error. Returns the recorded ones left over, and the expected ones not found.
@@ -121,13 +125,35 @@ function format({page, kind, text, file, line}, base) {
 export function compareErrors(recorded, expected) {
   const missing = [...expected];
   const unexpected = recorded.filter(line => {
-    const index = missing.findIndex(
-      message => line.startsWith(message) && /^( \([^()]*:\d+\))?$/.test(line.slice(message.length)),
-    );
+    const index = missing.findIndex(message => isMessage(line, message));
     if (index >= 0) missing.splice(index, 1);
     return index < 0;
   });
   return {unexpected, missing};
+}
+
+/** How the console shows an error that the background reported (reportFailure in extension/errors.js). */
+const REPORTED = "[background script] Context Tree: ";
+
+/**
+ * Adds to the recorded errors what the background reported and the console did not show. `reported` is the background's
+ * answer to error.list: how many errors it reported, and the newest of them. Each is also a console.error, so this adds
+ * a line only for one that the console missed. Returns the lines it added.
+ */
+export function addReported(recorded, {total, errors}) {
+  const shown = recorded.filter(line => line.startsWith(REPORTED));
+  const added = [];
+  for (const {where, error} of errors) {
+    const line = `${REPORTED}${where}: ${error}`;
+    const index = shown.findIndex(item => isMessage(item, line));
+    if (index >= 0) shown.splice(index, 1);
+    else added.push(line);
+  }
+  // The list keeps only the newest ones.
+  const lost = total - errors.length - shown.length;
+  if (lost > 0) added.push(`${REPORTED}${lost} more errors, which are in neither the list nor the console`);
+  recorded.push(...added);
+  return added;
 }
 
 /**

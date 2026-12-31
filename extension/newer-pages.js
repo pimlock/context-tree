@@ -16,7 +16,9 @@ browser.windows.onRemoved.addListener(windowId => pageOrigins.delete(windowId));
 
 async function originOf(windowId) {
   if (!pageOrigins.has(windowId)) {
-    const stored = await browser.sessions.getWindowValue(windowId, ORIGIN_KEY).catch(() => null);
+    const stored = await browser.sessions
+      .getWindowValue(windowId, ORIGIN_KEY)
+      .catch(reportUnlessGone("originOf", null));
     if (stored) pageOrigins.set(windowId, stored);
   }
   return pageOrigins.get(windowId) ?? null;
@@ -30,7 +32,8 @@ async function currentOrigin(windowId, isSaved = false) {
   const origin = {id: known?.id ?? crypto.randomUUID().slice(0, 8), since: Date.now()};
   try {
     await browser.sessions.setWindowValue(windowId, ORIGIN_KEY, origin);
-  } catch {
+  } catch (error) {
+    if (!isGoneError(error)) reportFailure("currentOrigin", error);
     return known;
   }
   pageOrigins.set(windowId, origin);
@@ -119,7 +122,8 @@ async function isNewerPage(saved, node, origin) {
   // A tab that Firefox brings back is about:blank until its page loads.
   if (saved.url === node.url || isBlankTab(saved) || node.url === "about:blank") return false;
   if (!isChangedElsewhere(saved, origin)) return false;
-  const first = firstLooks.get(node.tabId) ?? (await readFirstLook(node.tabId).catch(() => null));
+  const first =
+    firstLooks.get(node.tabId) ?? (await readFirstLook(node.tabId).catch(reportUnlessGone("isNewerPage", null)));
   // No page that changed by itself, in a tab that nobody looked at.
   const usedAt = first?.usedAt ?? earlierUses.get(node.tabId) ?? node.lastUsedAt ?? 0;
   if ((saved.lastUsedAt ?? 0) <= usedAt) return false;

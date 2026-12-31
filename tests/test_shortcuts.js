@@ -21,6 +21,7 @@ function background() {
   // What the toolbar button or the Open Contexts shortcut would load now.
   const popupFor = windowId => popups.get(windowId) ?? manifest.browser_action.default_popup;
   firefox.browser.browserAction = {
+    ...firefox.browser.browserAction,
     setPopup: async ({windowId, popup}) => {
       if (popup === null) popups.delete(windowId);
       else popups.set(windowId, popup);

@@ -300,6 +300,7 @@ test("a new tab stays new when its value is written, fails to be written, and is
   sessions.setTabValue = async () => {
     throw new Error("Not now");
   };
+  h.expectReports("request tab.note.set: Error: Not now");
   assert.equal((await h.request("tab.note.set", {windowId, tabId, note: "Later"})).ok, false);
   sessions.setTabValue = setTabValue;
   assert.equal((await h.send("tab.note.get", {windowId, tabId})).note, "Read this");

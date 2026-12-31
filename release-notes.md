@@ -7,3 +7,9 @@ You don't have to do anything for this update, unless a tool still connects thro
 
 ## Faster
 - With many saved tabs, the sidebar and every save take less time, because each context is now stored on its own. A copy of your contexts from before this update stays in your profile. Context Tree removes it once it is 14 days old, the next time it saves a context or Firefox starts.
+
+## Fixed
+- When a window closes at the very moment you park, save, archive or move tabs in it, Context Tree says "Window not found." and no longer shows a technical error text.
+- When Firefox starts, Context Tree notes the order of the tabs in each window at once. It needs that order to put a reopened tab back in its place, and noted it only later before.
+- Closing a window while Context Tree saves in the background no longer makes it start that save again.
+- Errors that Context Tree did not expect are now written to the console of its background page. They were hidden before. Nothing of them is stored or sent anywhere.
