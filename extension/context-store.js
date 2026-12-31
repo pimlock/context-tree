@@ -45,33 +45,43 @@ const CONTEXT_SCHEMA = 1;
 // contexts.
 const CONTEXTS_RETRY_MS = 10000;
 
-// ID -> context, in the order of the index. Frozen, with all that is in it.
+/** ID -> context, in the order of the index. Frozen, with all that is in it. @type {Record<string, SavedContext>} */
 let storedContexts = Object.freeze({});
+/** @type {ContextIndex} */
 let contextIndex = {schema: CONTEXT_SCHEMA, ids: []};
-// IDs of removed contexts whose keys may still be stored.
+/** IDs of removed contexts whose keys may still be stored. @type {Set<string>} */
 let leftContextKeys = new Set();
+/** @type {Promise<void> | undefined} */
 let contextsLoading;
-// {error, at} of the last start that failed.
+/** The last start that failed. @type {{error: Error, at: number} | undefined} */
 let contextsFailure;
-// The writes, one after the other.
+/** The writes, one after the other. @type {Promise<void>} */
 let contextWrites = Promise.resolve();
 
+/** @param {string} id */
 const contextKey = id => CONTEXT_KEY_PREFIX + id;
+/** @param {unknown} value */
 const isPlainObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
+/** @template Value @param {Value} value @returns {Value} */
 function frozenDeep(value) {
   if (!value || typeof value !== "object") return value;
   for (const item of Object.values(value)) frozenDeep(item);
   return Object.freeze(value);
 }
 
+/** The context without what an earlier version could save wrongly in its tree. @param {SavedContext} context */
 function settledContext(context) {
   if (!Array.isArray(context?.tabs)) return context;
   const tabs = settlePinned(context.tabs);
   return tabs === context.tabs ? context : {...context, tabs};
 }
 
-// Chrome gives stored objects back with their keys sorted, so two values are compared without their order.
+/**
+ * Chrome gives stored objects back with their keys sorted, so two values are compared without their order.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function withSortedKeys(value) {
   if (Array.isArray(value)) return value.map(withSortedKeys);
   if (!value || typeof value !== "object") return value;
@@ -82,15 +92,22 @@ function withSortedKeys(value) {
   );
 }
 
+/** @param {unknown} one @param {unknown} other @returns {boolean} */
 const sameContent = (one, other) => JSON.stringify(withSortedKeys(one)) === JSON.stringify(withSortedKeys(other));
 
+/** The SHA-256 of the value as JSON, as hex. @param {unknown} value @returns {Promise<string>} */
 async function contentDigest(value) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value) ?? ""));
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// The context once more, for a context that is stored already under its ID: with new IDs for itself, its tabs and its
-// groups, as a loaded contexts file gets them, so that nothing takes the two for the same. It names no window.
+/**
+ * The context once more, for a context that is stored already under its ID: with new IDs for itself, its tabs and its
+ * groups, as a loaded contexts file gets them, so that nothing takes the two for the same. It names no window.
+ * @param {SavedContext} context
+ * @param {string} name
+ * @returns {SavedContext}
+ */
 function contextCopy({window: _, ...context}, name) {
   const tabs = Array.isArray(context.tabs) ? context.tabs : [];
   const groups = Array.isArray(context.groups) ? context.groups : [];
@@ -112,7 +129,11 @@ function contextCopy({window: _, ...context}, name) {
   };
 }
 
-// The contexts under these IDs, as stored. One that the index lists but that has no value is left out.
+/**
+ * The contexts under these IDs, as stored. One that the index lists but that has no value is left out.
+ * @param {string[]} ids
+ * @returns {Promise<Record<string, SavedContext>>}
+ */
 async function readStoredContexts(ids) {
   const values = ids.length ? await browser.storage.local.get(ids.map(contextKey)) : {};
   return Object.fromEntries(
@@ -134,13 +155,17 @@ async function readStoredContexts(ids) {
 //   with new IDs, under a name that is free.
 // The index then has the digest of the old value as `moved`. A start that finds the same value again, because the old
 // key could not be removed, adds no copy a second time.
+/** @param {ContextIndex | undefined} index @param {unknown} old @returns {Promise<ContextIndex>} */
 async function moveOldContexts(index, old) {
   const digest = await contentDigest(old);
-  const entries = isPlainObject(old) ? Object.entries(old) : [];
+  // What an earlier version stored is ID -> context. Whatever else a value of it is, is told apart below.
+  const oldContexts = /** @type {Record<string, SavedContext>} */ (isPlainObject(old) ? old : {});
+  const entries = Object.entries(oldContexts);
   const known = index ? await readStoredContexts(index.ids) : {};
   // The digest counts only while every context of the index has its value: one that lost it is stored again.
   const isMoved = index?.moved === digest && index.ids.every(id => Object.hasOwn(known, id));
   const freeName = freeNames(Object.values(known).flatMap(item => (typeof item?.name === "string" ? [item.name] : [])));
+  /** @param {SavedContext} context */
   const named = context => (typeof context.name === "string" ? freeName(context.name) : context.name);
   const values = {};
   // An ID without a value that the old value does not hold either is that of a copy, which is made again below.
@@ -163,6 +188,7 @@ async function moveOldContexts(index, old) {
       } else if (settled !== undefined && settled !== null) later.push({[id]: settled});
     }
   }
+  /** @type {Record<string, SavedContext> | undefined} */
   const archived = (await browser.storage.local.get(ARCHIVE_KEY))[ARCHIVE_KEY];
   const settledArchive = Object.fromEntries(
     Object.entries(archived ?? {}).map(([id, context]) => [id, settledContext(context)]),
@@ -170,7 +196,7 @@ async function moveOldContexts(index, old) {
   const archiveChanged = Object.keys(settledArchive).some(id => settledArchive[id] !== archived[id]);
   if (archiveChanged) values[ARCHIVE_KEY] = settledArchive;
   for (const [id, stored] of Object.entries(isPlainObject(old) ? known : {})) {
-    if (!isPlainObject(settledArchive[id]) || Object.hasOwn(old, id)) continue;
+    if (!isPlainObject(settledArchive[id]) || Object.hasOwn(oldContexts, id)) continue;
     const {archivedAt: _, ...archivedOne} = settledArchive[id];
     const copy = isPlainObject(stored) && !sameContent(stored, archivedOne) && contextCopy(stored, named(stored));
     if (copy) values[contextKey(copy.id)] = copy;
@@ -180,10 +206,16 @@ async function moveOldContexts(index, old) {
   // Whatever the old key held is kept, also what is no context: only nothing at all, or an empty list, is not.
   const isWorthKeeping = old !== undefined && old !== null && !(isPlainObject(old) && !entries.length);
   const backsUp = index?.backupAt === undefined && (isWorthKeeping || archiveChanged);
-  if (backsUp) values[CONTEXTS_BACKUP_KEY] = {contexts: old, ...(archiveChanged && {archived})};
-  else if (later.length && !isMoved) {
-    const {[CONTEXTS_BACKUP_KEY]: backup} = await browser.storage.local.get(CONTEXTS_BACKUP_KEY);
-    values[CONTEXTS_BACKUP_KEY] = {...backup, later: [...(backup?.later ?? []), ...later]};
+  if (backsUp) {
+    /** @type {ContextsBackup} */
+    const backup = {contexts: old, ...(archiveChanged && {archived})};
+    values[CONTEXTS_BACKUP_KEY] = backup;
+  } else if (later.length && !isMoved) {
+    /** @type {ContextsBackup | undefined} */
+    const backup = (await browser.storage.local.get(CONTEXTS_BACKUP_KEY))[CONTEXTS_BACKUP_KEY];
+    /** @type {ContextsBackup} */
+    const next = {...backup, later: [...(backup?.later ?? []), ...later]};
+    values[CONTEXTS_BACKUP_KEY] = next;
   }
   const isListed = index && sameContent([ids, [...left]], [index.ids, index.removed ?? []]);
   if (isListed && !Object.keys(values).length) return index;
@@ -199,16 +231,25 @@ async function moveOldContexts(index, old) {
   return moved;
 }
 
-// Whether the backup is due to be removed, and from when its 14 days count. A time in the future is from a clock that
-// was ahead, so the days count from now.
+/**
+ * Whether the backup is due to be removed, and from when its 14 days count. A time in the future is from a clock that
+ * was ahead, so the days count from now.
+ * @param {number | undefined} backupAt
+ * @param {number} [now]
+ * @returns {{since?: number, isOld?: boolean}}
+ */
 function backupAge(backupAt, now = Date.now()) {
   if (backupAt === undefined) return {};
   const since = Math.min(backupAt, now);
   return {since, isOld: now - since >= CONTEXTS_BACKUP_MS};
 }
 
-// Removes what is left from earlier: the keys of removed contexts, after a crash, the backup once it is old enough, and
-// the digest of the old value once its key is gone. Returns the index without what it removed.
+/**
+ * Removes what is left from earlier: the keys of removed contexts, after a crash, the backup once it is old enough, and
+ * the digest of the old value once its key is gone. Returns the index without what it removed.
+ * @param {ContextIndex} index
+ * @returns {Promise<ContextIndex>}
+ */
 async function tidyContextIndex(index) {
   const {removed, backupAt, moved, ...rest} = index;
   const {since, isOld} = backupAge(backupAt);
@@ -221,9 +262,11 @@ async function tidyContextIndex(index) {
   return tidy;
 }
 
+/** Reads the contexts into memory, after moving what an earlier version stored. @returns {Promise<void>} */
 async function loadContexts() {
   const start = await browser.storage.local.get([CONTEXT_INDEX_KEY, OLD_CONTEXTS_KEY]);
   const hasOld = Object.hasOwn(start, OLD_CONTEXTS_KEY);
+  /** @type {ContextIndex | undefined} */
   let index = start[CONTEXT_INDEX_KEY];
   // Before anything is written: a later version can store what this one would damage.
   if (index !== undefined && index?.schema !== CONTEXT_SCHEMA) throw contextTreeError("contextsNewer");
@@ -248,9 +291,12 @@ async function loadContexts() {
   leftContextKeys = new Set(index.removed);
 }
 
-// Resolves once the contexts are in memory. A start that failed is tried again by whoever asks after CONTEXTS_RETRY_MS;
-// until then, and for whoever waited for it, it fails with an error that the pages have words for. The browser's own
-// error goes to the console.
+/**
+ * Resolves once the contexts are in memory. A start that failed is tried again by whoever asks after CONTEXTS_RETRY_MS;
+ * until then, and for whoever waited for it, it fails with an error that the pages have words for. The browser's own
+ * error goes to the console.
+ * @returns {Promise<void>}
+ */
 function contextsLoaded() {
   if (contextsFailure && Math.abs(Date.now() - contextsFailure.at) < CONTEXTS_RETRY_MS) {
     return Promise.reject(contextsFailure.error);
@@ -281,7 +327,11 @@ async function contexts() {
   return storedContexts;
 }
 
-// The index without its backup once that is 14 days old, after removing it. Costs a comparison until then.
+/**
+ * The index without its backup once that is 14 days old, after removing it. Costs a comparison until then.
+ * @param {ContextIndex} index
+ * @returns {Promise<ContextIndex>}
+ */
 async function withoutOldBackup(index) {
   const {since, isOld} = backupAge(index.backupAt);
   if (since === index.backupAt && !isOld) return index;
@@ -296,8 +346,12 @@ async function withoutOldBackup(index) {
   );
 }
 
-// Stores the `saved` contexts, new ones after those that are there, and forgets those with the `removed` IDs. `others`
-// holds other keys of storage.local that change in the same write.
+/**
+ * Stores the `saved` contexts, new ones after those that are there, and forgets those with the `removed` IDs. `others`
+ * holds other keys of storage.local that change in the same write.
+ * @param {ContextsChange} change
+ * @returns {Promise<void>}
+ */
 function storeContexts({saved = [], removed = [], others = {}}) {
   const work = contextWrites.then(async () => {
     await contextsLoaded();
@@ -338,7 +392,7 @@ function storeContexts({saved = [], removed = [], others = {}}) {
   return work;
 }
 
-// Saves one context, with the name of its current window.
+/** Saves one context, with the name of its current window. @param {SavedContext} context @returns {Promise<void>} */
 async function saveContext(context) {
   await storeContexts({saved: [withWindow(context)]});
 }
