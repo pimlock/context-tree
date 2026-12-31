@@ -78,7 +78,10 @@ function keptInOrder(tabs, size) {
 
 async function askTabOrder(windowId) {
   try {
-    noteTabOrder(windowId, await browser.tabs.query({windowId}));
+    const tabs = await browser.tabs.query({windowId});
+    // Firefox lists no tabs for a window that is gone, and fails only when it is asked for the window itself.
+    if (!tabs.length) await browser.windows.get(windowId);
+    noteTabOrder(windowId, tabs);
   } catch (error) {
     if (!isGoneError(error)) reportFailure("askTabOrder", error);
     // The window is gone.

@@ -229,6 +229,27 @@ test("a record is made in one place and dropped in one place, by one listener", 
   ]);
 });
 
+test("the order of the tabs is not noted for a window that closed before Firefox answered", async () => {
+  const h = await browserWith();
+  const {windowId, ids} = await openWindow(h, 2);
+  await closeWindow(h, windowId);
+  assert.deepEqual(knownOf(h, windowId), NOTHING);
+  // Firefox lists no tabs for a window that is gone.
+  const {query} = h.firefox.browser.tabs;
+  let asked = 0;
+  h.firefox.browser.tabs.query = async (...args) => {
+    if (args[0]?.windowId === windowId) asked++;
+    return query(...args);
+  };
+  // What Firefox reported about the window before it closed, and the background gets to only now.
+  h.firefox.events.tabs.onAttached.fire(ids[0], {newWindowId: windowId, newPosition: 0});
+  await settle();
+  await h.background.idle();
+  assert.ok(asked > 0, "asked for the window's tabs");
+  // The next auto-save takes the window out of those with a change.
+  assert.deepEqual(knownOf(h, windowId), {...NOTHING, changedWindows: true});
+});
+
 // Known, and not fixed: what was under way when a window closed can note something about the window afterwards, which makes
 // a record for it again, or an entry in one of the other collections. Nothing drops these, as Firefox reports a window
 // that closes only once.
