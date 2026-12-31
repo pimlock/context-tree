@@ -163,8 +163,8 @@ export async function launch({
     if (!target.url().startsWith(base)) return;
     const isWorker = target.type() === "service_worker";
     if (isWorker ? !attachWorker : !["page", "other"].includes(target.type())) return;
-    // For a tab, asPage() would make a second page, besides the one that Puppeteer gives everyone else. The toolbar
-    // popup and the side panel have none until asPage() makes it.
+    // For a tab, asPage() would make a second page, besides the one that Puppeteer gives everyone else. For the toolbar
+    // popup, page() gives none.
     const source = isWorker ? target.worker() : target.page().then(page => page ?? target.asPage());
     const watching = source
       .then(found => found && watch(found, isWorker ? "background script" : undefined))
