@@ -234,6 +234,7 @@ async function reopenSingleTab({windowId, branch, tabs, sessions}) {
 }
 
 // Undoes the latest closed branch, or the close with the given record.
+/** @param {CloseRecord} [record] */
 async function undoClosedBranch(record) {
   const stored = record ?? (await browser.storage.local.get(BRANCH_UNDO_KEY))[BRANCH_UNDO_KEY];
   invariant(stored, "noClosedBranch");

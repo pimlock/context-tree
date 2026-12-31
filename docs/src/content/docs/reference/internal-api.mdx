@@ -7,6 +7,8 @@ This page is for people who work on Context Tree's code. Other programs can't us
 
 These methods are available only to Context Tree's own Firefox pages (sidebar, palette, settings). A failed call returns `{ok: false, error, code, params}`: `error` is the English message, and `code` and `params` identify it for translation (see `extension/errors.js`). The local socket returns only `error`.
 
+The table below describes a part of them in words. Every method is in `METHODS` in `extension/background.js`, and `Methods` in `scripts/typecheck/types/shapes.d.ts` declares the parameters and the result of each one. `CONTRIBUTING.md` says how to add one.
+
 | Method | Parameters |
 | --- | --- |
 | `window.list`, `context.list` | None |

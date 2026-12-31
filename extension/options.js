@@ -148,6 +148,7 @@ function showPairCommands(program) {
 // Whether the last press of the switch or Try again still waits for its answer.
 let bridgeChanging = false;
 
+/** @param {Partial<BridgeStatus>} [status] */
 function showBridge(status = {}) {
   const bridge = status.bridge ?? {state: status.connected ? "connected" : "off"};
   const {state} = bridge;
@@ -178,18 +179,19 @@ function showBridge(status = {}) {
 }
 
 async function refreshBridge() {
-  showBridge(await browser.runtime.sendMessage({bridge: "status"}));
+  showBridge(await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({bridge: "status"})));
 }
 
 // Disabling the switch meanwhile would move keyboard focus to the page.
 // Turning it on can take seconds, and turning it off meanwhile must not wait for that.
 let bridgeActions = 0;
+/** @param {"connect" | "disconnect"} message */
 async function bridgeAction(message) {
   const action = ++bridgeActions;
   bridgeChanging = true;
   $("bridge-status").textContent = "";
   try {
-    const result = await browser.runtime.sendMessage({bridge: message});
+    const result = await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({bridge: message}));
     if (action === bridgeActions) bridgeChanging = false;
     await refreshBridge();
     if (action !== bridgeActions) return;
@@ -212,7 +214,7 @@ $("bridge-enabled-description").textContent = HOST_PAIR_ALFRED
 // The words Settings' search finds this page by.
 if (HOST_PAIR_ALFRED) $("tools-blocks").dataset.keywords += " alfred";
 $("pair-help").textContent = HOST_PAIR_ALFRED ? t("toolsConnectAnotherHelp") : t("toolsConnectAnotherHelpNoAlfred");
-browser.runtime.onMessage?.addListener(message => {
+browser.runtime.onMessage?.addListener((/** @type {Broadcast} */ message) => {
   if (message?.bridgeState) showBridge({bridge: message.bridgeState});
 });
 void refreshBridge().catch(() => showBridge());

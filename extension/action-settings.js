@@ -7,6 +7,7 @@ let actionPolicyId;
 let actionSettingsRevision = 0;
 const approveEverything = document.getElementById("approve-everything");
 
+/** @param {keyof ActionSettingsActions} action @param {ActionSettingsActions[keyof ActionSettingsActions]} [params] */
 async function callActionSettings(action, params = {}) {
   const reply = await browser.runtime.sendMessage({actionSettings: action, ...params});
   if (!reply.ok) throw new Error(replyError(reply));

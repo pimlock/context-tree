@@ -74,6 +74,7 @@ async function closeArchivedWindows(contextId, {main, others}, agreed) {
 
 // Saves an open context and closes its windows first. If one stays open, the context is not archived. `note` replaces the
 // context's note, and stays also when a window does.
+/** @param {MethodParams<"context.archive">} params */
 async function archiveContext({contextId, windowId, note, ...agreed}) {
   await checkArchiveLoss(contextId, windowId, agreed);
   if (note !== undefined) await contextNote({contextId, note}, true);
@@ -104,6 +105,7 @@ async function archiveContext({contextId, windowId, note, ...agreed}) {
   return {id: contextId, name: context.name, tabs: context.tabs.length};
 }
 
+/** @returns {Promise<ArchiveRow[]>} */
 async function listArchive() {
   return Object.values(await archivedContexts())
     .sort((a, b) => b.archivedAt - a.archivedAt)
@@ -146,6 +148,7 @@ function freeName(items, name) {
 }
 
 // Makes the context a parked one again, and opens it if asked.
+/** @param {MethodParams<"archive.restore">} params */
 async function restoreArchived({contextId, open}) {
   const [items, archived] = await Promise.all([contexts(), archivedContexts()]);
   const {archivedAt: _, ...context} = archivedById(archived, contextId);
@@ -170,6 +173,7 @@ async function restoreArchived({contextId, open}) {
   return {id: restored.id, name: restored.name};
 }
 
+/** @param {MethodParams<"archive.delete">} params */
 async function deleteArchived({contextId}) {
   const archived = await archivedContexts();
   archivedById(archived, contextId);
@@ -179,6 +183,7 @@ async function deleteArchived({contextId}) {
 }
 
 // Opens one archived tab's page in a new tab. The archive keeps the tab.
+/** @param {MethodParams<"archive.tab.open">} params */
 async function openArchivedTab({contextId, tabId, windowId}) {
   const context = archivedById(await archivedContexts(), contextId);
   const node = context.tabs.find(tab => tab.id === tabId);

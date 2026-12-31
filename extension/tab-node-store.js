@@ -208,7 +208,9 @@ async function writeTabNode(tabId, fields) {
   if (assignedTabIds.get(tabId) === value.id) assignedTabIds.delete(tabId);
   // Nothing changes these objects, so both can be the same one.
   if (latest) entry.value = value;
-  browser.runtime.sendMessage({tabNodeChanged: tabId}).catch(reportUnlessGone("writeTabNode: tell the pages"));
+  browser.runtime
+    .sendMessage(/** @satisfies {Broadcast} */ ({tabNodeChanged: tabId}))
+    .catch(reportUnlessGone("writeTabNode: tell the pages"));
   const changed = ["id", "parentId", "folded", "label", "note"].filter(key => previous && previous[key] !== value[key]);
   if (previous && !changed.length) return;
   for (const watcher of tabNodeWatchers) watcher(tabId, entry.windowId, changed);
@@ -224,7 +226,7 @@ async function writeFirstLook(tabId, look) {
 }
 
 function readReplacedId(tabId) {
-  return /** @type {Promise<string | undefined>} */ (browser.sessions.getTabValue(tabId, REPLACED_KEY));
+  return /** @type {Promise<StableTabId | undefined>} */ (browser.sessions.getTabValue(tabId, REPLACED_KEY));
 }
 
 async function writeReplacedId(tabId, id) {

@@ -33,21 +33,25 @@ const BUILT_IN_SHORTCUTS = {"toggle-sidebar": "_execute_sidebar_action"};
 let windowId;
 let scope = "contexts";
 let step = null;
+/** @type {ContextRow[]} */
 let contexts = [];
 let contextsLoaded = false;
 // Until then, typing only fills the field and nothing can be chosen.
 let loaded = false;
 // When the highlighted row was drawn, if it changed without a key press.
 let drawnAt = 0;
+/** @type {PaletteTab[]} */
 let tabs = [];
 // Firefox's tab groups in this window.
 /** @type {(GroupRecord & {windowId: number})[]} */
 let groups = [];
 // Those of all windows and parked contexts, for the search.
+/** @type {PaletteGroup[]} */
 let allGroups = [];
 let tabsLoad;
 let sidebar;
 let selection = [];
+/** @type {MethodResult<"palette.usage">} */
 let commandUsage = {};
 let matches = [];
 let groupTotals = {};
@@ -71,6 +75,7 @@ let gettingStartedShown = false;
 let dataBlocked = false;
 let branchUndoAvailable = false;
 // The other tabs with the current tab's page (see tab-copies.js).
+/** @type {MethodResult<"tab.copies">} */
 let pageCopies = {tabId: null, copies: []};
 let bookmarkEntries = [];
 let bookmarkLoad;
@@ -147,9 +152,26 @@ function element(tag, className, text) {
 
 // ---------- Helpers ----------
 /**
- * @template {string} Method @param {Method} method @param {MethodParams} [params]
+ * Calls a method of the background for this window, which the request names as `windowId` unless `params` has another.
+ * Gives the method's result, or throws its error. `Methods` in scripts/typecheck/types/shapes.d.ts declares each one.
+ * @template {VariantMethod} Method
+ * @overload
+ * @param {Method} method @param {WindowParams<Method> & VariantParams<Method>} params
+ * @returns {Promise<VariantResult<Method>>}
+ */
+/**
+ * @template {WindowBareMethod} Method
+ * @overload
+ * @param {Method} method @param {WindowParams<Method>} [params]
  * @returns {Promise<MethodResult<Method>>}
  */
+/**
+ * @template {MethodName} Method
+ * @overload
+ * @param {Method} method @param {WindowParams<Method>} params
+ * @returns {Promise<MethodResult<Method>>}
+ */
+/** @param {MethodName} method @param {object} [params] */
 async function call(method, params = {}) {
   const reply = await browser.runtime.sendMessage({v: 1, method, params: {windowId, ...params}});
   if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
@@ -279,7 +301,7 @@ async function finish(callback) {
 
 function openApprovals() {
   return finish(async () => {
-    const result = await browser.runtime.sendMessage({approvalScreen: "open"});
+    const result = await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({approvalScreen: "open"}));
     if (!result.ok) throw new Error(replyError(result));
   });
 }
@@ -319,9 +341,13 @@ function openContext(context, replace = false) {
 // Runs a command that parks the window of `parked` on its way. It asks first when saved tabs or pages would be lost.
 // `view` gives what counts of a context for the command. `isAgain`: the question has just been answered.
 /**
- * @param {{id: string, name: string}} context @param {string[]} labels @param {string} method
- * @param {MethodParams} params
- * @param {{saving?: (save: () => Promise<any>) => Promise<any>, view?: (item: any) => any, isAgain?: boolean}} [how]
+ * @param {ContextRow} context @param {string[]} labels
+ * @param {"context.switch" | "context.archive"} method
+ * @param {WindowParams<"context.switch" | "context.archive">} params
+ * @param {object} [how]
+ * @param {(save: () => Promise<unknown>) => Promise<unknown>} [how.saving]
+ * @param {(item: ContextRow) => ContextRow} [how.view]
+ * @param {boolean} [how.isAgain]
  */
 function parkThrough(context, labels, method, params, {saving = save => save(), view = item => item, isAgain} = {}) {
   const parked = view(context);
@@ -1340,7 +1366,7 @@ function commandEntries() {
       "plug",
       () =>
         finish(async () => {
-          const result = await browser.runtime.sendMessage({bridge: "connect"});
+          const result = await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({bridge: "connect"}));
           if (!result.ok) throw new Error(replyError(result));
         }),
       false,
@@ -1353,7 +1379,7 @@ function commandEntries() {
       "plug",
       () =>
         finish(async () => {
-          const result = await browser.runtime.sendMessage({bridge: "disconnect"});
+          const result = await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({bridge: "disconnect"}));
           if (!result.ok) throw new Error(replyError(result));
         }),
       false,
@@ -3291,7 +3317,7 @@ async function initialize() {
 }
 
 // A park that closes this window closes the palette first, so it does not cover a page's leave prompt.
-browser.runtime.onMessage.addListener(message => {
+browser.runtime.onMessage.addListener((/** @type {Broadcast} */ message) => {
   if (windowId !== undefined && message?.windowClosing === windowId) window.close();
   if (busy && message?.waitingForTabs !== undefined) status.textContent = t("waitingForTabs");
   if (message?.approvalsWaiting !== undefined) showApprovals(message.approvalsWaiting);
@@ -3301,7 +3327,7 @@ $("approvals").onclick = event => {
   if (aimedAt(event, APPROVALS_TARGET)) return openApprovals();
 };
 browser.runtime
-  .sendMessage({approvalScreen: "waiting"})
+  .sendMessage(/** @satisfies {PageMessage} */ ({approvalScreen: "waiting"}))
   .then(reply => showApprovals(reply?.ok ? reply.result : 0))
   .catch(() => {});
 
