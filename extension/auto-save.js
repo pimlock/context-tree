@@ -409,6 +409,8 @@ async function saveOpenContexts(windowIds) {
   const savedByUser = userSavedIds(items);
   const handled = [];
   for (const window of live) {
+    // The window closed while the next ones were read. Its context keeps what it had.
+    if (!savedWindows.has(window.windowId)) continue;
     const context = items[window.contextId];
     const closed = new Set(closedInWindows.get(window.windowId));
     const moved = await tabsMovedFrom(window.windowId);

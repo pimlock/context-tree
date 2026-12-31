@@ -5231,3 +5231,34 @@ test("random work in windows that come back: only pages that are newer are asked
   for (let seed = 1; seed <= (Number(process.env.CT_SEEDS) || 60); seed++) asked += await randomPages(seed);
   assert.ok(asked > 20, `${asked} questions`);
 });
+
+test("a window that closes while an auto-save reads the next one is no error, and the next one is saved", async () => {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs: tree()},
+    trip: {id: "trip", name: "Trip", tabs: [tab("t", null, {active: true})]},
+  };
+  const h = await settled(setup({contexts, live: ["work", "trip"]}));
+  const windows = [windowOf(h, "work"), windowOf(h, "trip")];
+  await open(h, page("new"), {windowId: windows[0]});
+  await open(h, page("more"), {windowId: windows[1]});
+  // The save has read one of the two windows and asks for the tabs of the other one, when the user closes the first.
+  const {query} = h.firefox.browser.tabs;
+  let read;
+  h.firefox.browser.tabs.query = async options => {
+    const asked = windows.includes(options?.windowId) ? options.windowId : undefined;
+    if (asked !== undefined && read !== undefined && read !== asked) {
+      h.firefox.browser.tabs.query = query;
+      await closeWindow(h, read);
+    }
+    read ??= asked;
+    return query(options);
+  };
+  await pass(h, 20000);
+  assert.equal(h.firefox.browser.tabs.query, query, "the window closed during the save");
+  assert.equal(h.firefox.windows.has(read), false);
+  const [closed, left] = read === windows[0] ? ["work", "trip"] : ["trip", "work"];
+  assert.equal(urls(h, left).at(-1), left === "work" ? "new" : "more");
+  // The closed one keeps what it had, as before.
+  assert.equal(urls(h, closed).includes(closed === "work" ? "new" : "more"), false);
+  assert.deepEqual((await h.request("error.list")).result.errors, []);
+});
