@@ -21,6 +21,7 @@ function watchOpenTabs(show, failed = () => {}, {titles = false} = {}) {
   let reading = false;
   let changedMeanwhile = false;
   const errorIcons = new Set();
+  /** @param {number} id @param {browser.tabs._OnUpdatedChangeInfo} change */
   const errorIconChanged = (id, {favIconUrl}) => {
     if (favIconUrl === undefined) return false;
     const shown = String(favIconUrl).startsWith("chrome://global/skin/icons/");

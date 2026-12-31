@@ -113,4 +113,4 @@ const SearchMatch = (() => {
   return {terms, fold, filter, find, namesWords};
 })();
 
-if (typeof module === "object" && module.exports) module.exports = SearchMatch;
+if (typeof module === "object" && module.exports) Object.assign(module.exports, SearchMatch);

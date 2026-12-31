@@ -79,6 +79,7 @@ Or run individual checks by name, e.g. `scripts/test.sh js python`:
 | `js` | `node --test tests/*.js` | Node.js |
 | `js-closing` (opt-in, CI runs it) | `CT_ANIMATED_CLOSES=1 node --test tests/*.js`: a tab that a test closes stays in the strip for a while, as with Firefox's closing animation | Node.js |
 | `jslint` | `biome check --error-on-warnings` | biome |
+| `types` | `node scripts/typecheck/check.mjs`, then its own tests in `tests/typecheck`. Installs the locked TypeScript from `scripts/typecheck` first. See [Type check](#type-check) | Node.js |
 | `python` | `PYTHONPATH=bridge:tests uv run --locked python -m unittest discover -s tests` | Python, uv |
 | `pylint` | `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` | Python, uv |
 | `lint` | `web-ext lint --self-hosted --source-dir extension`, then `scripts/build-listed.sh --check`. Installs the locked web-ext from `scripts/web-ext` first | Node.js |
@@ -93,6 +94,7 @@ All of them come from `mise.toml`.
 [`hk.pkl`](hk.pkl) configures fast staged-file lint and format checks using [hk](https://hk.jdx.dev/) and the pinned tools in `mise.toml`:
 
 - JavaScript: `biome check --error-on-warnings` on staged files covered by `biome.json`
+- Types: `node scripts/typecheck/check.mjs` when a script or page in `extension/`, a script in `chrome/` or the check itself is staged. It checks all of them, in about a second
 - Python: `uv run --locked ruff check` and `uv run --locked ruff format --check` on staged `.py` files
 - Rust: `cargo fmt --check` when `native-rs/` `.rs` files are staged
 
@@ -111,6 +113,35 @@ mise exec -- hk fix          # apply formatting and safe fixes
 ```
 
 To skip the hook for a single commit, run `HK=0 git commit` (or `git commit --no-verify`).
+
+### Type check
+
+`node scripts/typecheck/check.mjs` checks every script in `extension/` with TypeScript (`allowJs`, `checkJs`, `noEmit`, without `strict`). Nothing is built: the extension ships the same plain files. The first run installs the locked TypeScript into `scripts/typecheck/node_modules`, and so does the first one after its lockfile changed.
+
+```sh
+node scripts/typecheck/check.mjs           # everything
+node scripts/typecheck/check.mjs sidebar   # one project
+node scripts/typecheck/check.mjs --list    # the projects and their scripts
+```
+
+- **Projects.** Scripts that load together share one global scope, so each place that loads scripts is a project of its own: the background, from `background.scripts` in `manifest.json`, and each page, from its script tags. A script that several of them load is checked in each. A name that a page's script uses has to come from a script of that page: `contextTreeError` is an error in the sidebar, which does not load `errors.js`, also inside a function that the sidebar never calls. Move such a function to a script that only the background loads, or load what it needs. The scripts that the Chrome build puts in the place of one in `extension/` (`chrome/site-icons.js` and the like) are checked in a second copy of each project that loads one, named `chrome-…`.
+- **A new script** is checked once the manifest or a page loads it, and the check fails for a script that nothing loads. Where TypeScript cannot tell a type, say it in JSDoc on the function: `/** @param {TreeTab} tab */`. A parameter that is taken apart, as in `function place({tabId, targetId})`, requires every one of its fields from each caller, unless a `@param` says which are optional. Give a `@param` to each parameter before it too, as they are matched by position then.
+- **Shapes that cross files** are in `scripts/typecheck/types/shapes.d.ts`: `TabNode`, `TreeTab`, `SavedTab`, `SavedContext`, `GroupRecord`, `Reply` and a few more. `readTabNode()`, `windowTree()` and `contexts()` in the background return them, so a misspelled field is an error. Add a field there when a script starts to rely on it. `MethodResults` says what a page's `call("tree.get")` gives; the result of a method that it lacks is `any`. What only one page has goes in `scripts/typecheck/types/<project>/`. Declarations never go in `extension/`, where they would ship.
+- **Elements.** `$("filter")` and `document.getElementById("filter")` have the type of the tag with that ID in the page's HTML, so `.value` needs an `<input id="filter">` there. For an element that is found another way, say what it is: `/** @type {HTMLElement} */ (menu.querySelector("button"))`. A handler that reads `event.target` as an element takes `/** @type {ElementEvent<MouseEvent>} */ event`. Biome's formatter moves a cast that is the first thing inside parentheses to the whole of their content, so don't start a parenthesis with one.
+- **An API that Firefox has and the types don't.** The types of `browser` come from `@types/firefox-webext-browser`, which lags behind Firefox. Declare what is missing in `scripts/typecheck/types/firefox.d.ts`, in the namespace or interface that Firefox documents it in, with the Firefox version, and take it out when an update of the package brings it:
+
+  ```ts
+  declare namespace browser.tabs {
+    interface Tab {
+      /** The split view the tab is in. Firefox 149. */
+      splitViewId?: number;
+    }
+  }
+  ```
+
+  What only the Chrome build's shim adds to `browser` goes in `chrome-build.d.ts` beside it.
+- **Turning the check off.** `@ts-nocheck` and `@ts-ignore` fail the check, in a line comment and in a block comment. `// @ts-expect-error` needs its reason on the same line, and is for what TypeScript cannot follow, such as booleans that subtract in a sort. It is never for a name that TypeScript cannot find. The check prints how many there are.
+- **Not checked.** `strict` is off, so a parameter without a type is `any`, and `null` and `undefined` pass for everything. The scripts that only the Chrome build has (`chrome/compat.js`, `chrome/session-copy.js`) are not checked, as they need the types of Chrome's own API. Nor are `tests/` and `scripts/`.
 
 ### The native host (`context-tree`)
 
@@ -182,7 +213,7 @@ GitHub Actions runs the default checks on every push to `main` and every pull re
 
 ### Architecture & testing notes
 
-- **JavaScript lint and format**: Biome checks the JavaScript in `extension/`, `scripts/` and `tests/`, using `biome.json`. When `jslint` fails, it prints the command that applies formatting and safe fixes. Extension scripts share globals across files, which Biome cannot see. When a script starts using a function or constant from another file, add the name to `globals` in the background or page override. If Biome reports a shared function as unused in the file that declares it, add that file to the last override. `tests/test_biome_config.js` fails when a listed global no longer exists.
+- **JavaScript lint and format**: Biome checks the JavaScript in `extension/`, `scripts/` and `tests/`, using `biome.json`. When `jslint` fails, it prints the command that applies formatting and safe fixes. Extension scripts share globals across files, which Biome cannot see, so in `extension/` it does not look for undeclared names. The [type check](#type-check) does that, for each place that loads scripts on its own. If Biome reports a shared function as unused in the file that declares it, add that file to the last override.
 - **Python dependencies**: Python is left for the Sidebery importer and the tests. `uv run` installs the `dev` dependency group from `pyproject.toml` (`lz4`, `jsonschema`, `ruff`, `mypy`) into `.venv`. `bridge/sidebery.py` keeps its dependency in a PEP 723 header, so `uv run bridge/sidebery.py` runs in an isolated environment.
 - **JavaScript test harness**: Tests load the extension's plain scripts into a Node `vm` context without launching Firefox. `tests/helpers/firefox.js` provides the simulated WebExtensions browser (`createFirefox`) and loads background scripts in `manifest.json` order (`loadBackground`). Test behavior through the public entry points (`request()` for the internal API, `tests/helpers/native.js` for the local API, and captured browser events). Page scripts load via `loadScript` with only the globals they need.
 - **Fixtures**: Tests use synthetic Firefox session records. Keep real browser archives and converted files outside the repository.
@@ -324,3 +355,5 @@ To update a lockfile by hand, use `uv lock --upgrade`, or `cargo update` in `nat
 ```sh
 npm --prefix scripts/web-ext update --package-lock-only --before "$(node -p 'new Date(Date.now() - 7 * 864e5).toISOString()')"
 ```
+
+The same goes for `scripts/typecheck`, which has TypeScript and the types of Firefox's API for the [type check](#type-check).

@@ -56,7 +56,12 @@ async function renderEvents() {
   if (!reply.ok) throw new Error(replyError(reply));
   const entries = reply.result;
   clearTimeout(eventsExpiry);
-  const expanded = new Map([...document.getElementById("events-list").children].map(row => [row.id, row.open]));
+  const expanded = new Map(
+    [...document.getElementById("events-list").children].map((/** @type {HTMLDetailsElement} */ row) => [
+      row.id,
+      row.open,
+    ]),
+  );
   const labels = {
     approved: t("eventsStateApproved"),
     running: t("eventsStateRunning"),

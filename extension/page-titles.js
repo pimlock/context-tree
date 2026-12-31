@@ -33,6 +33,7 @@ function isAddressTitle(title, url) {
 // two error titles, and only then the error page's icon, so the titles since the address were not the page's. A tab that
 // crashes shows the address and then Firefox's title, without an icon and without loading. A page can do the same with
 // its own titles, so only one title is ignored: a crashed tab has no other.
+/** @param {browser.tabs.Tab} tab */
 function rememberPageTitle({id, url, title: shown, favIconUrl: icon, status, discarded}) {
   if (!/^https?:/.test(url)) return;
   const known = pageTitles.get(id);

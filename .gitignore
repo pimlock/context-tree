@@ -8,6 +8,7 @@ dist/
 .ruff_cache/
 docs/node_modules/
 scripts/web-ext/node_modules/
+scripts/typecheck/node_modules/
 docs/dist/
 docs/.astro/
 tests/e2e/node_modules/

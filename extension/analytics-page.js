@@ -1,5 +1,6 @@
 "use strict";
 
+/** @type {typeof document.getElementById} */
 const $ = id => document.getElementById(id);
 const dayFormat = new Intl.DateTimeFormat(uiLanguage, {month: "short", day: "numeric"});
 let analyticsRevision = 0;
@@ -36,7 +37,7 @@ async function refreshAnalytics() {
         totals.set(action, (totals.get(action) ?? 0) + count);
         total += count;
       }
-      return [dayFormat.format(date), total];
+      return /** @type {[string, number]} */ ([dayFormat.format(date), total]);
     });
     const ranked = Array.from(totals, ([action, count]) => [t(ANALYTICS_ACTIONS.get(action)), count]).sort(
       ([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b, uiLanguage),
@@ -52,6 +53,7 @@ async function refreshAnalytics() {
     $("analytics-results").hidden = false;
     clearTimeout(midnightRefresh);
     const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    // @ts-expect-error dates subtract as their times
     midnightRefresh = setTimeout(refreshAnalytics, tomorrow - today);
   } catch {
     if (revision !== analyticsRevision) return;

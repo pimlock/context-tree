@@ -52,6 +52,7 @@ function issueTags(note) {
   return [...new Set([...matches].map(match => Number(match[1])))];
 }
 
+/** @returns {Promise<Reply>} */
 function reviewResult(callback) {
   return serialize(async () => {
     try {

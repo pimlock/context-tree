@@ -17,6 +17,7 @@ function toolName(name = "") {
 
 const DataConsent = {
   // What paired tools can read: tab addresses with their times, and tab titles and notes. The manifest offers the same.
+  /** @type {browser._manifest.OptionalDataCollectionPermission[]} */
   types: ["browsingActivity", "websiteContent"],
   // Stored once the user was asked: {refused: whether the last answer in Firefox was no, askedBy: the name of the tool
   // whose request opened Settings}.
@@ -79,22 +80,3 @@ const DataConsent = {
     await browser.windows.update(open.windowId, {focused: true});
   },
 };
-
-let askingForData;
-
-// Every request that can return a client's data passes here before it runs, and again before its answer leaves.
-async function requireDataConsent(clientName) {
-  if (await DataConsent.allowed()) return;
-  askingForData ??= DataConsent.askOnce(clientName)
-    .catch(() => {})
-    .finally(() => {
-      askingForData = undefined;
-    });
-  throw contextTreeError("dataNotAllowed");
-}
-
-// Runs a client's request with that check on both sides.
-async function withDataConsent(run, clientName) {
-  await requireDataConsent(clientName);
-  return Promise.resolve(run()).finally(() => requireDataConsent(clientName));
-}

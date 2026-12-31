@@ -126,4 +126,4 @@ const SchemaCheck = (() => {
   return {KEYWORDS, canonical, errors};
 })();
 
-if (typeof module === "object" && module.exports) module.exports = SchemaCheck;
+if (typeof module === "object" && module.exports) Object.assign(module.exports, SchemaCheck);

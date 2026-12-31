@@ -3,6 +3,7 @@
 // The Archive page: archived contexts, newest first, with one search over their names and notes and their tabs' titles,
 // addresses and notes. Needs i18n.js and search-match.js.
 
+/** @type {typeof document.getElementById} */
 const $ = id => document.getElementById(id);
 const search = $("archive-search");
 let archive = [];

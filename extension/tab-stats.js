@@ -71,6 +71,7 @@ function rankedCounts(names) {
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
   return Array.from(counts, ([name, count]) => ({name, count})).sort(
     (a, b) =>
+      // @ts-expect-error booleans subtract as 0 and 1
       b.count - a.count || (a.name === null) - (b.name === null) || String(a.name).localeCompare(String(b.name)),
   );
 }
