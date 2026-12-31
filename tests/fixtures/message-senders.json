@@ -1,0 +1,1504 @@
+{
+  "approvalScreen: open": {
+    "ok: {} (changed: popups 1)": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "fails: apiVersion": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "approvalScreen: waiting": {
+    "ok: {\"result\":0}": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "fails: apiVersion": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "stableIdOf": {
+    "gives \"one\"": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "fails: apiVersion": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "actionSettings: history": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "ok: {\"result\":[]}": [
+      "events.html",
+      "options.html",
+      "options.html#approval-screen",
+      "events.html#latest"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "actionSettings: window-status": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":null}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: approve-window": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{}} (changed: window true)": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: revoke-window": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: windowChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: policy": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{\"enabled\":false,\"id\":null,\"enabledAt\":null}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: set-policy on": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{}} (changed: policy true)": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: set-policy off": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: status": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{\"approvesEverything\":false,\"clients\":[],\"actions\":[],\"contexts\":[{\"id\":\"a\",\"name\":\"A\"}]}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: approve-action": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: cannotApprove": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: reject-action": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: apiActionNotFound": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: approve-pairing": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: clientChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: reject-pairing": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: clientChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: update-client": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: clientChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: revoke-client": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: clientChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "bridge: connect": {
+    "fails: Native messaging is unavailable in tests. (changed: bridge true)": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "bridge: disconnect": {
+    "ok: {} (changed: bridge false)": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "bridge: status": {
+    "ok: {\"connected\":false,\"bridge\":{\"state\":\"off\"}}": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "request that reads": {
+    "ok: {\"result\":[{\"id\":1,\"focused\":false,\"contextId\":\"a\"}]}": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "request that changes a tab": {
+    "ok: {\"result\":{}} (changed: folded true)": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "approvalScreen: another word": {
+    "fails: apiVersion": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "stableIdOf: a text": {
+    "fails: apiVersion": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "actionSettings: another word": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: requestChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: true": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: requestChanged": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: another word": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "fails: unknownReviewAction": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "bridge: another word": {
+    "fails: apiVersion": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "request for another method": {
+    "fails: unknownMethod": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "request of another version": {
+    "fails: apiVersion": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "an empty message": {
+    "fails: apiVersion": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "no message": {
+    "fails: Cannot destructure property 'v'": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "a text": {
+    "fails: apiVersion": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "approvalScreen: open, and apiSettings: approve-action": {
+    "ok: {} (changed: popups 1)": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "fails: approveInSettings": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "approvalScreen: waiting, and actionSettings: set-policy on": {
+    "ok: {\"result\":0}": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "fails: approveInSettings": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "approvalScreen: open, and a request": {
+    "ok: {} (changed: popups 1)": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "ok: {\"result\":{}} (changed: folded true)": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "stableIdOf, and apiSettings: approve-action": {
+    "gives \"one\"": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "fails: approveInSettings": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "stableIdOf, and a request": {
+    "gives \"one\"": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "events.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html#latest",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log"
+    ],
+    "ok: {\"result\":{}} (changed: folded true)": [
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "actionSettings: history, and apiSettings: approve-action": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "ok: {\"result\":[]}": [
+      "events.html",
+      "options.html",
+      "options.html#approval-screen",
+      "events.html#latest"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "actionSettings: history, and a request": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "ok: {\"result\":[]}": [
+      "events.html",
+      "options.html",
+      "options.html#approval-screen",
+      "events.html#latest"
+    ],
+    "fails: eventLogReadOnly": [
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  },
+  "actionSettings: policy, and apiSettings: approve-action": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{\"enabled\":false,\"id\":null,\"enabledAt\":null}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "actionSettings: policy, and bridge: connect": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{\"enabled\":false,\"id\":null,\"enabledAt\":null}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: status, and a request": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{\"approvesEverything\":false,\"clients\":[],\"actions\":[],\"contexts\":[{\"id\":\"a\",\"name\":\"A\"}]}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "apiSettings: status, and bridge: status": {
+    "fails: approveInSettings": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ],
+    "ok: {\"result\":{\"approvesEverything\":false,\"clients\":[],\"actions\":[],\"contexts\":[{\"id\":\"a\",\"name\":\"A\"}]}}": [
+      "options.html",
+      "options.html#approval-screen"
+    ]
+  },
+  "bridge: status, and a request": {
+    "ok: {\"connected\":false,\"bridge\":{\"state\":\"off\"}}": [
+      "analytics.html",
+      "archive.html",
+      "contexts.html",
+      "group.html",
+      "options.html",
+      "placeholder.html",
+      "sidebar.html",
+      "tabs.html",
+      "options.html#approval-screen",
+      "options.html?a=1#approval-screen",
+      "events.html?a=1",
+      "sidebar.html#options.html",
+      "the extension, without an address",
+      "the extension, on a website",
+      "the extension, on another add-on's Settings",
+      "the extension, on another add-on's event log",
+      "another add-on, as options.html",
+      "another add-on, as sidebar.html",
+      "another add-on, on its own page",
+      "another add-on, without an address",
+      "no ID, as options.html",
+      "no ID and no address"
+    ],
+    "fails: eventLogReadOnly": [
+      "events.html",
+      "events.html#latest",
+      "another add-on, as events.html",
+      "no ID, as events.html"
+    ]
+  }
+}
