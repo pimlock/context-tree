@@ -136,7 +136,7 @@ async function moveOldContexts(index, old) {
   const isMoved = index?.moved === digest;
   const entries = isPlainObject(old) ? Object.entries(old) : [];
   const known = index ? await readStoredContexts(index.ids) : {};
-  const freeName = freeNames(Object.values(known).flatMap(({name}) => (typeof name === "string" ? [name] : [])));
+  const freeName = freeNames(Object.values(known).flatMap(item => (typeof item?.name === "string" ? [item.name] : [])));
   const named = context => (typeof context.name === "string" ? freeName(context.name) : context.name);
   const values = {};
   const ids = [...(index?.ids ?? [])];
