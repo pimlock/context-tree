@@ -10,6 +10,7 @@ import {join, resolve} from "node:path";
 import puppeteer from "puppeteer-core";
 import {refuseOnMac} from "../e2e/guard.mjs";
 import {paletteLoaded} from "../e2e/palette.mjs";
+import {workerReports} from "./worker-reports.mjs";
 
 export const EXTENSION_ID = "dlnnjcldaipfcbliieliajbkgbbkhfpb";
 const BINARY = resolve(import.meta.dirname, "../../native-rs/target/release/context-tree");
@@ -71,7 +72,8 @@ function nativeHost(userDataDir, root) {
 }
 
 // attachWorker: false leaves the service worker alone, as DevTools attached to it stops Chrome from stopping and
-// restarting it normally; its console errors are then not collected.
+// restarting it normally. Its console is then not read, so of its errors the run has only those that it reported
+// (error.list), and none that it did not catch.
 // keepWelcome: true leaves the Getting started page open, which a fresh install opens; ctx.welcome is that page.
 // args: more switches for Chromium. plain: true hides its bars about switches and about being automated.
 // locale: the language whose messages `extensionDir` has as its default ones, for ctx.locale.
@@ -120,17 +122,63 @@ export async function launch({
   const pages = await startPageServer();
   const base = `chrome-extension://${EXTENSION_ID}/`;
   const consoleErrors = [];
+  const expectedErrors = [];
+  const reports = workerReports(consoleErrors);
   const steps = [];
   let shotIndex = 0;
   mkdirSync(outDir, {recursive: true});
 
-  const watch = (page, label) => {
-    page.on("console", message => {
-      if (message.type() === "error") consoleErrors.push(`[${label}] ${message.text()}`);
+  // Records what a page or a worker logs with console.error, and its uncaught errors and unhandled rejections, each
+  // once: `[page] message`, as the Firefox harness writes them. A page of the extension has its address now as `page`,
+  // without the extension's own start, and the worker "background script".
+  const watched = new WeakSet();
+  // Those that can still log.
+  const open = new Set();
+  const watch = (source, label) => {
+    if (watched.has(source)) return source;
+    watched.add(source);
+    open.add(source);
+    const from = () => {
+      if (label) return label;
+      const url = source.url();
+      return url.startsWith(base) ? url.slice(base.length) : url;
+    };
+    source.on("console", message => {
+      if (message.type() === "error") consoleErrors.push(`[${from()}] ${message.text()}`);
     });
-    page.on("pageerror", error => consoleErrors.push(`[${label}] uncaught: ${error.message}`));
-    return page;
+    source.on("exception", exception => {
+      // Chrome's own words, "Uncaught" or "Uncaught (in promise)", say which of the two it is. They are also before the
+      // error in its text, when the code that failed is the scenario's.
+      const words = exception._rawExceptionDetails?.()?.text ?? exception.text();
+      const kind = words.startsWith("Uncaught (in promise)") ? "unhandled rejection" : "uncaught";
+      consoleErrors.push(`[${from()}] ${kind}: ${exception.text().replace(/^Uncaught (\(in promise\) )?/, "")}`);
+    });
+    source.once("close", () => open.delete(source));
+    return source;
   };
+
+  // Every page and worker of the extension is watched, also the ones that the extension opens or Chrome starts itself.
+  const finding = new Set();
+  const watchTarget = target => {
+    if (!target.url().startsWith(base)) return;
+    const isWorker = target.type() === "service_worker";
+    if (isWorker ? !attachWorker : !["page", "other"].includes(target.type())) return;
+    // For a tab, asPage() would make a second page, besides the one that Puppeteer gives everyone else. The toolbar
+    // popup and the side panel have none until asPage() makes it.
+    const source = isWorker ? target.worker() : target.page().then(page => page ?? target.asPage());
+    const watching = source
+      .then(found => found && watch(found, isWorker ? "background script" : undefined))
+      // The page can be gone already.
+      .catch(() => {})
+      .finally(() => finding.delete(watching));
+    finding.add(watching);
+  };
+  const watchTargets = () => {
+    browser.on("targetcreated", watchTarget);
+    browser.on("targetchanged", watchTarget);
+    for (const target of browser.targets()) watchTarget(target);
+  };
+  watchTargets();
 
   let worker = null;
   if (attachWorker) {
@@ -138,17 +186,12 @@ export async function launch({
       target => target.type() === "service_worker" && target.url().startsWith(base),
       {timeout: 15000},
     );
-    worker = await workerTarget.worker();
-    worker.on("console", message => {
-      if (message.type() === "error") consoleErrors.push(`[service worker] ${message.text()}`);
-    });
-    worker.on("error", error => consoleErrors.push(`[service worker] uncaught: ${error.message}`));
+    worker = watch(await workerTarget.worker(), "background script");
   }
 
   const findPage = async (predicate, timeout = 10000) => {
     const target = await browser.waitForTarget(target => predicate(target.url()), {timeout});
-    const page = await target.asPage();
-    return watch(page, target.url().replace(base, ""));
+    return watch(await target.asPage());
   };
 
   const welcome = await findPage(url => url === `${base}options.html#welcome`);
@@ -163,7 +206,66 @@ export async function launch({
     base,
     locale,
     assert,
+    /**
+     * `console.error`, uncaught errors and unhandled rejections: `[page] message`, from the extension's own pages and
+     * its service worker, which is "background script" as in Firefox, and from the web pages openTab opened.
+     */
     consoleErrors,
+
+    /**
+     * Names errors this scenario causes on purpose, each exactly as in consoleErrors. The run fails on every error that
+     * is not expected, and on every expected one that did not happen.
+     */
+    expectErrors: (...messages) => expectedErrors.push(...messages),
+    expectedErrors,
+
+    /** Waits until consoleErrors has every error that a page or the worker has logged so far. */
+    async flushConsoleErrors() {
+      await Promise.all(finding);
+      // Chrome sends what a page logged before its answer to a later question. A page that does not answer is gone, or
+      // waits for an answer itself.
+      const answers = [...open].map(source =>
+        Promise.race([source.evaluate(() => true), sleep(2000)])
+          .catch(() => false)
+          .then(answered => answered || open.delete(source)),
+      );
+      await Promise.all(answers);
+    },
+
+    /**
+     * The errors that the worker reported since it started, as it answers error.list: `{total, errors}`. Asked from
+     * `from` or another page of the extension that is open, or else from a new one, unless `opensPage` is false.
+     */
+    async reportedErrors({from, opensPage = true} = {}) {
+      const ask = page => page.evaluate(() => browser.runtime.sendMessage({v: 1, method: "error.list"}));
+      // Not browser.pages(), which waits for an answer from every tab, also from one whose site does not answer.
+      const others = [...open].filter(page => page !== from && "isClosed" in page && page.url().startsWith(base));
+      let reply;
+      for (const page of from ? [from, ...others] : others) {
+        // The page can be closing, or still loading.
+        reply = await ask(page).catch(() => undefined);
+        if (reply) break;
+      }
+      if (!reply) {
+        if (!opensPage) throw new Error("No open page of the extension says what the worker reported. Keep one open.");
+        const page = await session.openExtensionPage("analytics.html");
+        reply = await ask(page);
+        await page.close();
+      }
+      if (reply.ok) return reply.result;
+      throw new Error(`error.list: ${reply.error}`);
+    },
+
+    /**
+     * Adds to consoleErrors what the worker reported and the console did not show, and returns the worker's list. The
+     * list is in the worker's memory, so the run reads it at its end, and right before it stops a worker.
+     */
+    async addReportedErrors(options) {
+      const reported = await session.reportedErrors(options);
+      await session.flushConsoleErrors();
+      reports.add(reported);
+      return reported;
+    },
     steps,
     outDir,
     url: path => base + path.replace(/^\//, ""),
@@ -184,7 +286,7 @@ export async function launch({
     },
 
     async openExtensionPage(path, {width, height} = {}) {
-      const page = watch(await browser.newPage(), path);
+      const page = watch(await browser.newPage());
       if (width && height) await page.setViewport({width, height});
       await page.goto(session.url(path), {waitUntil: "load"});
       return page;
@@ -274,20 +376,29 @@ export async function launch({
       return "";
     },
 
-    /** Stops the extension's service worker, as Chrome does after 30 s idle; the next event starts it again. */
+    /**
+     * Stops the extension's service worker, as Chrome does after 30 s idle; the next event starts it again. What the
+     * worker reported until now is added to consoleErrors first, as its list goes with it.
+     */
     async stopServiceWorker(page) {
+      // A new tab to ask from would be one more tab for the scenario.
+      await session.addReportedErrors({from: page, opensPage: false});
       const cdp = await page.createCDPSession();
       await cdp.send("ServiceWorker.enable");
       await cdp.send("ServiceWorker.stopAllWorkers");
       await cdp.detach();
+      reports.stopped();
     },
 
     /**
      * Quits Chromium, starts it again with the same profile and opens an extension page. Only for a scenario with
      * attachWorker: false. `restore` brings the open windows back, as "Continue where you left off" does.
-     * With `crash`, Chromium is killed instead, and the windows come back as after a click on Restore.
+     * With `crash`, Chromium is killed instead, and the windows come back as after a click on Restore. What the worker
+     * reported until now is added to consoleErrors first.
      */
     async restart(path, {restore = false, crash = false} = {}) {
+      await session.addReportedErrors({opensPage: false});
+      reports.stopped();
       if (crash) {
         const child = browser.process();
         const gone = new Promise(done => child.once("exit", done));
@@ -298,9 +409,11 @@ export async function launch({
         preferences.profile.exit_type = "Normal";
         writeFileSync(file, JSON.stringify(preferences));
       } else await browser.close();
+      open.clear();
       browser = await start(restore ? {fromStart: true, flags: ["--restore-last-session"]} : {});
       session.browser = browser;
-      const page = watch(await browser.newPage(), path);
+      watchTargets();
+      const page = watch(await browser.newPage());
       // Until Chromium has loaded the extension, it blocks its pages. A second tab would end up among the closed ones.
       for (let attempt = 1; ; attempt += 1) {
         try {

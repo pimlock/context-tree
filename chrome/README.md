@@ -142,6 +142,21 @@ adds `screen()` (a capture of the whole X screen), `xkey()` (real key presses), 
 `stopServiceWorker()` and `restart()`. A scenario can export `launchOptions = {attachWorker: false}` to keep DevTools off the worker.
 DevTools attached to the worker stops Chrome from restarting it.
 
+A run fails on an error that its scenario did not name with `ctx.expectErrors`, as in the Firefox harness, and on a
+named one that did not happen. `ctx.consoleErrors` has these lines, each once:
+
+- `console.error`, uncaught errors and unhandled rejections of every page of the extension, also the toolbar popup, the
+  side panel and the pages that the extension opens itself: `[sidebar.html] …`, `[options.html#tools] uncaught: TypeError: …`.
+- The same for the service worker, as `[background script] …`, the name it has in the Firefox harness, so that one
+  scenario can name a line for both browsers.
+- What the worker reported as unexpected (`error.list`) and the console did not show, as
+  `[background script] Context Tree: <where>: <error>`.
+
+The worker keeps its reports only in memory, so the list ends with the worker. The run reads it as it ends, and
+`stopServiceWorker()` and `restart()` read it before they stop the worker, so a report from before such a stop counts.
+With `attachWorker: false` the worker's console is not read. Such a run then misses an error that the worker did not
+catch, and a report from before Chrome stopped the worker by itself, after 30 seconds without work.
+
 | Scenario | Covers |
 | --- | --- |
 | `firefox-smoke` | sidebar rename, filter keyboard, palette search, light/dark |
@@ -151,6 +166,7 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `firefox-undo-keeps-history` | Ctrl+Z after closing one tab: history, name, note, place and group come back |
 | `firefox-reopen-keeps-page` | Ctrl+Z brings a tab back with its typed text and scroll position, and it does not count as viewed |
 | `firefox-bridge-v3` | native messaging: pair, read, apply with approval, auto-approval, open parked, Alfred |
+| `extension-errors` | the run's list of errors has each error of a page, the popup and the worker once, and what the worker reported |
 | `refusals` | what `compat.js` refuses shows in the page's language (`--locale pl`), and the worker reports none of it |
 | `host-not-found` | Settings' help when Chrome finds no host, or one that does not allow the extension, and when the host fails; when the extension is too old for the host, it names Chrome's extensions page; `setup --browser chromium` connects it, and `doctor` names Chromium |
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
