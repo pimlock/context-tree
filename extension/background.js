@@ -1644,7 +1644,7 @@ async function dispatch({v, method, params = {}} = {}) {
       try {
         await browser.sessions.setWindowValue(created.id, WINDOW_KEY, context.id);
         const [start, ...others] = await windowTree(created.id);
-        if (!others.length && isBlankTab(start)) {
+        if (start && !others.length && isBlankTab(start)) {
           await browser.sessions.setWindowValue(created.id, BLANK_TAB_KEY, start.id);
         }
         const {snapshot} = await capture(context, created.id);
@@ -1847,6 +1847,8 @@ function request(message) {
       );
       return {ok: true, result};
     } catch (error) {
+      // An error with a code is an answer. Any other one is ours, or the browser's, and the page gets it all the same.
+      if (!isRefusal(error) && !isGoneError(error)) reportError(`request ${message?.method}`, error);
       return errorReply(error);
     }
   });
@@ -2286,7 +2288,12 @@ function recordTabUse(windowId, tabId, lastUsedAt = Date.now()) {
     }
     if (!window.focused) return;
     const tab =
-      tabId === undefined ? (await browser.tabs.query({windowId, active: true}))[0] : await browser.tabs.get(tabId);
+      tabId === undefined
+        ? (await browser.tabs.query({windowId, active: true}))[0]
+        : // Firefox has no answer for a tab that is on its way to a new window.
+          await browser.tabs.get(tabId).catch(error => {
+            if (!isFirefoxFailure(error)) throw error;
+          });
     if (!tab || tab.windowId !== windowId || reopenedUnseen.has(tab.id)) return;
     let node = await readTabNode(tab);
     if (!node?.id) node = (await windowTree(windowId)).find(item => item.tabId === tab.id);
@@ -2374,7 +2381,10 @@ browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
 });
 browser.tabs.onAttached.addListener(tabId => {
   tabGroupIds.delete(tabId);
-  browser.tabs.get(tabId).then(noteTabGroup, reportUnlessGone("tabs.onAttached"));
+  // Firefox has no answer while windows.create({tabId}) moves the tab.
+  browser.tabs.get(tabId).then(noteTabGroup, error => {
+    if (!isFirefoxFailure(error)) reportUnlessGone("tabs.onAttached")(error);
+  });
 });
 browser.tabs.onUpdated.addListener(
   (tabId, changes, tab) => {

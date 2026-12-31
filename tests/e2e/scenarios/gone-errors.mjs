@@ -75,6 +75,27 @@ export default async function goneErrors(ctx) {
     "tabs.query": {value: 0},
   });
 
+  // Firefox 163 has no answer to tabs.get while windows.create({tabId}) moves the tab: "An unexpected error occurred",
+  // its text for any failure of its own code. The background asks then too (tabs.onAttached), and reports nothing.
+  const moved = await page.evaluate(async () => {
+    const tab = await browser.tabs.create({url: "about:blank", active: false});
+    const answers = [];
+    const ask = id =>
+      browser.tabs.get(id).then(
+        () => answers.push("answered"),
+        error => answers.push(error.message),
+      );
+    browser.tabs.onAttached.addListener(ask);
+    const {id} = await browser.windows.create({tabId: tab.id});
+    await new Promise(done => setTimeout(done, 500));
+    browser.tabs.onAttached.removeListener(ask);
+    await browser.windows.remove(id);
+    return answers;
+  });
+  ctx.log("tabs.get in tabs.onAttached", moved);
+  assert.equal(moved.length, 1);
+  assert.deepEqual(await ctx.reportedErrors(), {total: 0, errors: []});
+
   // The background tells its pages what changed, also when none is open: Firefox opened the sidebar when it installed
   // the extension, so that closes too. The code runs in the background's own page, since this one closes first.
   await page.evaluate(() => {

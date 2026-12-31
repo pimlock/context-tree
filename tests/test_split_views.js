@@ -341,6 +341,7 @@ test("a move of a large branch that fails or loses a tab half-way brings every t
         hasFailed = true;
         return true;
       };
+      background.expectReports("request tab.move: Error: Simulated tabsMove failure");
     }
     const params = {windowId, tabIds: ["b0"], includeDescendants: true, targetWindowId: otherId};
     const reply = await background.request("tab.move", params);
@@ -419,6 +420,7 @@ test("a move that fails brings both tabs back together", async () => {
   });
   firefox.fault.storageSet = values => "contexts.v1" in values;
   background.allowReports(LATER_SAVE);
+  background.expectReports("request tab.move: Error: Simulated storageSet failure");
   const reply = await background.request("tab.move", {windowId, tabIds: ["b"], contextId: "trip"});
   assert.equal(reply.ok, false);
   assert.equal(strip(), "a [b c] d e f");

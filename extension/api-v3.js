@@ -583,7 +583,7 @@ async function contextRevision(tabs, note = "") {
 
 // For a context of a batch that may be deleted or archived by now: null then.
 const unlessContextGone = where => error =>
-  error.code === "contextNotFound" ? null : reportUnlessGone(where, null)(error);
+  error?.code === "contextNotFound" ? null : reportUnlessGone(where, null)(error);
 
 // The touched contexts whose touched tabs or context note changed since the batch was submitted, with their current revision.
 async function changedContexts(record) {
@@ -999,9 +999,10 @@ async function cancelForDisconnect(ticket) {
   if (!ticket?.actionId) return;
   const record = await apiAction(ticket.actionId);
   if (record?.onDisconnect === "cancel" && actionState(record) === "pending") {
-    await serialize(() => endApiAction(record.id, "cancelled", record.clientId)).catch(
-      reportUnlessGone("cancelForDisconnect"),
-    );
+    // The user can have answered the batch meanwhile, and then it can't be cancelled.
+    await serialize(() => endApiAction(record.id, "cancelled", record.clientId)).catch(error => {
+      if (!isRefusal(error)) reportUnlessGone("cancelForDisconnect")(error);
+    });
   }
 }
 
@@ -1265,8 +1266,7 @@ async function settingsLimit({apiSettings: action, clientId, scopes, autoApprove
     const allowed = clientScopes(scopes, await contexts(), target.scopes);
     return {scopes: allowed, autoApprove: clientAutoApprove(autoApprove, allowed)};
   } catch (error) {
-    // An error with a code is a refusal.
-    if (!error.code) reportError("settingsLimit", error);
+    if (!isRefusal(error)) reportError("settingsLimit", error);
     return null;
   }
 }

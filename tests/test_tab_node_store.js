@@ -773,6 +773,7 @@ test("a failed fold through the API leaves the next refresh showing the stored s
   const h = loadBackground(firefox);
   await h.idle();
   firefox.fault.setTabValue = () => true;
+  h.expectReports("request tab.fold: Error: Simulated setTabValue failure");
   assert.equal((await h.request("tab.fold", {windowId, tabId: "a", folded: true})).ok, false);
   firefox.fault.setTabValue = null;
   const [row] = (await h.request("tree.get", {windowId})).result;

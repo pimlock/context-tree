@@ -260,9 +260,14 @@ function errorReply(error) {
   };
 }
 
+// Whether the error is one of the above: something that Context Tree refuses on purpose, with a text for whoever asked.
+function isRefusal(error) {
+  return typeof error?.code === "string" && Object.hasOwn(ERROR_MESSAGES, error.code);
+}
+
 // What Firefox and Chrome answer when a tab, a window, a group, a container or a closed tab's entry is gone, when no page
-// listens, or when the browser is busy with the tab. Such a call can fail at any moment, and the background goes on. Any
-// other message is reported. tests/test_background_errors.js has the place of each in the browsers' code.
+// listens, or when the user is dragging a tab. Such a call can fail at any moment, and the background goes on. Any other
+// message is reported. tests/test_background_errors.js has the place of each in the browsers' code.
 const GONE_ERRORS = [
   /^Invalid tab ID: -?\d+$/,
   /^Invalid window ID: -?\d+$/,
@@ -271,17 +276,21 @@ const GONE_ERRORS = [
   /^Could not restore object using sessionId \S+\.$/,
   /^Could not find closed (tab|window) using sessionId \S+\.$/,
   /^Invalid contextual identity: \S+$/,
-  // Firefox's own code failed. It does for a tab that is on its way to a new window.
-  /^An unexpected error occurred$/,
   /^No (tab|window) with id: -?\d+\.$/,
   /^Tabs cannot be edited right now \(user may be dragging a tab\)\.$/,
   /^Invalid session id: "[^"]*"\.$/,
 ];
 
+// Also our own word for a window that closed while a save compared it (isCurrentWindow, captureChange).
 function isGoneError(error) {
   const message = error?.message;
+  if (error?.code === "windowNotFound") return true;
   return typeof message === "string" && GONE_ERRORS.some(pattern => pattern.test(message));
 }
+
+// What Firefox answers when its own code fails, whatever the reason: also for a storage that is broken. So it counts
+// only where it is known to come: tabs.get has it for a tab that is on its way to a new window.
+const isFirefoxFailure = error => error?.message === "An unexpected error occurred";
 
 const REPORTED_ERROR_LIMIT = 50;
 // The newest errors that the background did not expect. Only in memory: an error can hold an address or a title.
@@ -291,7 +300,8 @@ let reportedErrorCount = 0;
 // `where` says in a few words what failed.
 function reportError(where, error) {
   console.error(`Context Tree: ${where}:`, error);
-  const text = String(error);
+  // An object without a prototype has no text of its own.
+  const text = typeof error?.toString === "function" || error == null ? String(error) : "[object Object]";
   reportedErrors.push({
     where,
     error: text === "[object Object]" && typeof error.message === "string" ? error.message : text,

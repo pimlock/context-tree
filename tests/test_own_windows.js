@@ -152,10 +152,11 @@ function places({firefox}) {
   };
 }
 
-// With `h`, the saves after it fail too: an auto-save reports that.
-const failsAt = (object, method, matches, h) => {
+// The request that meets it reports it, in the moments in which it gets that far. The saves after a storage that fails
+// fail too, and an auto-save reports that.
+const failsAt = (h, object, method, matches) => {
   const error = "Disk full";
-  h?.background.allowReports(`saveChangedWindows: Error: ${error}`);
+  h.background.allowReports(/^(request [\w.-]+|saveChangedWindows): Error: Disk full$/);
   const call = object[method];
   object[method] = async (...args) => {
     if (matches(...args)) throw new Error(error);
@@ -172,14 +173,14 @@ const SCENARIOS = {
   "parking the last window fails": async () => {
     const h = await browserWith();
     const windowId = h.windowOf("work");
-    failsAt(h.firefox.browser.windows, "remove", id => id === windowId);
+    failsAt(h, h.firefox.browser.windows, "remove", id => id === windowId);
     h.run = () => h.request("context.park", {windowId});
     return h;
   },
   "archiving the last window fails": async () => {
     const h = await browserWith();
     const windowId = h.windowOf("work");
-    failsAt(h.firefox.browser.windows, "remove", id => id === windowId);
+    failsAt(h, h.firefox.browser.windows, "remove", id => id === windowId);
     h.run = () => h.request("context.archive", {contextId: "work", windowId});
     return h;
   },
@@ -190,19 +191,19 @@ const SCENARIOS = {
   },
   "opening a context fails before its tabs are there": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.tabs, "create", ({url}) => /^https/.test(url) && url !== MINE);
+    failsAt(h, h.firefox.browser.tabs, "create", ({url}) => /^https/.test(url) && url !== MINE);
     h.run = () => h.request("context.open", {contextId: "trip"});
     return h;
   },
   "opening a context fails at the end": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.sessions, "setWindowValue", (_, key, value) => key === "context" && value === "trip");
+    failsAt(h, h.firefox.browser.sessions, "setWindowValue", (_, key, value) => key === "context" && value === "trip");
     h.run = () => h.request("context.open", {contextId: "trip"});
     return h;
   },
   "creating a context fails": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"], h);
+    failsAt(h, h.firefox.browser.storage.local, "set", values => values["contexts.v1"]);
     h.run = () => h.request("context.create", {name: "New"});
     return h;
   },
@@ -220,14 +221,14 @@ const SCENARIOS = {
   },
   "a move to a new context fails": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.storage.local, "set", values => values["contexts.v1"], h);
+    failsAt(h, h.firefox.browser.storage.local, "set", values => values["contexts.v1"]);
     const params = {windowId: h.windowOf("work"), newContextName: "New", tabIds: ["w2"]};
     h.run = () => h.request("tab.move", params);
     return h;
   },
   "a window for a move can't be named": async () => {
     const h = await browserWith();
-    failsAt(h.firefox.browser.sessions, "setWindowValue", (_, key, value) => key === "context" && value === "empty");
+    failsAt(h, h.firefox.browser.sessions, "setWindowValue", (_, key, value) => key === "context" && value === "empty");
     const params = {windowId: h.windowOf("work"), contextId: "empty", tabIds: ["w2"]};
     h.run = () => h.request("tab.move", params);
     return h;
@@ -250,13 +251,13 @@ const SCENARIOS = {
   "a tool's move into an empty context fails": async () => {
     const h = await browserWith({tool: true});
     await h.propose([{type: "move", source: "Work", destination: "Empty", tabIds: ["w2"]}]);
-    failsAt(h.firefox.browser.tabs, "move", (_, {windowId}) => windowId !== h.windowOf("work"));
+    failsAt(h, h.firefox.browser.tabs, "move", (_, {windowId}) => windowId !== h.windowOf("work"));
     return h;
   },
   "a window for a tool's move can't be named": async () => {
     const h = await browserWith({tool: true});
     await h.propose([{type: "move", source: "Work", destination: "Empty", tabIds: ["w2"]}]);
-    failsAt(h.firefox.browser.sessions, "setWindowValue", (_, key, value) => key === "context" && value === "empty");
+    failsAt(h, h.firefox.browser.sessions, "setWindowValue", (_, key, value) => key === "context" && value === "empty");
     return h;
   },
   // In these, the window with the blank tab is there from the start.
@@ -289,7 +290,7 @@ const SCENARIOS = {
     const windowId = h.windowOf("work");
     const ids = h.nativeIn("work").map(({metadata}) => metadata.id);
     const {result} = await h.request("tab.close", {windowId, tabIds: ids, record: true});
-    failsAt(h.firefox.browser.windows, "update", (_, {focused}) => focused);
+    failsAt(h, h.firefox.browser.windows, "update", (_, {focused}) => focused);
     h.run = () => h.request("branch.undo", {record: result.record});
     return h;
   },

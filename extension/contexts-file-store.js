@@ -20,7 +20,7 @@ async function savedContexts() {
 // The tabs of open contexts whose address is still unknown after a moment, as {id, title, contextId}.
 async function waitingTabs(open) {
   // The tabs that did not load in time are the ones this returns.
-  const late = error => error.code === "tabsNotLoaded" || reportUnlessGone("waitingTabs")(error);
+  const late = error => error?.code === "tabsNotLoaded" || reportUnlessGone("waitingTabs")(error);
   await Promise.all(open.map(({id}) => waitForAddresses(id).catch(late)));
   const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
   const tabs = (await browser.tabs.query({})).filter(
@@ -83,7 +83,7 @@ async function createContextsFile() {
   // So that open contexts are in the file as they are now. A full disk must not keep the user from what is saved already.
   const isStale = await saveOpenContexts(open.map(({id}) => id)).then(
     () => false,
-    () => true,
+    reportUnlessGone("createContextsFile: save the open contexts", true),
   );
   const {items, archived, usage, containers} = await savedContexts();
   const waitingIds = new Set(waiting.map(({id}) => id));

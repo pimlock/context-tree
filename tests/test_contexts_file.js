@@ -719,6 +719,7 @@ test("a full disk: what is saved already still goes into a file, and loading say
   };
   // The auto-save after the test's end.
   s.h.allowReports("saveChangedWindows: Error: QuotaExceededError: raw");
+  s.h.expectReports("createContextsFile: save the open contexts: Error: QuotaExceededError: raw");
   const saved = await s.save();
   assert.deepEqual([saved.isStale, saved.tabs], [true, 1]);
   const reply = await s.h.request("contexts-file.load", {text: FIXTURE, contexts: [0]});

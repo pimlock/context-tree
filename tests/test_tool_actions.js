@@ -667,6 +667,7 @@ test("a move that was made is never called failed, whatever its windows do after
     if (h.firefox.windows.get(id)?.contextId === "trip") throw new Error("Not closed");
     return remove(id);
   };
+  h.background.expectReports("action step: park the context again: Error: Not closed");
   const reply = await h.approve(await h.submit(move("Work", "Trip", "w2")));
   assert.equal(reply.result.state, "succeeded", JSON.stringify(reply));
   assert.deepEqual(

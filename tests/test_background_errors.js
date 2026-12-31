@@ -32,10 +32,6 @@ const GONE = [
   // contextualIdentities.remove for a container that the user removed,
   // toolkit/components/extensions/parent/ext-contextualIdentities.js.
   "Invalid contextual identity: firefox-container-12",
-  // normalizeError, toolkit/components/extensions/ExtensionCommon.sys.mjs: what an extension gets when Firefox's own code
-  // throws. Firefox 163.0b2 does for tabs.get in tabs.onDetached and tabs.onAttached while windows.create({tabId}) moves
-  // the tab, and logs: can't access property "convert", tabManager.get(...) is undefined (ext-tabs.js:987).
-  "An unexpected error occurred",
   // kTabNotFoundError, extensions/browser/api/constants.h.
   "No tab with id: 12.",
   // kWindowNotFoundError and kTabStripNotEditableError, chrome/browser/extensions/extension_tab_util.h.
@@ -50,7 +46,9 @@ const GONE = [
 
 const OTHER = [
   "Cannot read properties of undefined (reading 'windowId')",
-  "An unexpected error occurred.",
+  // What Firefox answers when its own code fails: normalizeError in toolkit/components/extensions/ExtensionCommon.sys.mjs,
+  // and normalizeStorageError in ExtensionStorageIDB.sys.mjs for a storage.local that is broken.
+  "An unexpected error occurred",
   "QuotaExceededError",
   // A message that only looks like one of them is reported.
   "Invalid tab ID: undefined",
@@ -217,4 +215,272 @@ test("Firefox can answer a script's first question before the scripts after it h
   await background.idle();
   await settle();
   assert.deepEqual((await background.request("error.list")).result, {total: 0, errors: []});
+});
+
+// As Firefox 163.0b2 answers tabs.get in tabs.onAttached while windows.create({tabId}) moves the tab. Its own console then
+// has: can't access property "convert", tabManager.get(...) is undefined (ext-tabs.js:987).
+function failsTabsGet(firefox, message) {
+  const {get} = firefox.browser.tabs;
+  firefox.browser.tabs.get = async () => {
+    throw new Error(message);
+  };
+  return () => {
+    firefox.browser.tabs.get = get;
+  };
+}
+
+test("Firefox's own failure counts only where it is known: for a tab on its way to another window", async () => {
+  const {firefox, request, idle, run, expectReports} = background();
+  expectReports(
+    "tabs.onAttached: Error: Another failure",
+    "recordTabUse: Error: Another failure",
+    "elsewhere: Error: An unexpected error occurred",
+  );
+  const [windowId] = firefox.windows.keys();
+  const [{id: tabId}] = firefox.windowTabs(windowId);
+  firefox.windows.get(windowId).focused = true;
+  const attach = () => firefox.events.tabs.onAttached.fire(tabId, {newWindowId: windowId, newPosition: 0});
+  const activate = () => firefox.events.tabs.onActivated.fire({windowId, tabId});
+  const reports = async () => {
+    await idle();
+    await settle();
+    return (await request("error.list")).result.errors.map(({where}) => where);
+  };
+
+  let restore = failsTabsGet(firefox, "An unexpected error occurred");
+  const writes = firefox.writes();
+  attach();
+  activate();
+  assert.deepEqual(await reports(), []);
+  assert.equal(firefox.writes(), writes, "the use of a tab that Firefox can't tell is not recorded, as before");
+  restore();
+
+  restore = failsTabsGet(firefox, "Another failure");
+  attach();
+  activate();
+  assert.deepEqual(await reports(), ["tabs.onAttached", "recordTabUse"]);
+  restore();
+
+  // The same message from any other call is reported: Firefox has it for a storage that is broken too.
+  await run(`Promise.reject(new Error("An unexpected error occurred")).catch(reportUnlessGone("elsewhere"))`);
+  assert.equal((await reports()).at(-1), "elsewhere");
+});
+
+test("our own word for a closed window counts as gone, and no other of our errors does", () => {
+  const {run} = background();
+  assert.equal(run(`isGoneError(contextTreeError("windowNotFound"))`), true);
+  const others = run(`Object.keys(ERROR_MESSAGES).filter(code => isGoneError(contextTreeError(code, "1", "2", "3")))`);
+  assert.deepEqual([...others], ["windowNotFound"]);
+});
+
+test("a rejection that is no object is reported like any other, also where one of our errors is expected", async () => {
+  const {run, request, expectReports} = background();
+  expectReports("batch: undefined", "batch: null", "bare: [object Object]", "bare: Error: has no text of its own");
+  assert.equal(run(`unlessContextGone("batch")(undefined)`), null);
+  assert.equal(run(`unlessContextGone("batch")(null)`), null);
+  assert.equal(run(`unlessContextGone("batch")(contextTreeError("contextNotFound"))`), null);
+  assert.deepEqual(
+    [run("isRefusal(undefined)"), run("isRefusal(null)"), run("isRefusal({code: 12})")],
+    [false, false, false],
+  );
+  assert.equal(run(`isRefusal(contextTreeError("nameInUse"))`), true);
+  assert.equal(run(`isRefusal(Object.assign(new Error("Other"), {code: "ENOENT"}))`), false);
+  // An object without a prototype can't be turned into a text.
+  run(`reportError("bare", Object.create(null))`);
+  run(`reportError("bare", Object.assign(Object.create(null), {message: "Error: has no text of its own"}))`);
+  assert.equal((await request("error.list")).result.total, 4);
+});
+
+test("an error of a request that is not an answer is reported, and the page gets the same reply as before", async () => {
+  const {firefox, request, expectReports} = background();
+  expectReports("request tree.get: TypeError: tabs is not iterable");
+  const [windowId] = firefox.windows.keys();
+  // One of our errors is an answer, and so is the browser's for a window that is gone.
+  assert.deepEqual(await request("context.open", {contextId: "none"}), {
+    ok: false,
+    error: "Context not found.",
+    code: "contextNotFound",
+    params: [],
+  });
+  assert.deepEqual(await request("tree.get", {windowId: 999}), {ok: false, error: "Invalid window ID: 999"});
+  assert.deepEqual(await request("no.such.method"), {
+    ok: false,
+    error: "Unknown method.",
+    code: "unknownMethod",
+    params: [],
+  });
+  assert.equal((await request("error.list")).result.total, 0);
+
+  const {query} = firefox.browser.tabs;
+  firefox.browser.tabs.query = async () => {
+    firefox.browser.tabs.query = query;
+    throw new TypeError("tabs is not iterable");
+  };
+  assert.deepEqual(await request("tree.get", {windowId}), {ok: false, error: "tabs is not iterable"});
+  const {result} = await request("error.list");
+  assert.deepEqual(
+    result.errors.map(({where, error}) => [where, error]),
+    [["request tree.get", "TypeError: tabs is not iterable"]],
+  );
+});
+
+// Closes a window before the browser's call number `moment` of a request. Returns the reply, or null when the request
+// made fewer calls.
+const ASKED = {
+  windows: ["getAll", "get", "create", "remove", "update"],
+  tabs: ["query", "get", "create", "remove", "update", "move", "group", "ungroup"],
+  sessions: [
+    "getWindowValue",
+    "setWindowValue",
+    "removeWindowValue",
+    "getTabValue",
+    "setTabValue",
+    "getRecentlyClosed",
+  ],
+  storage: ["get", "set"],
+};
+async function closedAt(moment, method, params) {
+  const firefox = createFirefox({
+    contexts: {
+      work: {id: "work", name: "Work", tabs: [tab("a", null, {active: true}), tab("b")]},
+      trip: {id: "trip", name: "Trip", tabs: [tab("t", null, {active: true})]},
+    },
+    live: ["work", "trip"],
+  });
+  firefox.openWindow([{url: "https://example.com/else", active: true}]);
+  const h = loadBackground(firefox);
+  await h.idle();
+  await settle();
+  const windowOf = id => [...firefox.windows.values()].find(win => win.contextId === id).id;
+  const windowId = windowOf("work");
+  const {remove} = firefox.browser.tabs;
+  let calls = 0;
+  let isClosed = false;
+  for (const [name, methods] of Object.entries(ASKED)) {
+    const area = name === "storage" ? firefox.browser.storage.local : firefox.browser[name];
+    for (const asked of methods) {
+      const call = area[asked];
+      area[asked] = async (...args) => {
+        if (!isClosed && calls++ === moment) {
+          isClosed = true;
+          await remove(firefox.windowTabs(windowId).map(item => item.id));
+        }
+        return call.apply(area, args);
+      };
+    }
+  }
+  const reply = await h.request(method, params(windowOf));
+  await h.idle();
+  return isClosed ? {reply, reported: h.run("reportedErrors.map(({where, error}) => where + ': ' + error)")} : null;
+}
+
+for (const [method, params] of Object.entries({
+  "context.park": windowOf => ({windowId: windowOf("work")}),
+  "context.save": windowOf => ({windowId: windowOf("work")}),
+  "context.archive": windowOf => ({contextId: "work", windowId: windowOf("work")}),
+  "tab.move": windowOf => ({windowId: windowOf("work"), contextId: "trip", tabIds: ["b"]}),
+})) {
+  test(`${method} for a window that closes at any moment answers in our words or the browser's, never with a TypeError`, async () => {
+    const answers = new Set();
+    for (let moment = 0; ; moment++) {
+      const closed = await closedAt(moment, method, params);
+      if (!closed) break;
+      const {reply, reported} = closed;
+      assert.deepEqual([...reported], [], `at call ${moment}`);
+      if (reply.ok) continue;
+      answers.add(reply.code ?? reply.error.replace(/\d+/, "N"));
+      assert.ok(reply.code || /^Invalid (window|tab) ID: \d+$/.test(reply.error), `at call ${moment}: ${reply.error}`);
+      assert.ok(moment < 200);
+    }
+    // The moment in which the window was compared, or its tabs taken, when it closed.
+    assert.ok(answers.has("windowNotFound"), [...answers].join());
+  });
+}
+
+test("a new context whose window closes at once is no TypeError", async () => {
+  const {firefox, request} = background();
+  const before = new Set(firefox.windows.keys());
+  // Firefox still answers for the window, and lists no tab of it a moment later.
+  const {get} = firefox.browser.windows;
+  firefox.browser.windows.get = async id => {
+    const win = await get(id);
+    if (before.has(id)) return win;
+    firefox.browser.windows.get = get;
+    await firefox.browser.tabs.remove(firefox.windowTabs(id).map(item => item.id));
+    return win;
+  };
+  const reply = await request("context.create", {name: "New"});
+  assert.equal(reply.ok, false);
+  assert.match(reply.error, /^Invalid window ID: \d+$/);
+  assert.deepEqual((await request("error.list")).result.errors, []);
+});
+
+// The places where a background script still goes on after any error at all, each with the reason: the line, or its
+// start, and for a catch without a name for the error the line after it.
+const SWALLOWS = {
+  "background.js": [
+    ["pending = work.catch(() => {});", "the queue goes on; whoever queued the job gets its failure"],
+    ["return null;", "groupPageName reads a name that may not be encoded"],
+    ["return false;", "canReopen reads an address that may not be one"],
+    ["await bridgeSaved.catch(() => {});", "waits for a save whose failure goes to whoever asked for it"],
+    [
+      "openPalette(tab.windowId, scope).catch(() => {});",
+      "Firefox refuses to open a popup in several cases; see there",
+    ],
+  ],
+  "api-v3.js": [
+    [".catch(() => removeUnusedContexts(current))", "tries once more, and the second failure is reported"],
+    ["work.catch(() => {});", "marks the promise as handled; its result is awaited below"],
+  ],
+  "contexts-file.js": [
+    ["const isOurs = text.slice(0, 1000).includes(", "the caller gets fileDamaged or fileNotContexts"],
+  ],
+  "contexts-file-store.js": [
+    ["await removeContainers(created);", "the caller gets fileContainer"],
+    ["await removeContainers(created);", "the caller gets fileNotStored"],
+  ],
+  // These run in the sidebar, the palette or Settings too, where errors.js is not loaded.
+  "data-consent.js": [["return true;", "a browser without the question counts as a yes"]],
+  "drafts.js": [
+    ["browser.storage.session.set({[DRAFT_PREFIX + key]: item}).catch(() => {});", "a draft that is not kept"],
+    ["if (this.items.delete(key)) browser.storage.session.remove(DRAFT_PREFIX + key).catch(() => {});", "the same"],
+    ["Drafts.ready = Drafts.load().catch(() => {});", "the same"],
+  ],
+  "shortcuts.js": [
+    [
+      "const setPopup = popup => browser.browserAction.setPopup({windowId, popup}).catch(() => {});",
+      "the window is gone",
+    ],
+  ],
+  // Protocol 2.
+  "review-access.js": [
+    ["return null; // An imported context can hold an address that no open tab could have.", "reads an address"],
+    ["return [part];", "reads text that may not be encoded"],
+    ["if (!(await browser.windows.get(window.id).catch(() => null))) continue;", "the window is gone"],
+  ],
+};
+
+test("a background script goes on after any error only where the list above says why", () => {
+  const found = [];
+  for (const file of backgroundScripts()) {
+    const lines = source(file).split("\n");
+    lines.forEach((line, index) => {
+      const isNameless = /\bcatch\s*\{/.test(line);
+      if (!isNameless && !/\.catch\(\s*\(\)\s*=>/.test(line)) return;
+      found.push([file, (isNameless ? lines[index + 1] : line).trim()]);
+    });
+  }
+  const allowed = Object.entries(SWALLOWS).flatMap(([file, entries]) => entries.map(([text]) => `${file}: ${text}`));
+  const extra = found
+    .map(([file, text]) => `${file}: ${text}`)
+    .filter(entry => {
+      const index = allowed.findIndex(start => entry.startsWith(start));
+      if (index >= 0) allowed.splice(index, 1);
+      return index < 0;
+    });
+  assert.deepEqual(
+    extra,
+    [],
+    "Catch with reportUnlessGone(where) from errors.js, or add the place to SWALLOWS with its reason.",
+  );
 });

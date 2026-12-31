@@ -482,6 +482,8 @@
           "isOtherAddonPage",
           "watchStorage",
           "isGoneError",
+          "isRefusal",
+          "isFirefoxFailure",
           "reportError",
           "reportUnlessGone",
           "reportedErrors",

@@ -210,7 +210,10 @@ function keepMovedTabs(windowId) {
     const ids = new Set(moved);
     const states = contexts().then(
       items => savedStates(items[contextId], ids),
-      () => savedStates(null, ids),
+      error => {
+        reportError("keepMovedTabs", error);
+        return savedStates(null, ids);
+      },
     );
     for (const id of moved) left.set(id, states);
     // The other contexts can have them already, and nothing else would ask for a save then.
@@ -735,6 +738,8 @@ async function checkParkingDrops(windowId, context, agreed = []) {
 // Also looks at a window that no save has looked at yet.
 async function isCurrentWindow(windowId, context) {
   if (savedWindows.get(windowId)?.contextId !== context.id) await compareWindow(windowId, context, isFirstSave);
+  // It can have closed meanwhile.
+  invariant(savedWindows.has(windowId), "windowNotFound");
   return savedWindows.get(windowId).isCurrent;
 }
 
@@ -947,6 +952,7 @@ async function captureChange(context, windowId, {removed = [], added = [], chang
     const tabs = pruneTree(context.tabs, id => !gone.has(id));
     snapshot = {...context, tabs, savedAt: new Date().toISOString()};
   }
+  invariant(savedWindows.has(windowId), "windowNotFound");
   if (savedWindows.get(windowId).isCurrent) await followWindow(windowId, context, tree);
   return snapshot;
 }
@@ -1050,10 +1056,7 @@ function openTabFinder() {
 
 watchTabNodes((tabId, windowId) => {
   if (windowId !== undefined) return noteWindowChange(windowId);
-  browser.tabs.get(tabId).then(
-    tab => noteWindowChange(tab.windowId),
-    () => {},
-  );
+  browser.tabs.get(tabId).then(tab => noteWindowChange(tab.windowId), reportUnlessGone("watchTabNodes"));
 });
 browser.tabs.onCreated.addListener(tab => {
   closingWindows.delete(tab.windowId);
@@ -1144,9 +1147,6 @@ browser.windows.onRemoved.addListener(windowId => {
   savedWindows.delete(windowId);
 });
 // Changes that a background that stopped did not save.
-browser.windows.getAll({windowTypes: ["normal"]}).then(
-  windows => {
-    for (const {id, incognito} of windows) if (!incognito) noteWindowChange(id);
-  },
-  () => {},
-);
+browser.windows.getAll({windowTypes: ["normal"]}).then(windows => {
+  for (const {id, incognito} of windows) if (!incognito) noteWindowChange(id);
+}, reportUnlessGone("start: note the windows"));
