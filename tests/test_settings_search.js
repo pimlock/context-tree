@@ -119,13 +119,11 @@ test("the no-match message stays when no title has every word", () => {
   assert.equal(noMatch(), true);
 });
 
-test("what is not shown is not found: Alfred outside macOS, and the access of older hosts", () => {
+test("what is not shown is not found: Alfred outside macOS", () => {
   for (const locale of localeNames()) {
     // options.js adds the word "alfred" only on macOS.
     assert.deepEqual(settings(locale).pages("alfred"), [], locale);
   }
-  assert.deepEqual(settings("en").pages("Read-only access"), []);
-  assert.deepEqual(settings("en", {showAll: true}).pages("Read-only access"), ["tools"]);
 });
 
 test("every Polish setting title is also found without Polish letters", () => {

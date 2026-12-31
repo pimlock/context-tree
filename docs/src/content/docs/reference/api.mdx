@@ -28,7 +28,7 @@ context-tree call context.get '{"context":"Flat hunt"}'
 
 - **Timeouts:** the host gives a request 30 seconds, or `params.waitMs` plus 30 seconds when the request has a numeric `waitMs`, then replies with `unavailable`.
 - **Disconnects:** if a client disconnects while waiting, or the host stops waiting for Firefox, the host notifies Firefox. A request that has not started yet never runs, and a batch submitted with `onDisconnect: "cancel"` is withdrawn. A client that closes only its sending side after writing the request still receives its reply.
-- **Live permission changes:** requests use the access the paired client has when the request runs, not when it was sent. If the user removes or narrows access in Settings while a request waits, a removed client gets `unauthorized` and a narrowed one gets only what it may still read or change. This includes `action.submit`: a client removed while its batch runs gets `unauthorized` instead of the receipt, although earlier operations already ran. Changes to the old protocol 2 read-only grant apply once saved.
+- **Live permission changes:** requests use the access the paired client has when the request runs, not when it was sent. If the user removes or narrows access in Settings while a request waits, a removed client gets `unauthorized` and a narrowed one gets only what it may still read or change. This includes `action.submit`: a client removed while its batch runs gets `unauthorized` instead of the receipt, although earlier operations already ran.
 
 </details>
 
@@ -172,10 +172,3 @@ An error has `code`, `message`, `retryable`, and sometimes `details`. `retryable
 | `stale_snapshot` | Tabs a batch touches changed since it was submitted. `details.contexts` lists the changed contexts and their new revisions. |
 | `unavailable` | Firefox, the extension, or the host is not connected, or the request timed out |
 | `internal` | Something failed inside the host or the extension |
-
-<details>
-<summary>Protocol 2 (deprecated)</summary>
-
-Protocol 2 was the socket protocol of the old Python bridge, with one read-only grant and per-request action credentials. The extension still accepts it for one release so an older bridge keeps working, after which it will be removed. Install the `context-tree` command and use protocol 3. A read-only grant made with the old bridge keeps working as a read-only protocol 3 client until you revoke it under **Tools and agents → Read-only access**.
-
-</details>

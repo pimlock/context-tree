@@ -35,7 +35,7 @@ scripts/test.sh js python
 Firefox frames: a 4-byte native-endian length, then UTF-8 JSON (1 MB cap each way).
 
 1. host → extension: `{"type":"hello","protocols":[3],"hostVersion":"1.0.0","program":"~/.local/bin/context-tree"}`. `program` starts this host from a terminal, quoted as one word for a shell; Settings shows it in its commands. Hosts up to 0.28.0 don't send it. For hosts 0.25.0 to 0.28.0, the extension reads the path from the doctor command in their "already running" sentence.
-2. extension → host: `{"type":"accept","protocol":3,"extensionVersion":"1.4.0"}`, or `{"type":"incompatible","protocols":[2,3]}`. An extension that only knows protocol 2 ignores the array form, so a host that hears nothing in 5 s reports that the extension does not answer or is too old.
+2. extension → host: `{"type":"accept","protocol":3,"extensionVersion":"1.4.0"}`, or `{"type":"incompatible","protocols":[3]}`. An extension that only knows protocol 2 ignores the array form, so a host that hears nothing in 5 s reports that the extension does not answer or is too old.
 3. host → extension, once it holds the lock and listens on the socket: `{"type":"ready","protocol":3}`, or `{"type":"error","error":"…","code":"…","details":{…}}` when it cannot run. `error` is an English sentence. The extension translates `code` with its `details`, and shows the sentence when it doesn't know the code or there is none, as with hosts up to 0.28.0. Keep "already running" and the PID in the first sentence, as older extensions look for them:
 
    | `code` | `details` |
@@ -49,4 +49,4 @@ Firefox frames: a 4-byte native-endian length, then UTF-8 JSON (1 MB cap each wa
 5. Replies: extension → host `{"type":"progress","ticket":"…","progress":{…}}` (any number), then `{"type":"response","ticket":"…","response":{…}}`. The host writes `{"id":<request id>,"progress":…}` lines and the final `response` to the client unchanged.
 6. If the client disconnects first (closing only its sending side does not count), or the host times out: host → extension `{"type":"cancel","ticket":"…"}`. A request still queued in the extension then never starts. A batch already submitted is cancelled only if it was submitted with `onDisconnect: "cancel"`.
 
-The extension keeps protocol 2 (`hello` with `"protocol":2`, then `review-ready`) for one release so older Python bridges still connect.
+Protocol 2 is gone. A host that says `hello` with one `"protocol"` instead of the `protocols` list, as the Python bridge did, gets `incompatible` and is disconnected, and Settings says to update the host.

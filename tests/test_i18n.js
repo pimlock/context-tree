@@ -8,7 +8,8 @@ const {readFileSync, readdirSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
 const vm = require("node:vm");
-const {createFirefox, loadBackground} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle} = require("./helpers/firefox");
+const {connectHost, credentials} = require("./helpers/native");
 const {
   fakeI18n,
   localeNames,
@@ -433,11 +434,19 @@ test("tab ages and dates follow the UI language", () => {
 });
 
 test("the local socket keeps English-only error replies", async () => {
-  const h = loadBackground(createFirefox());
-  assert.deepEqual(await h.socket("tab.explode"), {
-    ok: false,
-    error: "This socket accepts paired read-only requests and supported action requests only.",
+  const firefox = createFirefox();
+  firefox.browser.i18n = fakeI18n("pl");
+  const h = loadBackground(firefox);
+  await h.idle();
+  await settle();
+  const host = await connectHost(firefox, h);
+  const {response} = await host.request("context.list", {}, {auth: credentials().token});
+  assert.deepEqual(response.error, {
+    code: "unauthorized",
+    message: "This client is not paired. Pair it and approve the code in Context Tree settings.",
+    retryable: false,
   });
+  assert.equal((await host.request("tab.explode")).response.error.message, "Unknown method.");
   assert.deepEqual(await h.request("context.get", {contextId: "missing"}), {
     ok: false,
     error: "Context not found.",
@@ -454,31 +463,44 @@ test("the fake i18n follows Firefox's fallback and substitution rules", () => {
 });
 
 test("the event log translates stored failures while socket receipts stay English", async () => {
+  const error =
+    'Tabs changed in "Work". Submit a new request. The current step may have partially completed. Do not repeat it without inspecting the contexts.';
+  const failed = {
+    state: "failed",
+    steps: [],
+    snapshots: [],
+    completed: 0,
+    approvedAt: "2026-01-01T00:00:00.000Z",
+    expiresAt: 0,
+    error,
+    errorCode: "tabsChangedIn",
+    errorParams: ["Work"],
+  };
+  const {token, digest} = credentials();
+  const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
+  const client = {id: "c".repeat(32), name: "Agent", digest, state: "paired", scopes, createdAt: 1};
+  const batch = {...failed, id: "b".repeat(32), clientId: client.id, clientName: "Agent", createdAt: 1};
   const firefox = createFirefox({
     storage: {
-      "actionAccess.v1": {
-        id: "a".repeat(32),
-        digest: "d",
-        state: "failed",
-        steps: [],
-        snapshots: [],
-        completed: 0,
-        total: 1,
-        approvedAt: "2026-01-01T00:00:00.000Z",
-        expiresAt: 0,
-        error:
-          'Tabs changed in "Work". Submit a new request. The current step may have partially completed. Do not repeat it without inspecting the contexts.',
-        errorCode: "tabsChangedIn",
-        errorParams: ["Work"],
-      },
+      // What protocol 2 left: its last request, and an earlier one.
+      "actionAccess.v1": {...failed, id: "a".repeat(32), digest: "d", total: 1},
+      "actionReceipts.v1": [{...failed, id: "9".repeat(32), digest: "d", total: 1, operations: []}],
+      "apiClients.v1": {[client.id]: client},
+      "apiActions.v1": {[batch.id]: {...batch, approval: {mode: "manual", auto: false}}},
     },
   });
   const h = loadBackground(firefox);
-  const [entry] = await h.call("actionSettings", {actionSettings: "history"});
-  assert.deepEqual([entry.errorCode, [...entry.errorParams]], ["tabsChangedIn", ["Work"]]);
-  const receipt = await h.call("actionResponse", firefox.storage["actionAccess.v1"]);
-  assert.equal(receipt.errorCode, undefined);
-  assert.equal(receipt.error, firefox.storage["actionAccess.v1"].error);
+  await h.idle();
+  await settle();
+  const entries = (await h.message("events.html", {actionSettings: "history"})).result;
+  assert.deepEqual(
+    entries.map(item => [item.id[0], item.error, item.errorCode, item.errorParams]),
+    ["a", "9", "b"].map(id => [id, error, "tabsChangedIn", ["Work"]]),
+  );
+  const [entry] = entries;
+  const host = await connectHost(firefox, h);
+  const receipt = (await host.request("action.get", {actionId: batch.id}, {auth: token})).response.result;
+  assert.deepEqual(receipt.error, {code: "stale_snapshot", message: error, retryable: false});
 
   const sandbox = pageContext(
     {
