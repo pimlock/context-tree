@@ -8,14 +8,14 @@ const {backgroundScripts, createFirefox, loadBackground, settle, source, tab} = 
 
 const LEAVING_CHECK_MS = 10000;
 
-// The later checks run when the test says so.
-async function browserWith({live = [], animatesCloses, saved = 2} = {}) {
+// The later checks run when the test says so. With `holdsTimers`, so does everything else that waits, such as an auto-save.
+async function browserWith({live = [], animatesCloses, saved = 2, holdsTimers = false} = {}) {
   const tabs = [...Array(saved)].map((_, index) => tab(`w${index + 1}`, null, {active: index === 0}));
   const work = {id: "work", name: "Work", tabs};
   const firefox = createFirefox({live, contexts: {work}, animatesCloses});
   const later = [];
   const globals = {
-    setTimeout: (run, ms) => (ms === LEAVING_CHECK_MS ? later.push(run) : setTimeout(run, ms).unref()),
+    setTimeout: (run, ms) => (holdsTimers || ms === LEAVING_CHECK_MS ? later.push(run) : setTimeout(run, ms).unref()),
   };
   const background = loadBackground(firefox, {globals});
   await background.idle();
@@ -166,7 +166,7 @@ const NOTHING = {
 };
 
 test("what is noted about a window goes with its record when the window closes", async () => {
-  const h = await browserWith({live: ["work"], saved: 3});
+  const h = await browserWith({live: ["work"], saved: 3, holdsTimers: true});
   const windowId = contextWindow(h);
   const [, second, third] = h.firefox.windowTabs(windowId);
   await autoSave(h, windowId);
@@ -196,7 +196,7 @@ test("what is noted about a window goes with its record when the window closes",
   await closeWindow(h, windowId);
   await h.background.idle();
   assert.deepEqual(knownOf(h, windowId), NOTHING);
-  // The timer that ends the time in which a window counts as new.
+  // The timers: the one that ends the time in which a window counts as new, and the auto-save.
   await h.runLater();
   await h.background.idle();
   assert.deepEqual(knownOf(h, windowId), NOTHING);
@@ -230,7 +230,7 @@ test("a record is made in one place and dropped in one place, by one listener", 
 });
 
 test("the order of the tabs is not noted for a window that closed before Firefox answered", async () => {
-  const h = await browserWith();
+  const h = await browserWith({holdsTimers: true});
   const {windowId, ids} = await openWindow(h, 2);
   await closeWindow(h, windowId);
   assert.deepEqual(knownOf(h, windowId), NOTHING);
@@ -246,8 +246,11 @@ test("the order of the tabs is not noted for a window that closed before Firefox
   await settle();
   await h.background.idle();
   assert.ok(asked > 0, "asked for the window's tabs");
-  // The next auto-save takes the window out of those with a change.
   assert.deepEqual(knownOf(h, windowId), {...NOTHING, changedWindows: true});
+  // The next auto-save takes the window out of those with a change.
+  await h.runLater();
+  await h.background.idle();
+  assert.deepEqual(knownOf(h, windowId), NOTHING);
 });
 
 // Known, and not fixed: what was under way when a window closed can note something about the window afterwards, which makes
@@ -257,7 +260,7 @@ test("the order of the tabs is not noted for a window that closed before Firefox
 test("nothing is noted about a window that closes while an auto-save stores its context", {
   todo: "the save goes on to read the window's lists of moved and closed tabs",
 }, async () => {
-  const h = await browserWith({live: ["work"], saved: 3});
+  const h = await browserWith({live: ["work"], saved: 3, holdsTimers: true});
   const windowId = contextWindow(h);
   await autoSave(h, windowId);
   await h.firefox.browser.tabs.create({windowId, url: "https://example.com/new"});
@@ -277,7 +280,7 @@ test("nothing is noted about a window that closes while an auto-save stores its 
 test("nothing is noted about a window that closes while an auto-save reads another window's context", {
   todo: "the save still looks at the window, which marks it as new and decides whether it is the current one",
 }, async () => {
-  const h = await browserWith({live: ["work"], saved: 3});
+  const h = await browserWith({live: ["work"], saved: 3, holdsTimers: true});
   const windowId = contextWindow(h);
   const options = {contextId: "work"};
   const {windowId: other} = h.firefox.openWindow([{url: "https://example.com/other", active: true}], options);
