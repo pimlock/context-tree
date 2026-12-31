@@ -95,12 +95,10 @@ async function forOpenTabs(tabs, call) {
 // window had before. A move groups its tabs at the end. If the window closes, the background stops or Firefox crashes before
 // that, this still tells the groups of the tabs that had arrived. Firefox stores it with the window's tabs.
 const ARRIVING_GROUPS_KEY = "arrivingGroups";
-// The windows without such a value from before: every window when the background starts, and later those that come back.
-const groupedWindows = new Set();
-browser.windows.onRemoved.addListener(windowId => groupedWindows.delete(windowId));
+// `isGrouped` of a window's record (window-records.js) says that the window has no such value from before.
 
 async function noteArrivingGroups(windowId, members, groups) {
-  groupedWindows.add(windowId);
+  windowRecord(windowId).isGrouped = true;
   const there = await windowGroups(windowId);
   const used = groupsOf(members, [...groups, ...there]);
   const tabs = Object.fromEntries(members.filter(tab => tab.groupId).map(tab => [tab.id, tab.groupId]));
@@ -120,8 +118,8 @@ async function forgetArrivingGroups(windowId) {
 // Groups the tabs that had arrived when a move was cut off.
 async function groupArrivedTabs() {
   for (const {id: windowId, incognito} of await browser.windows.getAll({windowTypes: ["normal"]})) {
-    if (incognito || groupedWindows.has(windowId)) continue;
-    groupedWindows.add(windowId);
+    if (incognito || knownWindow(windowId)?.isGrouped) continue;
+    windowRecord(windowId).isGrouped = true;
     const arriving = await browser.sessions
       .getWindowValue(windowId, ARRIVING_GROUPS_KEY)
       .catch(reportUnlessGone("groupArrivedTabs: read the groups", null));
@@ -294,20 +292,15 @@ void browser.tabGroups
 // Window session value: {group ID: time} of when each group in the window last got its name, or was made. Firefox has the
 // name, and can bring the window back from before that, so what a context has saved of a group has the time too, as
 // `titledAt`. The time is stored with the window, and so is always as old as the name.
+// The window's record (window-records.js) has a promise of them, as `groupTimes`.
 const GROUP_TIMES_KEY = "groupTimes";
-// Window ID -> a promise of those of the window.
-const groupTimes = new Map();
-browser.windows.onRemoved.addListener(windowId => groupTimes.delete(windowId));
 
 function groupTimesOf(windowId) {
-  if (!groupTimes.has(windowId)) {
+  if (!knownWindow(windowId)?.groupTimes) {
     const read = browser.sessions.getWindowValue(windowId, GROUP_TIMES_KEY).catch(reportUnlessGone("groupTimes", null));
-    groupTimes.set(
-      windowId,
-      read.then(times => ({...times})),
-    );
+    windowRecord(windowId).groupTimes = read.then(times => ({...times}));
   }
-  return groupTimes.get(windowId);
+  return knownWindow(windowId).groupTimes;
 }
 
 async function setGroupTime(windowId, groupId, time) {
@@ -321,7 +314,7 @@ async function setGroupTime(windowId, groupId, time) {
 // Until a save has looked at the window, Firefox can still be bringing its groups back.
 /** @param {browser.tabGroups.TabGroup} group */
 function noteGroupTime({id, windowId, title}) {
-  if (!savedWindows.has(windowId) || knownGroups.get(id)?.title === title) return;
+  if (!savedWindow(windowId) || knownGroups.get(id)?.title === title) return;
   const now = Date.now();
   void groupTimesOf(windowId)
     .then(times => setGroupTime(windowId, id, Math.max(now, (times[id] ?? 0) + 1)))

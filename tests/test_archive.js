@@ -163,7 +163,7 @@ test("a client cannot archive a context whose older window lacks saved tabs, onl
       work.tabs.push(tab("w2", null, {title: "Later", url: "https://example.com/later"}));
     });
     [...firefox.windows.values()].find(win => win.contextId === "work").values.contextWindow = ["this window"];
-    h.run("savedWindows.clear()");
+    h.run("for (const record of windowRecords.values()) record.saved = undefined");
   };
   const asked = await withClient(["close"]);
   await age(asked);

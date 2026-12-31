@@ -214,7 +214,8 @@ async function openNewContextWindow(context, follow) {
 let recentWindowIds = [];
 // ID of a window that opened behind the user's -> {focusedId, until}: the window that had focus before. The user was in a
 // third window when it should have given focus back. When that one closes, Firefox shows the window below, which can be
-// this one. It then still gives focus back, but only for a short time, and not once the user has gone anywhere.
+// this one. It then still gives focus back, but only for a short time, and not once the user has gone anywhere. Not in the
+// windows' records (window-records.js): all of them go at once when the focus changes.
 const passedWindows = new Map();
 const PASSED_MS = 5000;
 // Firefox shows the window below at once. What comes to the front later is the user's choice.

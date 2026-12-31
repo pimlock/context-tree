@@ -1697,7 +1697,7 @@ const CLOSINGS = {
     await pass(h, 700);
   },
   "the first look at a window that came back": async (h, windowId) => {
-    h.run(`savedWindows.delete(${windowId})`);
+    h.run(`knownWindow(${windowId}).saved = undefined`);
     h.firefox.events.tabs.onMoved.fire(0, {windowId, fromIndex: 0, toIndex: 0});
     await pass(h, 700);
   },
@@ -3252,7 +3252,7 @@ async function randomUpdate(seed, count = {}) {
   if (only && !others.length && isLatest(only)) {
     await pass(h, 700);
     count.latest = (count.latest ?? 0) + 1;
-    if (h.run(`savedWindows.get(${only})?.isCurrent`)) count.current = (count.current ?? 0) + 1;
+    if (h.run(`savedWindow(${only})?.isCurrent`)) count.current = (count.current ?? 0) + 1;
     else count.not?.push(`${seed}: ${log.join(", ")}`);
   }
   const work = async () => {
@@ -3275,7 +3275,7 @@ async function randomUpdate(seed, count = {}) {
     isUpdated = false;
     // This version saved too, and an older window that is open now can be used in 0.30.0.
     saves++;
-    for (const id of own()) if (!h.run(`savedWindows.get(${id})?.isCurrent`)) stale.add(id);
+    for (const id of own()) if (!h.run(`savedWindow(${id})?.isCurrent`)) stale.add(id);
     const {old, forward} = await goBack(h);
     h = old;
     isBack = true;
@@ -3869,7 +3869,7 @@ async function randomWork(seed, steps = 25) {
     if (choice === 10 && control?.isStopped) closedByHand.delete(id);
     if (isOpen() && isSure && !control?.isStopped) {
       const [{drops}] = await ask(h, "context.list", {windowId: current});
-      const isCurrent = h.run(`savedWindows.get(${current})?.isCurrent`);
+      const isCurrent = h.run(`savedWindow(${current})?.isCurrent`);
       const asked = isCurrent ? drops.filter(({id}) => closedByHand.has(id)) : [];
       if (asked.length) problem(`parking asks about ${asked.map(({id}) => id)}, which the user closed,`);
     }
@@ -5104,7 +5104,7 @@ test("nothing is asked about pages while it is open whether a window is older af
   const {h, older} = await olderPages((at, windowId) => goesOn(at, windowId, "a"));
   await pass(h, 700);
   assert.deepEqual(await newerOf(h, older), ["a"]);
-  const decide = isUndecided => h.run(`savedWindows.get(${older}).isUndecided = ${isUndecided}`);
+  const decide = isUndecided => h.run(`savedWindow(${older}).isUndecided = ${isUndecided}`);
   decide(true);
   assert.deepEqual(await newerOf(h, older), []);
   decide(false);

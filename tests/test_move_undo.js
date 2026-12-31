@@ -931,7 +931,7 @@ test("the wait ends for a page that never finishes loading, which stays saved (#
   await update(h, blank.id, {...page, status: "loading"});
   assert.deepEqual(savedPages(h), [page]);
   await runTimers(h);
-  assert.equal(h.run("returningWindows.size"), 0);
+  assert.equal(h.run("hasReturningWindows()"), false);
   // Auto-save takes over, and looks at a new window twice.
   await runTimers(h, 500);
   await runTimers(h);
