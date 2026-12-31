@@ -1122,8 +1122,8 @@ In **Settings → Tools and agents**, click **Remove access** for one tool, or t
 
 ## Delete something
 
-- **A context:** find it in the [command palette](https://pimlock.github.io/context-tree/pr-preview/pr-552/guides/command-palette.md#close-park-and-delete) or on the [Archive page](https://pimlock.github.io/context-tree/pr-preview/pr-552/guides/contexts.md#archive) and choose **Delete…**. An open context has to be parked first. After an update that changes how your contexts are stored, Context Tree keeps a copy of them as they were before, for 14 days, in case the update went wrong. A context that you delete in those days is still in that copy, and is gone with it.
-- **A note:** save it empty. A copy can stay with a tab or window you closed before, until Firefox forgets it, and in a tool's request, until newer ones replace it.
+- **A context:** find it in the [command palette](https://pimlock.github.io/context-tree/pr-preview/pr-552/guides/command-palette.md#close-park-and-delete) or on the [Archive page](https://pimlock.github.io/context-tree/pr-preview/pr-552/guides/contexts.md#archive) and choose **Delete…**. An open context has to be parked first. After an update that changes how your contexts are stored, Context Tree keeps a copy of them as they were before, in case the update went wrong. It removes the copy once it is 14 days old, the next time it saves a context or Firefox starts. A context that you delete before that is still in the copy, and is gone with it.
+- **A note:** save it empty. A copy can stay with a tab or window you closed before, until Firefox forgets it, in a tool's request, until newer ones replace it, and in the copy of your contexts from before such an update, until that is removed.
 
 ## Remove everything
 
