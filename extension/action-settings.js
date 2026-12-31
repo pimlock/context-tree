@@ -157,7 +157,9 @@ async function changeActionSettings(action) {
     return;
   }
   actionUpdating = true;
-  const buttons = ["action-approve-window", "action-window-revoke"].map(id => document.getElementById(id));
+  const buttons = ["action-approve-window", "action-window-revoke"].map(
+    id => /** @type {HTMLButtonElement} */ (document.getElementById(id)),
+  );
   buttons.forEach(button => {
     button.disabled = true;
   });
