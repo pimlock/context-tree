@@ -5338,7 +5338,7 @@ test("a window that closes after an auto-save has read them all is no error eith
 test("an auto-save that fails with Firefox's message for a broken storage is reported", async () => {
   const h = await settled(setup());
   h.firefox.fault.storageSet = values => {
-    if (values["contexts.v1"]) throw new Error("An unexpected error occurred");
+    if (storesContexts(values)) throw new Error("An unexpected error occurred");
   };
   h.expectReports("saveChangedWindows: Error: An unexpected error occurred");
   await open(h, page("new"));

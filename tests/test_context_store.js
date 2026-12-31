@@ -76,26 +76,31 @@ function watchStorage(firefox) {
   return calls;
 }
 
-async function start({contexts = three(), globals, ...options} = {}) {
+async function start({contexts = three(), ...options} = {}) {
   const firefox = createFirefox({contexts, clock: createClock(START), ...options});
-  const h = loadBackground(firefox, {globals});
+  const h = loadBackground(firefox);
   await h.idle();
   return {firefox, storage: firefox.storage, ...h};
 }
 
 // A new background over what the last one stored, as after Firefox restarts.
-async function restart({firefox}, options) {
+async function restart({firefox}) {
   for (const group of Object.values(firefox.events)) for (const event of Object.values(group)) event.listeners = [];
-  const h = loadBackground(firefox, options);
+  const h = loadBackground(firefox);
   await h.idle();
   return {firefox, storage: firefox.storage, ...h};
 }
 
-// A console that keeps what the background reports, for a start that fails on purpose.
-function listening() {
-  const reported = [];
-  const error = (...args) => reported.push(args.map(arg => arg?.message ?? String(arg)).join(" "));
-  return {reported, globals: {console: {...console, error}}};
+const NOT_MOVED = "start: read the saved contexts: Error: Simulated storageSet failure";
+const OLD_NOT_REMOVED = "start: read the saved contexts: Error: Simulated storageRemove failure";
+const NOT_STORED = "start: read the saved contexts: Error: The browser stored no value for 1 of the moved contexts.";
+const KEYS_LEFT = "storeContexts: remove the keys of removed contexts: Error: Simulated storageRemove failure";
+
+// What the background has reported so far (errors.js) is exactly this, each as "where: error".
+function assertReported(h, lines, what) {
+  h.expectReports(...lines);
+  const reported = JSON.parse(h.run("JSON.stringify(reportedErrors.map(({where, error}) => where + ': ' + error))"));
+  assert.deepEqual(reported, lines, what);
 }
 
 // What a page gets when the saved contexts can't be read: the same words whatever failed, and a code for its language.
@@ -270,10 +275,9 @@ test("a crash before the new layout is stored leaves the old one, and the next s
   const seed = three();
   const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START)});
   firefox.fault.storageSet = values => INDEX in values;
-  const {reported, globals} = listening();
-  const crashed = loadBackground(firefox, {globals});
+  const crashed = loadBackground(firefox);
   assertNotRead(await crashed.request("context.list"));
-  assert.deepEqual(reported, ["Context Tree: could not read the saved contexts: Simulated storageSet failure"]);
+  assertReported(crashed, [NOT_MOVED]);
   assert.deepEqual(Object.keys(firefox.storage).filter(isStoreKey), [OLD], "all of it is as before");
   assert.deepEqual(firefox.storage[OLD], seed);
 
@@ -288,16 +292,16 @@ test("the store's start and the removal of what protocol 2 stored don't wait for
   const old = {"bridge.v1": {enabled: false}, "reviewAccess.v1": {grant: {digest: "d"}}};
   const failed = createFirefox({contexts: three(), storage: structuredClone(old), clock: createClock(START)});
   failed.fault.storageSet = values => INDEX in values;
-  const {reported, globals} = listening();
-  const without = loadBackground(failed, {globals});
+  const without = loadBackground(failed);
   assertNotRead(await without.request("context.list"));
   await without.run("pending");
   assert.equal("reviewAccess.v1" in failed.storage, false, "the removal went on without the contexts");
-  assert.equal(reported.length, 1);
+  assertReported(without, [NOT_MOVED]);
 
   const firefox = createFirefox({contexts: three(), storage: structuredClone(old), clock: createClock(START)});
   firefox.fault.storageRemove = keys => keys.includes("reviewAccess.v1");
   const h = loadBackground(firefox);
+  h.expectReports("start: recover actions and the bridge: Error: Simulated storageRemove failure");
   assert.equal((await listed(h)).length, 3, "the contexts are there without the removal");
   await h.run("pending");
   assert.deepEqual(firefox.storage["reviewAccess.v1"], old["reviewAccess.v1"]);
@@ -308,8 +312,9 @@ test("a crash before the old key is removed leaves both, whole, and the next sta
   const seed = three();
   const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START)});
   firefox.fault.storageRemove = keys => keys.includes(OLD);
-  const crashed = loadBackground(firefox, listening());
+  const crashed = loadBackground(firefox);
   assertNotRead(await crashed.request("context.list"), "nothing works with half a move");
+  assertReported(crashed, [OLD_NOT_REMOVED]);
   assert.deepEqual(firefox.storage[OLD], seed, "the old layout is whole");
   assert.deepEqual(structuredClone(savedContexts(firefox.storage)), seed, "and so is the new one");
   assert.deepEqual(firefox.storage[BACKUP], {contexts: seed});
@@ -387,11 +392,8 @@ test("a backup that could not be removed is removed at the next start", async ()
   let h = await start();
   h.firefox.clock.advance(20 * DAY);
   h.firefox.fault.storageRemove = keys => keys.includes(BACKUP);
-  const {reported, globals} = listening();
-  h = await restart(h, {globals});
-  assert.deepEqual(reported, [
-    "Context Tree: could not tidy the index of the saved contexts: Simulated storageRemove failure",
-  ]);
+  h = await restart(h);
+  assertReported(h, ["start: tidy the index of the saved contexts: Error: Simulated storageRemove failure"]);
   assert.ok(BACKUP in h.storage);
   assert.equal((await listed(h)).length, 3, "the contexts are there all the same");
   h.firefox.fault.storageRemove = null;
@@ -432,8 +434,9 @@ test("what an earlier version stored after the user went back to it is added whe
 async function wentBack(seed, change, options = {}) {
   const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START), ...options});
   firefox.fault.storageRemove = keys => keys.includes(OLD);
-  const refused = loadBackground(firefox, listening());
+  const refused = loadBackground(firefox);
   assertNotRead(await refused.request("context.list"));
+  assertReported(refused, [OLD_NOT_REMOVED]);
   const moved = structuredClone(savedContexts(firefox.storage));
   const old = structuredClone(firefox.storage[OLD]);
   change(old);
@@ -532,10 +535,11 @@ test("a start that finds the same old value again adds no copy a second time", a
   });
   // The old key still can't be removed: each start, and each request after a while, tries the move again.
   for (let round = 0; round < 3; round++) {
-    const again = await restart({firefox}, listening());
+    const again = await restart({firefox});
     assertNotRead(await again.request("context.list"));
     firefox.clock.advance(60000);
     assertNotRead(await again.request("context.get", {contextId: "alpha"}));
+    assertReported(again, [OLD_NOT_REMOVED], "the second try failed in the same way, which is reported once");
     assert.deepEqual(
       Object.values(savedContexts(firefox.storage)).map(({name}) => name),
       ["Alpha", "Beta", "Gamma", "Alpha (2)", "Beta (2)"],
@@ -571,8 +575,9 @@ test("a context that the version before archived while contexts.v1 was still the
     beta.tabs[1].note = "Seat 12A";
   });
   // Also when the old key still can't be removed at the next start.
-  const stuck = await restart({firefox}, listening());
+  const stuck = await restart({firefox});
   assertNotRead(await stuck.request("context.list"));
+  assertReported(stuck, [OLD_NOT_REMOVED]);
   firefox.fault.storageRemove = null;
   let h = await restart({firefox});
   assert.equal(OLD in firefox.storage, false);
@@ -692,8 +697,9 @@ test("a copy that the browser did not store is made again at the next start", as
         delete firefox.storage[key];
     }
   };
-  const lossy = await restart({firefox}, listening());
+  const lossy = await restart({firefox});
   assertNotRead(await lossy.request("context.list"));
+  assertReported(lossy, [NOT_STORED]);
   assert.ok(OLD in firefox.storage);
   assert.equal(firefox.storage[INDEX].ids.length, 4, "the index lists a copy that has no value");
 
@@ -722,9 +728,8 @@ test("the digest of the old value does not outlive the first write, also when th
   const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START)});
   // The index without the digest, which the start stores last.
   firefox.fault.storageSet = values => Object.keys(values).join() === INDEX && !("moved" in values[INDEX]);
-  const {reported, globals} = listening();
-  let h = await restart({firefox}, {globals});
-  assert.equal(reported.length, 1);
+  let h = await restart({firefox});
+  assertReported(h, ["start: tidy the index of the saved contexts: Error: Simulated storageSet failure"]);
   assert.equal(typeof firefox.storage[INDEX].moved, "string", "it is still stored");
   firefox.fault.storageSet = null;
   await ok(h, "context.rename", {contextId: "alpha", name: "Renamed"});
@@ -1070,12 +1075,9 @@ test("when the browser stores the move without one of its contexts, the old key 
     await set(values);
     delete firefox.storage[keyOf("beta")];
   };
-  const {reported, globals} = listening();
-  const lossy = loadBackground(firefox, {globals});
+  const lossy = loadBackground(firefox);
   assertNotRead(await lossy.request("context.list"));
-  assert.deepEqual(reported, [
-    "Context Tree: could not read the saved contexts: The browser stored no value for 1 of the moved contexts.",
-  ]);
+  assertReported(lossy, [NOT_STORED]);
   assert.deepEqual(firefox.storage[OLD], seed, "the old key is whole");
 
   local.set = set;
@@ -1092,7 +1094,7 @@ test("while the saved contexts can't be read, a request tries again only after t
   const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START)});
   let tries = 0;
   firefox.fault.storageSet = values => INDEX in values && ++tries > 0;
-  const h = loadBackground(firefox, listening());
+  const h = loadBackground(firefox);
   for (const [method, params] of [
     ["context.list", {}],
     ["window.list", {}],
@@ -1110,13 +1112,69 @@ test("while the saved contexts can't be read, a request tries again only after t
   assertNotRead(await h.request("context.list"));
   assert.equal(tries, 2);
   assert.deepEqual(firefox.storage[OLD], seed);
+  assertReported(h, [NOT_MOVED], "the browser's error once, not for each request or each try");
+
+  // Another failure is another report.
+  firefox.fault.storageSet = null;
+  firefox.fault.storageRemove = keys => keys.includes(OLD);
+  firefox.clock.advance(10000);
+  assertNotRead(await h.request("context.list"));
+  assertReported(h, [NOT_MOVED, OLD_NOT_REMOVED]);
 
   // The disk has room again: the same background goes on, without a restart.
-  firefox.fault.storageSet = null;
+  firefox.fault.storageRemove = null;
   firefox.clock.advance(10000);
   assert.equal((await listed(h)).length, 3);
   await ok(h, "context.rename", {contextId: "alpha", name: "Other"});
   assert.equal(savedContexts(firefox.storage).alpha.name, "Other");
+});
+
+test("a minute without the saved contexts, with three sidebars open, is one report of the browser's error", async () => {
+  const firefox = createFirefox({contexts: three(), live: ["alpha", "beta", "gamma"], clock: createClock(START)});
+  let tries = 0;
+  firefox.fault.storageRemove = keys => keys.includes(OLD) && ++tries > 0;
+  const h = loadBackground(firefox);
+  const windowIds = [...firefox.windows.keys()];
+  assert.equal(windowIds.length, 3);
+  let refused = 0;
+  for (let second = 0; second < 60; second++) {
+    // What each sidebar asks for when it refreshes.
+    for (const windowId of windowIds) {
+      for (const method of ["tree.get", "context.list", "group.list"]) {
+        if ((await h.request(method, {windowId})).code === "contextsNotRead") refused++;
+      }
+    }
+    // What goes on without a page: a new tab, a tab that the user goes to, and the save that follows.
+    const [first] = firefox.windowTabs(windowIds[second % 3]);
+    await firefox.browser.tabs.create({windowId: windowIds[second % 3], url: `https://example.com/${second}`});
+    await firefox.browser.tabs.update(first.id, {active: true});
+    await h.run("serialize(() => saveChangedWindows(Infinity))");
+    await h.run("pending");
+    firefox.clock.advance(1000);
+  }
+  assert.ok(refused >= 180, `${refused} requests got the words for the user`);
+  assert.equal(tries, 6, "a try every ten seconds");
+  assertReported(h, [OLD_NOT_REMOVED], "and nothing for a request, a try or a job that needs the contexts");
+  // Not even when something asks for a report of it.
+  h.run(`reportFailure("anything", contextTreeError("contextsNotRead"))`);
+  assertReported(h, [OLD_NOT_REMOVED]);
+});
+
+test("a context that the index lists without a value is reported, and the others are there", async () => {
+  const firefox = createFirefox({clock: createClock(START)});
+  delete firefox.storage[OLD];
+  Object.assign(firefox.storage, {
+    [INDEX]: {schema: 1, ids: ["alpha", "lost"]},
+    [keyOf("alpha")]: context("alpha", "Alpha"),
+  });
+  const h = loadBackground(firefox);
+  assert.deepEqual(
+    (await listed(h)).map(([id]) => id),
+    ["alpha"],
+  );
+  assertReported(h, ["start: read the saved contexts: Error: The index lists contexts without a value: lost"]);
+  await ok(h, "context.rename", {contextId: "alpha", name: "One"});
+  assert.deepEqual(firefox.storage[INDEX].ids, ["alpha"], "the next write lists what is there");
 });
 
 test("contexts stored by a newer version are refused, and nothing is written", async () => {
@@ -1132,8 +1190,7 @@ test("contexts stored by a newer version are refused, and nothing is written", a
     });
     const before = structuredClone(firefox.storage);
     const calls = watchStorage(firefox);
-    const {reported, globals} = listening();
-    const h = loadBackground(firefox, {globals});
+    const h = loadBackground(firefox);
     const {windowId} = firefox.openWindow([{url: "https://example.com/a", active: true}], {focused: true});
     for (const [method, params] of [
       ["context.list", {}],
@@ -1163,7 +1220,7 @@ test("contexts stored by a newer version are refused, and nothing is written", a
       `schema ${schema}`,
     );
     for (const key of Object.keys(before)) assert.deepEqual(firefox.storage[key], before[key], key);
-    assert.deepEqual(reported, [], "it is no failure of the browser");
+    assertReported(h, [], "it is no failure of the browser");
   }
   // Also with a contexts.v1 next to it: this version moves nothing into a layout it does not know.
   const firefox = createFirefox({contexts: three(), clock: createClock(START)});
@@ -1208,14 +1265,11 @@ test("a background that goes on running removes the backup with the first write 
 });
 
 test("a backup that a write could not remove stays listed, and the next write removes it", async () => {
-  const {reported, globals} = listening();
-  const h = await start({globals});
+  const h = await start();
   h.firefox.clock.advance(15 * DAY);
   h.firefox.fault.storageRemove = keys => keys.includes(BACKUP);
   await ok(h, "context.rename", {contextId: "alpha", name: "One"});
-  assert.deepEqual(reported, [
-    "Context Tree: could not remove the backup of the saved contexts: Simulated storageRemove failure",
-  ]);
+  assertReported(h, ["storeContexts: remove the old backup: Error: Simulated storageRemove failure"]);
   assert.ok(BACKUP in h.storage);
   assert.equal(h.storage[INDEX].backupAt, START);
   assert.equal(savedContexts(h.storage).alpha.name, "One", "the write itself went on");
@@ -1322,14 +1376,11 @@ test("a context saved after the start is frozen as deep as one that the start re
 });
 
 test("a context removed just before a crash is gone, and the next start removes its key", async () => {
-  const {reported, globals} = listening();
-  let h = await start({globals});
+  let h = await start();
   await h.idle();
   h.firefox.fault.storageRemove = keys => keys.includes(keyOf("beta"));
   assert.deepEqual(await ok(h, "context.delete", {contextId: "beta", expectedTabs: 2}), {id: "beta"});
-  assert.deepEqual(reported, [
-    "Context Tree: could not remove the keys of removed contexts: Simulated storageRemove failure",
-  ]);
+  assertReported(h, [KEYS_LEFT]);
   assert.deepEqual(h.storage[INDEX].ids, ["alpha", "gamma"]);
   assert.deepEqual(h.storage[INDEX].removed, ["beta"]);
   assert.ok(keyOf("beta") in h.storage, "the crash came before its key was removed");
@@ -1349,9 +1400,10 @@ test("a context removed just before a crash is gone, and the next start removes 
 });
 
 test("a context that comes back under its ID is not removed by what was left of its removal", async () => {
-  let h = await start(listening());
+  let h = await start();
   h.firefox.fault.storageRemove = keys => keys.includes(keyOf("beta"));
   await ok(h, "context.archive", {contextId: "beta"});
+  assertReported(h, [KEYS_LEFT]);
   assert.deepEqual(h.storage[INDEX].removed, ["beta"]);
   await ok(h, "archive.restore", {contextId: "beta"});
   assert.equal("removed" in h.storage[INDEX], false);
@@ -1491,6 +1543,7 @@ test("a write that fails changes nothing, in storage or in memory, and the next 
     ["context.archive", {contextId: "beta"}],
     ["context.delete", {contextId: "beta", expectedTabs: 2}],
   ]) {
+    h.expectReports(`request ${method}: Error: Simulated storageSet failure`);
     const reply = await h.request(method, params);
     assert.equal(reply.ok, false, method);
     assert.deepEqual(structuredClone(h.storage), before, method);

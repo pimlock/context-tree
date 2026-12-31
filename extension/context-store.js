@@ -279,11 +279,11 @@ async function loadContexts() {
     if (missing.length) throw new Error(`The browser stored no value for ${missing.length} of the moved contexts.`);
     await browser.storage.local.remove(OLD_CONTEXTS_KEY);
   } else if (missing.length) {
-    console.error("Context Tree: the saved contexts have no value for", missing);
+    reportFailure("start: read the saved contexts", new Error(`The index lists contexts without a value: ${missing}`));
   }
   // What is left can wait for the next start.
   index = await tidyContextIndex(index).catch(error => {
-    console.error("Context Tree: could not tidy the index of the saved contexts:", error);
+    reportFailure("start: tidy the index of the saved contexts", error);
     return index;
   });
   storedContexts = frozenDeep(items);
@@ -294,7 +294,8 @@ async function loadContexts() {
 /**
  * Resolves once the contexts are in memory. A start that failed is tried again by whoever asks after CONTEXTS_RETRY_MS;
  * until then, and for whoever waited for it, it fails with an error that the pages have words for. The browser's own
- * error goes to the console.
+ * error is reported once, and again only when a later try fails in another way: whatever fails with the error for the
+ * pages is not reported (reportFailure in errors.js).
  * @returns {Promise<void>}
  */
 function contextsLoaded() {
@@ -308,7 +309,8 @@ function contextsLoaded() {
     cause => {
       contextsLoading = undefined;
       const isRefused = cause?.code === "contextsNewer";
-      if (!isRefused) console.error("Context Tree: could not read the saved contexts:", cause);
+      const isKnown = String(cause) === String(contextsFailure?.error.cause);
+      if (!isRefused && !isKnown) reportFailure("start: read the saved contexts", cause);
       const error = isRefused ? cause : Object.assign(contextTreeError("contextsNotRead"), {cause});
       contextsFailure = {error, at: Date.now()};
       throw error;
@@ -340,7 +342,7 @@ async function withoutOldBackup(index) {
   return browser.storage.local.remove(CONTEXTS_BACKUP_KEY).then(
     () => rest,
     error => {
-      console.error("Context Tree: could not remove the backup of the saved contexts:", error);
+      reportFailure("storeContexts: remove the old backup", error);
       return index;
     },
   );
@@ -385,7 +387,7 @@ function storeContexts({saved = [], removed = [], others = {}}) {
       () => {
         for (const id of leaving) leftContextKeys.delete(id);
       },
-      error => console.error("Context Tree: could not remove the keys of removed contexts:", error),
+      error => reportFailure("storeContexts: remove the keys of removed contexts", error),
     );
   });
   contextWrites = work.catch(() => {});

@@ -272,9 +272,15 @@ const REPORTED_ERROR_LIMIT = 50;
 const reportedErrors = [];
 let reportedErrorCount = 0;
 
+// What everything that needs the saved contexts fails with while the context store can't give them. The store has
+// reported why, once (contextsLoaded in context-store.js), so the jobs that fail for it say nothing more.
+/** @param {Thrown} error */
+const isContextsRefusal = error => error?.code === "contextsNotRead" || error?.code === "contextsNewer";
+
 // `where` says in a few words what failed.
 /** @param {string} where @param {Thrown} error */
 function reportFailure(where, error) {
+  if (isContextsRefusal(error)) return;
   console.error(`Context Tree: ${where}:`, error);
   // An object without a prototype has no text of its own.
   const text = typeof error?.toString === "function" || error == null ? String(error) : "[object Object]";
