@@ -34,8 +34,8 @@ const CONTEXT_KEY_PREFIX = "context.v1.";
 // Where an earlier version stored all contexts as one value, ID -> context.
 const OLD_CONTEXTS_KEY = "contexts.v1";
 // {contexts, archived?, later?}: what OLD_CONTEXTS_KEY held when it was first moved, the archive if the move repaired a
-// tree in it, and every later value of OLD_CONTEXTS_KEY that held no contexts to move. Nothing reads it. It is removed
-// once it is 14 days old, at a start or with a write.
+// tree in it, and whatever OLD_CONTEXTS_KEY held later that is no context: such a whole value, or {ID: value} for one
+// under the ID of a stored context. Nothing reads it. It is removed once it is 14 days old, at a start or with a write.
 const CONTEXTS_BACKUP_KEY = "contextsBackup.v1";
 const CONTEXTS_BACKUP_MS = 14 * 24 * 60 * 60 * 1000;
 // 1: one key for each context, and no tree with a loop of parents or a pinned tab under an unpinned one. A version that
@@ -129,17 +129,25 @@ async function readStoredContexts(ids) {
 // - a context that the new layout has under its ID, and that is the same there, is there already;
 // - one that differs is added as a copy with new IDs, under a name that is free. The context of the new layout keeps its
 //   ID, and so its windows.
+// - a context of the new layout that the old value no longer holds, and that the archive has under its ID, was archived
+//   by the earlier version. The archived one keeps the ID. The stored one goes if it is the same, and else stays as a copy
+//   with new IDs, under a name that is free.
 // The index then has the digest of the old value as `moved`. A start that finds the same value again, because the old
 // key could not be removed, adds no copy a second time.
 async function moveOldContexts(index, old) {
   const digest = await contentDigest(old);
-  const isMoved = index?.moved === digest;
   const entries = isPlainObject(old) ? Object.entries(old) : [];
   const known = index ? await readStoredContexts(index.ids) : {};
+  // The digest counts only while every context of the index has its value: one that lost it is stored again.
+  const isMoved = index?.moved === digest && index.ids.every(id => Object.hasOwn(known, id));
   const freeName = freeNames(Object.values(known).flatMap(item => (typeof item?.name === "string" ? [item.name] : [])));
   const named = context => (typeof context.name === "string" ? freeName(context.name) : context.name);
   const values = {};
-  const ids = [...(index?.ids ?? [])];
+  // An ID without a value that the old value does not hold either is that of a copy, which is made again below.
+  const ids = (index?.ids ?? []).filter(id => Object.hasOwn(known, id) || entries.some(([oldId]) => oldId === id));
+  const left = new Set(index?.removed);
+  // What the old key holds that is no context, and so can't be stored as one.
+  const later = isPlainObject(old) || old === undefined || old === null ? [] : [old];
   for (const [id, context] of entries) {
     const settled = settledContext(context);
     if (!Object.hasOwn(known, id)) {
@@ -147,10 +155,12 @@ async function moveOldContexts(index, old) {
       const isNew = index && !ids.includes(id) && isPlainObject(settled);
       values[contextKey(id)] = isNew ? {...settled, name: named(settled)} : settled;
       if (!ids.includes(id)) ids.push(id);
-    } else if (!isMoved && isPlainObject(settled) && !sameContent(settled, known[id])) {
-      const copy = contextCopy(settled, named(settled));
-      values[contextKey(copy.id)] = copy;
-      ids.push(copy.id);
+    } else if (!isMoved && !sameContent(settled, known[id])) {
+      if (isPlainObject(settled)) {
+        const copy = contextCopy(settled, named(settled));
+        values[contextKey(copy.id)] = copy;
+        ids.push(copy.id);
+      } else if (settled !== undefined && settled !== null) later.push({[id]: settled});
     }
   }
   const archived = (await browser.storage.local.get(ARCHIVE_KEY))[ARCHIVE_KEY];
@@ -159,19 +169,29 @@ async function moveOldContexts(index, old) {
   );
   const archiveChanged = Object.keys(settledArchive).some(id => settledArchive[id] !== archived[id]);
   if (archiveChanged) values[ARCHIVE_KEY] = settledArchive;
+  for (const [id, stored] of Object.entries(isPlainObject(old) ? known : {})) {
+    if (!isPlainObject(settledArchive[id]) || Object.hasOwn(old, id)) continue;
+    const {archivedAt: _, ...archivedOne} = settledArchive[id];
+    const copy = isPlainObject(stored) && !sameContent(stored, archivedOne) && contextCopy(stored, named(stored));
+    if (copy) values[contextKey(copy.id)] = copy;
+    ids.splice(ids.indexOf(id), 1, ...(copy ? [copy.id] : []));
+    left.add(id);
+  }
   // Whatever the old key held is kept, also what is no context: only nothing at all, or an empty list, is not.
   const isWorthKeeping = old !== undefined && old !== null && !(isPlainObject(old) && !entries.length);
   const backsUp = index?.backupAt === undefined && (isWorthKeeping || archiveChanged);
   if (backsUp) values[CONTEXTS_BACKUP_KEY] = {contexts: old, ...(archiveChanged && {archived})};
-  else if (isWorthKeeping && !isPlainObject(old) && !isMoved) {
+  else if (later.length && !isMoved) {
     const {[CONTEXTS_BACKUP_KEY]: backup} = await browser.storage.local.get(CONTEXTS_BACKUP_KEY);
-    values[CONTEXTS_BACKUP_KEY] = {...backup, later: [...(backup?.later ?? []), old]};
+    values[CONTEXTS_BACKUP_KEY] = {...backup, later: [...(backup?.later ?? []), ...later]};
   }
-  if (index && !Object.keys(values).length) return index;
+  const isListed = index && sameContent([ids, [...left]], [index.ids, index.removed ?? []]);
+  if (isListed && !Object.keys(values).length) return index;
   const moved = {
     ...index,
     schema: CONTEXT_SCHEMA,
     ids,
+    ...(left.size && {removed: [...left]}),
     ...(backsUp && {backupAt: Date.now()}),
     moved: digest,
   };
@@ -296,7 +316,8 @@ function storeContexts({saved = [], removed = [], others = {}}) {
       delete next[id];
       left.add(id);
     }
-    const {removed: _, ...rest} = await withoutOldBackup(contextIndex);
+    // The digest of the old value goes too: the store works only once the old key is gone.
+    const {removed: _removed, moved: _moved, ...rest} = await withoutOldBackup(contextIndex);
     const index = {...rest, ids: Object.keys(next), ...(left.size && {removed: [...left]})};
     if (JSON.stringify(index) !== JSON.stringify(contextIndex)) values[CONTEXT_INDEX_KEY] = index;
     if (!Object.keys(values).length) return;

@@ -345,6 +345,8 @@
           "saveContext",
           "storeContexts",
           "contextsLoaded",
+          "contextCopy",
+          "sameContent",
           "newGroupId",
           "savedPageTitle",
           "savedTreeNode",

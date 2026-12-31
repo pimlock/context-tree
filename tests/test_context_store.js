@@ -533,6 +533,410 @@ test("a start that finds the same old value again adds no copy a second time", a
   assert.equal("moved" in firefox.storage[INDEX], false);
 });
 
+test("a context that the version before archived while contexts.v1 was still there is in one place only", async () => {
+  // What the version before does when the user archives Beta there: out of contexts.v1, into the archive under its ID.
+  const archivedThere = (firefox, old, change = () => {}) => {
+    const {beta, ...rest} = old;
+    change(beta);
+    firefox.storage[OLD] = rest;
+    firefox.storage[ARCHIVE] = {beta: {...beta, archivedAt: START + DAY}};
+    return beta;
+  };
+  const holders = (storage, text) => Object.keys(storage).filter(key => JSON.stringify(storage[key]).includes(text));
+
+  // The user wrote in it first: the archived one keeps the ID, and the one of the new layout stays as a copy.
+  const {firefox, moved, old} = await wentBack(three(), () => {});
+  const written = archivedThere(firefox, old, beta => {
+    beta.note = "Book by Friday";
+    beta.tabs[1].note = "Seat 12A";
+  });
+  // Also when the old key still can't be removed at the next start.
+  const stuck = await restart({firefox}, listening());
+  assertNotRead(await stuck.request("context.list"));
+  firefox.fault.storageRemove = null;
+  let h = await restart({firefox});
+  assert.equal(OLD in firefox.storage, false);
+  assert.equal(keyOf("beta") in firefox.storage, false, "the ID is the archived one's now");
+  assert.deepEqual(firefox.storage[ARCHIVE], {beta: {...written, archivedAt: START + DAY}}, "as it was archived");
+  const [copy] = copiesOf(firefox.storage, ["alpha", "beta", "gamma"]);
+  assert.deepEqual(firefox.storage[INDEX].ids, ["alpha", copy.id, "gamma"]);
+  assert.equal("removed" in firefox.storage[INDEX], false);
+  assert.equal(copy.name, "Beta (2)");
+  assert.deepEqual(
+    [copy.note, copy.tabs.map(node => node.note), copy.tabs.map(node => node.url)],
+    [undefined, ["", ""], moved.beta.tabs.map(node => node.url)],
+    "what the new layout had, without what was written since",
+  );
+  assert.ok(!copy.tabs.some(node => moved.beta.tabs.some(other => other.id === node.id)), "under new IDs");
+  assert.deepEqual(
+    (await listed(h)).map(([, name]) => name),
+    ["Alpha", "Beta (2)", "Gamma"],
+  );
+  // Archiving what is back, as a user who sees it again does, replaces nothing.
+  await ok(h, "context.archive", {contextId: copy.id});
+  assert.deepEqual(Object.keys(firefox.storage[ARCHIVE]).sort(), ["beta", copy.id].sort());
+  assert.deepEqual(holders(firefox.storage, "Book by Friday"), [ARCHIVE]);
+  assert.deepEqual(holders(firefox.storage, "Seat 12A"), [ARCHIVE]);
+  const restored = await ok(h, "archive.restore", {contextId: "beta"});
+  assert.deepEqual(restored, {id: "beta", name: "Beta"});
+  assert.equal(savedContexts(firefox.storage).beta.note, "Book by Friday");
+
+  // The user only archived it there: the two are the same, so it is in the archive and nowhere else.
+  const same = await wentBack(three(), () => {});
+  archivedThere(same.firefox, same.old);
+  same.firefox.fault.storageRemove = null;
+  h = await restart(same);
+  assert.deepEqual(Object.keys(same.firefox.storage[ARCHIVE]), ["beta"]);
+  assert.deepEqual(same.firefox.storage[INDEX].ids, ["alpha", "gamma"]);
+  assert.equal(keyOf("beta") in same.firefox.storage, false);
+  assert.deepEqual(
+    (await listed(h)).map(([, name]) => name),
+    ["Alpha", "Gamma"],
+  );
+  assert.deepEqual(
+    (await ok(h, "archive.list")).map(({id, name}) => [id, name]),
+    [["beta", "Beta"]],
+  );
+});
+
+test("archiving never replaces another context that the archive has under the same ID, and restoring none that is saved", async () => {
+  // An ID in both places, however it came about.
+  const both = async change => {
+    const h = await start();
+    const archived = structuredClone(savedContexts(h.storage).beta);
+    change(archived);
+    h.storage[ARCHIVE] = {beta: {...archived, archivedAt: START - DAY}};
+    return {h, archived, saved: structuredClone(savedContexts(h.storage).beta)};
+  };
+  const differs = item => {
+    item.note = "Only in the archive";
+    item.tabs[0].note = "Its tab";
+  };
+
+  // Archive: the one that is archived already stays, under new IDs.
+  let {h, archived, saved} = await both(differs);
+  h.firefox.clock.advance(1000);
+  assert.deepEqual(await ok(h, "context.archive", {contextId: "beta"}), {id: "beta", name: "Beta", tabs: 2});
+  let archive = h.storage[ARCHIVE];
+  assert.deepEqual(archive.beta, {...saved, archivedAt: START + 1000});
+  const [otherId] = Object.keys(archive).filter(id => id !== "beta");
+  assert.equal(Object.keys(archive).length, 2);
+  assert.deepEqual(
+    [archive[otherId].name, archive[otherId].note, archive[otherId].archivedAt, archive[otherId].tabs[0].note],
+    ["Beta", "Only in the archive", START - DAY, "Its tab"],
+  );
+  assert.deepEqual(written(archive[otherId]), written(archived));
+  assert.ok(!archive[otherId].tabs.some(node => saved.tabs.some(other => other.id === node.id)), "its tabs too");
+  assert.equal("beta" in savedContexts(h.storage), false);
+
+  // Archive, the two being the same: one entry, as when the ID was only in the store.
+  ({h, saved} = await both(() => {}));
+  h.firefox.clock.advance(1000);
+  await ok(h, "context.archive", {contextId: "beta"});
+  assert.deepEqual(h.storage[ARCHIVE], {beta: {...saved, archivedAt: START + 1000}});
+
+  // Restore: the saved one stays as it is, and the archived one comes back under new IDs and a free name.
+  ({h, archived, saved} = await both(differs));
+  const {windowId} = h.firefox.openWindow([{url: "https://example.com/open", active: true}], {contextId: "beta"});
+  const restored = await ok(h, "archive.restore", {contextId: "beta"});
+  assert.equal(h.firefox.windows.get(windowId).contextId, "beta", "and keeps its window");
+  assert.notEqual(restored.id, "beta");
+  assert.equal(restored.name, "Beta (2)");
+  assert.deepEqual(h.storage[ARCHIVE], {});
+  const after = structuredClone(savedContexts(h.storage));
+  assert.deepEqual(after.beta, saved, "untouched");
+  assert.deepEqual(Object.keys(after), ["alpha", "beta", "gamma", restored.id]);
+  assert.deepEqual(written(after[restored.id]), written({...archived, name: "Beta (2)"}));
+  assert.equal("archivedAt" in after[restored.id], false);
+  assert.ok(!after[restored.id].tabs.some(node => saved.tabs.some(other => other.id === node.id)));
+
+  // Restore, the two being the same: it only leaves the archive.
+  ({h, saved} = await both(() => {}));
+  assert.deepEqual(await ok(h, "archive.restore", {contextId: "beta"}), {id: "beta", name: "Beta"});
+  assert.deepEqual(h.storage[ARCHIVE], {});
+  assert.deepEqual(structuredClone(savedContexts(h.storage)), three());
+});
+
+test("a copy that the browser did not store is made again at the next start", async () => {
+  const {firefox} = await wentBack(three(), items => {
+    items.alpha.note = "Call Ana";
+  });
+  firefox.fault.storageRemove = null;
+  const {local} = firefox.browser.storage;
+  const {set} = local;
+  // A browser that answers the write of the copy, and has not stored it.
+  local.set = async values => {
+    await set(values);
+    for (const key of Object.keys(values)) {
+      if (key.startsWith(keyOf("")) && !["alpha", "beta", "gamma"].map(keyOf).includes(key))
+        delete firefox.storage[key];
+    }
+  };
+  const lossy = await restart({firefox}, listening());
+  assertNotRead(await lossy.request("context.list"));
+  assert.ok(OLD in firefox.storage);
+  assert.equal(firefox.storage[INDEX].ids.length, 4, "the index lists a copy that has no value");
+
+  local.set = set;
+  const h = await restart({firefox});
+  assert.equal(OLD in firefox.storage, false);
+  const saved = Object.values(savedContexts(firefox.storage));
+  assert.deepEqual(
+    saved.map(({name, note}) => [name, note]),
+    [
+      ["Alpha", undefined],
+      ["Beta", undefined],
+      ["Gamma", undefined],
+      ["Alpha (2)", "Call Ana"],
+    ],
+  );
+  assert.deepEqual(
+    (await listed(h)).map(([, name]) => name),
+    ["Alpha", "Beta", "Gamma", "Alpha (2)"],
+  );
+  assert.equal((await listed(await restart({firefox}))).length, 4, "and the start after it reads the same");
+});
+
+test("the digest of the old value does not outlive the first write, also when the start could not take it out", async () => {
+  const seed = three();
+  const firefox = createFirefox({contexts: structuredClone(seed), clock: createClock(START)});
+  // The index without the digest, which the start stores last.
+  firefox.fault.storageSet = values => Object.keys(values).join() === INDEX && !("moved" in values[INDEX]);
+  const {reported, globals} = listening();
+  let h = await restart({firefox}, {globals});
+  assert.equal(reported.length, 1);
+  assert.equal(typeof firefox.storage[INDEX].moved, "string", "it is still stored");
+  firefox.fault.storageSet = null;
+  await ok(h, "context.rename", {contextId: "alpha", name: "Renamed"});
+  assert.equal("moved" in firefox.storage[INDEX], false);
+  // So the backup put back by hand, in the same session, still gives the changed context a copy of how it was.
+  firefox.storage[OLD] = structuredClone(firefox.storage[BACKUP].contexts);
+  h = await restart({firefox});
+  assert.deepEqual(
+    (await listed(h)).map(([, name]) => name),
+    ["Renamed", "Beta", "Gamma", "Alpha"],
+  );
+});
+
+test("what is no context under the ID of a stored one is kept in the backup", async () => {
+  const seed = three();
+  const {firefox, moved} = await wentBack(seed, items => {
+    items.alpha = "nothing a context could be";
+    items.gamma = 7;
+  });
+  firefox.fault.storageRemove = null;
+  await restart({firefox});
+  assert.equal(OLD in firefox.storage, false);
+  assert.deepEqual(firefox.storage[BACKUP], {
+    contexts: seed,
+    later: [{alpha: "nothing a context could be"}, {gamma: 7}],
+  });
+  assert.deepEqual(structuredClone(savedContexts(firefox.storage)), moved, "the stored contexts stay");
+});
+
+// A context with every field that this version saves for a context, a group and a tab.
+const rich = () => ({
+  id: "alpha",
+  name: "Alpha",
+  note: "A note",
+  savedAt: "2026-11-30T12:00:00.000Z",
+  window: {name: "a-window", earlier: ["b-window"], savedAt: "2026-11-30T12:00:00.000Z", timesSince: 5},
+  groups: [
+    {id: 11, title: "Travel", color: "red", collapsed: false, note: "Book early", titledAt: 3},
+    {id: 12, title: "Food", color: "blue", collapsed: true, note: ""},
+  ],
+  tabs: [
+    tab("a1", null, {pinned: true, pageTitle: "A1"}),
+    tab("a2", null, {
+      active: true,
+      folded: true,
+      label: "Mine",
+      note: "Read",
+      openedAt: 1,
+      lastUsedAt: 2,
+      editedAt: {note: 3, label: 4},
+      pageTitle: "A2",
+      cookieStoreId: "firefox-container-1",
+      autoSaved: true,
+      pageFrom: "7 1700000000000",
+      reopenedAt: 5,
+      elsewhere: true,
+      failed: true,
+      splitId: 9,
+    }),
+    tab("a3", "a2", {splitId: 9}),
+    tab("a4", null, {groupId: 11}),
+    tab("a5", "a4", {groupId: 11}),
+    tab("a6", null, {groupId: 12}),
+  ],
+});
+const second = context => context.tabs[1];
+// One difference at a time, as [the field it is in, what differs, the change].
+const DIFFERENCES = [
+  ["context.name", "the name", item => (item.name = "Other")],
+  ["context.note", "the note", item => (item.note = "Another note")],
+  ["context.note", "no note", item => delete item.note],
+  ["context.savedAt", "the time it was saved", item => (item.savedAt = "2026-11-30T12:00:01.000Z")],
+  ["context.savedAt", "no time", item => delete item.savedAt],
+  ["window.name", "the window's name", item => (item.window.name = "c-window")],
+  ["window.earlier", "the window's earlier names", item => item.window.earlier.push("d-window")],
+  ["window.savedAt", "the window's time", item => (item.window.savedAt = "2026-11-30T12:00:01.000Z")],
+  ["window.timesSince", "since when the window has times", item => (item.window.timesSince = 6)],
+  ["context.window", "no window", item => delete item.window],
+  ["group.title", "a group's title", item => (item.groups[0].title = "Trips")],
+  ["group.color", "a group's color", item => (item.groups[0].color = "green")],
+  ["group.collapsed", "a group that is collapsed", item => (item.groups[0].collapsed = true)],
+  ["group.note", "a group's note", item => (item.groups[0].note = "Book late")],
+  ["group.titledAt", "when a group was named", item => (item.groups[0].titledAt = 4)],
+  ["group.id", "a group's ID", item => (item.groups[1].id = 13)],
+  ["context.groups", "the order of the groups", item => item.groups.reverse()],
+  ["context.groups", "a group less", item => item.groups.pop()],
+  ["context.groups", "no groups", item => delete item.groups],
+  ["tab.id", "a tab's ID", item => (item.tabs[5].id = "a7")],
+  ["tab.parentId", "a tab's parent", item => (item.tabs[2].parentId = null)],
+  ["tab.folded", "a tab that is collapsed", item => (second(item).folded = false)],
+  ["tab.label", "a tab's name", item => (second(item).label = "Yours")],
+  ["tab.label", "no name of a tab", item => (second(item).label = null)],
+  ["tab.note", "a tab's note", item => (second(item).note = "Read this")],
+  ["tab.note", "no note of a tab", item => (second(item).note = "")],
+  ["tab.openedAt", "when a tab was opened", item => (second(item).openedAt = 6)],
+  ["tab.lastUsedAt", "when a tab was last used", item => (second(item).lastUsedAt = 7)],
+  ["tab.editedAt", "when a tab's note was written", item => (second(item).editedAt.note = 8)],
+  ["tab.editedAt", "no edit times of a tab", item => delete second(item).editedAt],
+  ["tab.title", "a tab's title", item => (second(item).title = "Other title")],
+  ["tab.pageTitle", "a tab's page title", item => (second(item).pageTitle = "Other page")],
+  ["tab.url", "a tab's address", item => (second(item).url = "https://example.com/other")],
+  ["tab.pinned", "a tab that is pinned", item => (second(item).pinned = true)],
+  [
+    "tab.active",
+    "the active tab",
+    item => {
+      second(item).active = false;
+      item.tabs[2].active = true;
+    },
+  ],
+  ["tab.cookieStoreId", "a tab's container", item => (second(item).cookieStoreId = "firefox-default")],
+  ["tab.groupId", "a tab's group", item => delete item.tabs[4].groupId],
+  ["tab.groupId", "a tab in another group", item => (item.tabs[5].groupId = 11)],
+  [
+    "tab.splitId",
+    "a tab's split view",
+    item => {
+      delete second(item).splitId;
+      delete item.tabs[2].splitId;
+    },
+  ],
+  ["tab.elsewhere", "a tab of another add-on", item => delete second(item).elsewhere],
+  ["tab.failed", "a tab that failed", item => delete second(item).failed],
+  ["tab.autoSaved", "a tab that the user saved", item => delete second(item).autoSaved],
+  ["tab.pageFrom", "where a tab's page is from", item => (second(item).pageFrom = "8 1700000000000")],
+  ["tab.reopenedAt", "when a tab was reopened", item => (second(item).reopenedAt = 6)],
+  [
+    "context.tabs",
+    "the order of the tabs",
+    item => item.tabs.push(item.tabs.splice(5, 1)[0], ...item.tabs.splice(3, 2)),
+  ],
+  ["context.tabs", "a tab less", item => item.tabs.pop()],
+  ["context.tabs", "a tab more", item => item.tabs.push(tab("a7"))],
+];
+
+test("the differences cover every field that the scripts save for a context, a window, a group and a tab", () => {
+  const covered = new Set(DIFFERENCES.map(([field]) => field));
+  const fieldsOf = text => [...text.matchAll(/(?:^\s*|[{,]\s*)(\w+)(?=\s*[:,}]|$)/gm)].map(([, name]) => name);
+  // A tab: its node (tab-node-store.js), what a row of the tree adds without what only the sidebar asks for
+  // (readWindowTree in background.js), and what saving adds.
+  const node = /function tabMetadata\(\{([^}]*)\}\)/.exec(source("tab-node-store.js"))[1];
+  const row = /return \{\n\s+\.\.\.nodes\[index\],([\s\S]*?)\n {4}\};/
+    .exec(source("background.js"))[1]
+    .replace(/\.\.\.\(appearance && \{[\s\S]*?\n {6}\}\),/, "");
+  const tabFields = new Set([...fieldsOf(node), ...fieldsOf(row)]);
+  tabFields.delete("tabId");
+  for (const field of ["autoSaved", "reopenedAt", "pageFrom", "failed"]) {
+    const script = {pageFrom: "newer-pages.js", failed: "background.js"}[field] ?? "auto-save.js";
+    assert.match(source(script), new RegExp(`\\b${field}\\b`), `${script} knows ${field}`);
+    tabFields.add(field);
+  }
+  assert.ok(tabFields.size >= 21, [...tabFields].join());
+  for (const field of tabFields) assert.ok(covered.has(`tab.${field}`), `a tab's ${field} has no difference`);
+  // A group (groupRecord and withGroupTimes in tab-groups.js).
+  const group = /function groupRecord\([^)]*\) \{\s*return \{([^}]*)\}/.exec(source("tab-groups.js"))[1];
+  for (const field of [...fieldsOf(group), "titledAt"]) assert.ok(covered.has(`group.${field}`), `a group's ${field}`);
+  // The window of a context (withWindow in auto-save.js).
+  const window = /return \{\.\.\.context, window: \{(.*)\}\};/.exec(source("auto-save.js"))[1];
+  const windowFields = fieldsOf(window.replace(/\.\.\.\(earlier\.length && \{earlier\}\)/, "earlier"));
+  assert.deepEqual(windowFields.sort(), ["earlier", "name", "savedAt", "timesSince"]);
+  for (const field of windowFields) assert.ok(covered.has(`window.${field}`), `the window's ${field}`);
+  for (const field of ["name", "note", "savedAt", "window", "groups", "tabs"])
+    assert.ok(covered.has(`context.${field}`), field);
+  // And the test context has each of them, so that a difference is one.
+  const example = rich();
+  for (const field of tabFields)
+    assert.ok(
+      example.tabs.some(item => field in item),
+      `the example lacks a tab's ${field}`,
+    );
+});
+
+test("an old context that differs from the stored one in any one field is kept as a copy", async () => {
+  for (const [, what, change] of DIFFERENCES) {
+    const seed = {alpha: rich(), beta: context("beta", "Beta")};
+    const {firefox, moved, old} = await wentBack(seed, items => void change(items.alpha));
+    assert.notDeepEqual(old.alpha, seed.alpha, what);
+    firefox.fault.storageRemove = null;
+    const h = await restart({firefox});
+    const saved = structuredClone(savedContexts(firefox.storage));
+    assert.equal(Object.keys(saved).length, 3, `${what}: one copy`);
+    assert.deepEqual([saved.alpha, saved.beta], [moved.alpha, moved.beta], `${what}: the stored ones stay`);
+    const [copy] = copiesOf(firefox.storage, ["alpha", "beta"]);
+    const expected = plain(h.call("settlePinned", old.alpha.tabs));
+    assert.deepEqual(
+      copy.tabs.map(({id, parentId, groupId, ...item}) => item),
+      expected.map(({id, parentId, groupId, ...item}) => item),
+      `${what}: the copy has the old tabs, field for field`,
+    );
+    const {id, name, tabs, groups, ...rest} = copy;
+    const {id: oldId, name: oldName, tabs: oldTabs, groups: oldGroups, window, ...oldRest} = old.alpha;
+    assert.deepEqual(rest, oldRest, `${what}: and the old context's own fields, without the window`);
+    assert.deepEqual(
+      groups?.map(({id: groupId, ...group}) => group),
+      oldGroups?.map(({id: groupId, ...group}) => group),
+      what,
+    );
+  }
+});
+
+test("a copy has new IDs for itself, its tabs and its groups, and every parent and group follows", async () => {
+  const seed = {alpha: rich()};
+  const {firefox, old} = await wentBack(seed, items => {
+    items.alpha.note = "Written there";
+  });
+  firefox.fault.storageRemove = null;
+  await restart({firefox});
+  const [copy] = copiesOf(firefox.storage, ["alpha"]);
+  const before = old.alpha;
+  const taken = new Set([before.id, ...before.tabs.map(node => node.id), ...before.groups.map(group => group.id)]);
+  const given = [copy.id, ...copy.tabs.map(node => node.id), ...copy.groups.map(group => group.id)];
+  assert.equal(given.length, 9);
+  assert.equal(new Set(given).size, 9, "each ID once");
+  for (const id of given) assert.equal(taken.has(id), false, `${id} is new`);
+  // The same tree and the same groups, by place.
+  const places = list => new Map(list.map((item, index) => [item.id, index]));
+  const shape = item => {
+    const [tabPlace, groupPlace] = [places(item.tabs), places(item.groups)];
+    return item.tabs.map(node => [tabPlace.get(node.parentId) ?? null, groupPlace.get(node.groupId) ?? null]);
+  };
+  assert.deepEqual(shape(copy), shape(before));
+  assert.deepEqual(shape(copy), [
+    [null, null],
+    [null, null],
+    [1, null],
+    [null, 0],
+    [3, 0],
+    [null, 1],
+  ]);
+  for (const group of copy.groups) assert.equal(typeof group.id, "number");
+});
+
 // The same value with the keys of every object in the opposite order.
 function reordered(value) {
   if (Array.isArray(value)) return value.map(reordered);

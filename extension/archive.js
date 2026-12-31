@@ -84,11 +84,19 @@ async function archiveContext({contextId, windowId, note, ...agreed}) {
     usageFor(CONTEXT_USAGE_KEY),
   ]);
   delete usage[contextId];
+  // An ID is in one place only. Should the archive hold another context under this one, as after going back to a version
+  // that kept contexts elsewhere, that one stays archived under new IDs.
+  const {archivedAt: _, ...kept} = archived[contextId] ?? {};
+  const other = archived[contextId] && !sameContent(kept, context) && contextCopy(archived[contextId], kept.name);
   // One write, so that the context is never in both places or in neither.
   await storeContexts({
     removed: [contextId],
     others: {
-      [ARCHIVE_KEY]: {...archived, [contextId]: {...context, archivedAt: Date.now()}},
+      [ARCHIVE_KEY]: {
+        ...archived,
+        ...(other && {[other.id]: other}),
+        [contextId]: {...context, archivedAt: Date.now()},
+      },
       [CONTEXT_USAGE_KEY]: usage,
     },
   });
@@ -140,19 +148,25 @@ function freeName(items, name) {
 async function restoreArchived({contextId, open}) {
   const [items, archived] = await Promise.all([contexts(), archivedContexts()]);
   const {archivedAt: _, ...context} = archivedById(archived, contextId);
+  // An ID is in one place only. Should a context be saved under this one, as after going back to a version that kept
+  // contexts elsewhere, that one stays as it is, with its windows: the archived one is restored under new IDs, or, if the
+  // two are the same, only leaves the archive.
+  const saved = items[contextId];
+  const isSaved = saved !== undefined && sameContent(saved, context);
   // Firefox can have reopened the window that had this context. It must not take the archived tabs' place.
-  for (const win of await browser.windows.getAll({windowTypes: ["normal"]})) {
+  for (const win of saved ? [] : await browser.windows.getAll({windowTypes: ["normal"]})) {
     if ((await browser.sessions.getWindowValue(win.id, WINDOW_KEY)) === contextId) {
       await browser.sessions.setWindowValue(win.id, WINDOW_KEY, "");
     }
   }
-  const restored = {...context, name: freeName(items, context.name)};
-  keepLeftTabs(contextId, restored.tabs);
+  const name = freeName(items, context.name);
+  const restored = isSaved ? saved : saved ? contextCopy(context, name) : {...context, name};
+  keepLeftTabs(restored.id, restored.tabs);
   delete archived[contextId];
-  await storeContexts({saved: [restored], others: {[ARCHIVE_KEY]: archived}});
-  await rememberContextUse(contextId, Date.now());
+  await storeContexts({saved: isSaved ? [] : [restored], others: {[ARCHIVE_KEY]: archived}});
+  await rememberContextUse(restored.id, Date.now());
   if (open === true) await reopenContext(restored, await openWindows());
-  return {id: contextId, name: restored.name};
+  return {id: restored.id, name: restored.name};
 }
 
 async function deleteArchived({contextId}) {
