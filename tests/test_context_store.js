@@ -701,6 +701,21 @@ test("a context that the version before changed again after it was copied is kep
   assert.equal(OLD in firefox.storage, false);
 });
 
+test("a context that was copied is not copied again when only the order of its keys changes with the old value", async () => {
+  for (const sortsStoredKeys of [false, true]) {
+    const options = {sortsStoredKeys};
+    const {firefox} = await wentBack(three(), items => void Object.assign(items.alpha, {note: "Call Ana"}), options);
+    await stuckStart(firefox);
+    changedThere(firefox, items => {
+      items.alpha = reordered(items.alpha);
+      items.beta.note = "Book a room";
+    });
+    await stuckStart(firefox);
+    const names = ["Alpha", "Beta", "Gamma", "Alpha (2)", "Beta (2)"];
+    assert.deepEqual(savedNames(firefox.storage), names, `sorted: ${sortsStoredKeys}`);
+  }
+});
+
 test("the index remembers only the old contexts that differ, however often the old value changes", async () => {
   const seed = Object.fromEntries(Array.from({length: 30}, (_, i) => [`c${i}`, context(`c${i}`, `C${i}`)]));
   const {firefox} = await wentBack(seed, items => {

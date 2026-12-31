@@ -157,7 +157,7 @@ async function readStoredContexts(ids) {
 // key could not be removed, adds no copy a second time. For a start that finds another value, because the user went back
 // to the earlier version in between, the index has as `kept` the digest of each old context that is not the same as the
 // stored one under its ID, and so was kept as a copy, under another name, or in the backup. Such a context is kept again
-// only when it has changed since.
+// only when it has changed since, in more than the order of its keys.
 /** @param {ContextIndex | undefined} index @param {unknown} old @returns {Promise<ContextIndex>} */
 async function moveOldContexts(index, old) {
   const digest = await contentDigest(old);
@@ -190,9 +190,9 @@ async function moveOldContexts(index, old) {
       const name = isNew && named(settled);
       values[contextKey(id)] = isNew ? {...settled, name} : settled;
       if (!ids.includes(id)) ids.push(id);
-      if (isNew && name !== settled.name) kept[id] = await contentDigest(context);
+      if (isNew && name !== settled.name) kept[id] = await contentDigest(withSortedKeys(settled));
     } else if (!isMoved && !sameContent(settled, known[id])) {
-      kept[id] = await contentDigest(context);
+      kept[id] = await contentDigest(withSortedKeys(settled));
       // Kept before, as it is now.
       if (keptBefore[id] === kept[id]) continue;
       if (isPlainObject(settled)) {

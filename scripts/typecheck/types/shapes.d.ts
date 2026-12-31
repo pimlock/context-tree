@@ -111,8 +111,8 @@ interface ContextIndex {
   moved?: string;
   /**
    * The contexts of that value that are not the same as the stored one under their ID, as the store kept them as a
-   * copy, under another name or in the backup: ID -> the SHA-256 of the old context, as hex. `of` is the `moved` that
-   * they were stored with, and they count only next to it. Gone when `moved` is.
+   * copy, under another name or in the backup: ID -> the SHA-256 of the old context with its keys sorted, as hex. `of`
+   * is the `moved` that they were stored with, and they count only next to it. Gone when `moved` is.
    */
   kept?: {of: string; digests: Record<string, string>};
 }
