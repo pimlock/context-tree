@@ -1,0 +1,9 @@
+{
+  "name": "context-tree-typecheck",
+  "private": true,
+  "description": "The TypeScript that scripts/typecheck/check.mjs runs over the extension's plain scripts, with every package it needs locked.",
+  "devDependencies": {
+    "@types/firefox-webext-browser": "143.0.1",
+    "typescript": "7.1.2"
+  }
+}

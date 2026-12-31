@@ -37,7 +37,10 @@ const shortcutStatus = document.getElementById("search-shortcuts-status");
 const shortcutNote = document.getElementById("search-shortcuts-note");
 const shortcutReset = document.getElementById("search-shortcuts-reset");
 const shortcutFields = Object.fromEntries(
-  Object.keys(SearchShortcuts.oldDefaults).map(source => [source, document.getElementById(`shortcut-${source}`)]),
+  Object.keys(SearchShortcuts.oldDefaults).map(source => [
+    source,
+    /** @type {HTMLButtonElement} */ (document.getElementById(`shortcut-${source}`)),
+  ]),
 );
 let sourceShortcuts;
 let replacedShortcuts = [];

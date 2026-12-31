@@ -74,7 +74,7 @@ jobs:
         with:
           version: 2026.12.15
           install_args: node biome
-      - run: scripts/test.sh jslint js js-closing
+      - run: scripts/test.sh jslint types js js-closing
 
   python:
     name: Python tests, lint and types

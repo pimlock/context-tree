@@ -4,6 +4,7 @@
 // site, whose name is the address hash (tabs.html#github.com). Needs i18n.js, tab-failed.js, tab-stats.js and
 // tab-counts.js.
 
+/** @type {typeof document.getElementById} */
 const $ = id => document.getElementById(id);
 const SITES_SHOWN = 10;
 const GROUP_TITLES = {

@@ -6,9 +6,9 @@
 // always show the same state.
 
 const settingsMain = document.getElementById("settings-main");
-const settingsPanes = [...settingsMain.querySelectorAll(".pane")];
+const settingsPanes = /** @type {HTMLElement[]} */ ([...settingsMain.querySelectorAll(".pane")]);
 const settingsSearch = document.getElementById("settings-search");
-const settingsLinks = [...document.querySelectorAll('.settings-nav a[href^="#"]')];
+const settingsLinks = /** @type {HTMLAnchorElement[]} */ ([...document.querySelectorAll('.settings-nav a[href^="#"]')]);
 const settingsMessages = document.getElementById("settings-messages");
 const homePane = document.getElementById("home");
 const activityResults = document.getElementById("activity-results");
@@ -65,7 +65,7 @@ function showActivityResults(words) {
   );
   activityResults.replaceChildren(
     ...links.map(link => {
-      const copy = link.cloneNode(true);
+      const copy = /** @type {HTMLElement} */ (link.cloneNode(true));
       copy.className = "row";
       return copy;
     }),
@@ -113,7 +113,7 @@ function addressId() {
 function showSettings() {
   const words = SearchMatch.terms(SearchMatch.fold(settingsSearch.value));
   const id = addressId();
-  const active = document.activeElement;
+  const active = /** @type {HTMLElement} */ (document.activeElement);
   placeSharedRows("");
   const element = document.getElementById(id);
   const pane = linkedPane(element);
@@ -188,7 +188,7 @@ async function linkToControl(element) {
 
 // The browser itself focuses the control that an address names, at the latest when the page has loaded.
 function dropAddressFocus() {
-  const active = document.activeElement;
+  const active = /** @type {HTMLElement} */ (document.activeElement);
   if (active?.id && active !== askedControl && active.id === addressId() && active.matches(CONTROLS)) active.blur();
 }
 
@@ -210,8 +210,8 @@ settingsSearch.onkeydown = event => {
 window.addEventListener("hashchange", openSettingsLink);
 window.addEventListener("load", () => setTimeout(dropAddressFocus));
 // A link to the page that is already in the address fires no hashchange, but it still ends a search.
-document.addEventListener("click", event => {
-  const link = event.target.closest?.('a[href^="#"]');
+document.addEventListener("click", (/** @type {ElementEvent<MouseEvent>} */ event) => {
+  const link = /** @type {HTMLAnchorElement} */ (event.target.closest?.('a[href^="#"]'));
   if (link && link.hash === location.hash) openSettingsLink();
 });
 openSettingsLink();

@@ -23,3 +23,8 @@ const HOST_PAIR_ALFRED = HOST_ON_MAC ? `${HOST_PAIR} alfred` : "";
 const HOST_MANIFEST = HOST_ON_LINUX
   ? `~/.config/${HOST_IS_CHROMIUM ? "chromium" : "google-chrome"}/NativeMessagingHosts/context_tree.json`
   : `~/Library/Application Support/${HOST_IS_CHROMIUM ? "Chromium" : "Google/Chrome"}/NativeMessagingHosts/context_tree.json`;
+
+// One of the commands above, started the way the known host reported (hostProgram in host-messages.js).
+function hostCommand(command, program = HOST_PROGRAM) {
+  return command && program + command.slice(HOST_PROGRAM.length);
+}

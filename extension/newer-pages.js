@@ -42,6 +42,10 @@ async function currentOrigin(windowId, isSaved = false) {
 // be saved, and the old one is looked at later. Data from 0.34.0 and before don't have it, and nothing is asked about them.
 // Nor about a changed page that `isFrom` doesn't know: the user parked an older window as it is, and nobody knows how old
 // its pages are.
+/**
+ * @param {SavedTab[]} tabs @param {SavedTab[]} [savedTabs] @param {{id: string}} [origin]
+ * @param {(id: string) => boolean} [isFrom]
+ */
 function withPageOrigins(tabs, savedTabs = [], origin, isFrom = () => true) {
   const saved = new Map(savedTabs.map(node => [node.id, node]));
   const here = origin && `${origin.id} ${Date.now()}`;
@@ -158,6 +162,10 @@ async function parkingLoss(windowId, context) {
 // Throws unless the user agreed to lose what parking would take away: `drops` holds the stable IDs of the tabs that were
 // shown, and `replaces` those of the pages. With `keeps`, nothing of an older window's context goes. Returns then what
 // `capture` keeps: {tabs, pages}.
+/**
+ * @param {number} windowId @param {SavedContext} context
+ * @param {{drops?: string[], replaces?: string[], keeps?: boolean}} [agreed]
+ */
 async function checkParkingLoss(windowId, context, {drops, replaces = [], keeps = false} = {}) {
   if (keeps && context?.tabs?.length && !returningWindows.has(windowId)) {
     if (!(await isCurrentWindow(windowId, context))) {

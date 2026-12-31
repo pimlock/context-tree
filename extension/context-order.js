@@ -23,4 +23,4 @@ function sortContexts(contexts, language, now = Date.now()) {
   );
 }
 
-if (typeof module === "object" && module.exports) module.exports = {compareUses, isAhead, sortContexts};
+if (typeof module === "object" && module.exports) Object.assign(module.exports, {compareUses, isAhead, sortContexts});

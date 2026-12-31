@@ -305,6 +305,7 @@ async function withoutUnusedBlank(result) {
   return result;
 }
 
+/** @param {MethodParams} params @param {boolean} [follow] */
 async function moveTabs(
   {
     windowId,
