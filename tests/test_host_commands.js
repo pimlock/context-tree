@@ -128,6 +128,36 @@ test("the switch that setup, doctor and the docs name is the one in Settings, an
   assert.equal(named, 1, "the page about the command");
 });
 
+test("the button that setup and doctor name is the one Settings shows below the switch, in the Chrome build too", () => {
+  const messages = JSON.parse(read("extension/_locales/en/messages.json"));
+  const button = messages.bridgeTryAgain.message;
+  const tools = read("extension/options.html").split('<section id="tools"')[1].split("</section>")[0];
+  const [row, below] = tools
+    .split("<label")
+    .find(part => part.includes('id="bridge-enabled"'))
+    .split("</label>");
+  assert.ok(row.includes('data-i18n="toolsConnect"'), "the switch's row");
+  assert.match(below, /^\s*<div id="bridge-help"/, "the help comes right after the switch");
+  const help = below.split("</div>").find(part => part.includes('id="bridge-connect"'));
+  assert.match(help, /<button id="bridge-connect" type="button" data-i18n="bridgeTryAgain">/);
+  // The help, and so the button, shows in every state but these: with the switch on, whenever nothing is connected.
+  assert.ok(read("extension/options.js").includes('help.hidden = ["off", "starting", "connected"].includes(state);'));
+
+  const setup = read("native-rs/src/setup.rs");
+  const named = `const TRY_AGAIN: &str = "press “${button}” below it if it is already on";`;
+  assert.ok(setup.includes(named), named);
+  assert.ok(read("tests/bridge_fixture.py").includes("press “{MESSAGES['bridgeTryAgain']['message']}” below it if"));
+  assert.doesNotMatch(setup, /reload the extension if it is on/);
+
+  // One name serves every browser only while the Chrome build shows the same texts.
+  const chrome = JSON.parse(read("chrome/messages.json")).en;
+  for (const key of ["toolsConnect", "optionsTools", "bridgeTryAgain"]) assert.equal(chrome[key], undefined, key);
+
+  const docs = read("docs/src/content/docs/integrations/cli-and-read-only.mdx");
+  const inDocs = [...docs.matchAll(/click \*\*(.+?)\*\* below (?:it|the switch)/g)].map(match => match[1]);
+  assert.deepEqual(inDocs, [button, button], "when nothing is connected, and after an update of the program");
+});
+
 test("setup and doctor say where the switch is, for a Settings page in another language", () => {
   const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"];
   const html = read("extension/options.html");

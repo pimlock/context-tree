@@ -37,6 +37,8 @@ MESSAGES = json.loads((REPO / "extension/_locales/en/messages.json").read_text()
 CONNECT_SWITCH = (
     f"“{MESSAGES['toolsConnect']['message']}” in Context Tree Settings → {MESSAGES['optionsTools']['message']}"
 )
+# The button below that switch, as Settings labels it: the way to connect when the switch is already on.
+CONNECT_AGAIN = f"press “{MESSAGES['bridgeTryAgain']['message']}” below it if it is already on"
 # The same switch, for a browser in another language. tests/test_host_commands.js checks it against the page.
 CONNECT_PLACE = "If Settings is in another language, the switch is the first one on its sixth page."
 FRAME = struct.Struct("=I")

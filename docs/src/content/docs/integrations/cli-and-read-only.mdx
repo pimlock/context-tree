@@ -195,9 +195,9 @@ It checks whether Firefox knows the program, whether the program runs and for wh
 
 ### Firefox is not connected
 
-This is exit code 3. Run `context-tree doctor` first, and then `context-tree setup`. In Firefox, check the first switch in **Settings → Tools and agents**. If it is on, turn it off and on.
+This is exit code 3. Run `context-tree doctor` first, and then `context-tree setup`. In Firefox, turn on the first switch in **Settings → Tools and agents**. If it is already on, click **Try again** below it.
 
-If Firefox says that the program is too old, update it with `brew upgrade context-tree`, or run the install script again, then run `context-tree setup`.
+If Settings says that the program is too old, update it with `brew upgrade context-tree`, or run the install script again, then run `context-tree setup`. Context Tree doesn't start the new program by itself after that: while `setup` waits, click **Try again** below the switch.
 
 ### Not paired or not allowed
 
