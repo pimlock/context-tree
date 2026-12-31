@@ -571,3 +571,22 @@ test("the synthetic context is a tree of 20-tab branches with one active tab", a
   assert.equal(leaves.length, 10);
   assert.ok(leaves.every(index => index % 20 >= 5 && Math.floor(index / 20) !== 2));
 });
+
+test("the parked contexts have ten times the tabs of the open one, in contexts of 100 tabs", async () => {
+  const {parkedContexts} = await loadWorkloads();
+  const pageUrl = (title, path) => `http://127.0.0.1/${path}?title=${title}`;
+  const parked = parkedContexts(400, pageUrl);
+  assert.equal(parked.length, 40);
+  assert.ok(parked.every(context => context.tabs.length === 100));
+  assert.equal(new Set(parked.map(context => context.name)).size, 40, "the extension refuses a name twice");
+  assert.ok(parked.every(context => context.name.length <= 80));
+  const tabs = parked.flatMap(context => context.tabs);
+  assert.equal(new Set(tabs.map(tab => tab.url)).size, 4000);
+  assert.equal(new Set(tabs.map(tab => tab.title)).size, 4000);
+  assert.deepEqual(
+    parked[7].tabs.filter(tab => tab.parentId === null).map(tab => tab.id),
+    ["t0", "t20", "t40", "t60", "t80"],
+    "the same 20-tab branches as the open one",
+  );
+  assert.equal(parkedContexts(20, pageUrl).length, 2, "the smallest size");
+});

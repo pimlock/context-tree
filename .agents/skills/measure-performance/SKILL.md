@@ -72,6 +72,12 @@ samples, median, MAD (median absolute deviation), min and max.
 | `memory.background.startup` | The background page right after startup (one sample per size). |
 | `memory.extensionProcess` | Memory of the whole extension process (`ChromeUtils.requestProcInfo`), which also hosts Firefox's built-in add-ons. Coarse. |
 | `storage.local` | JSON size of everything in `storage.local` once an auto-save has stored the open N-tab context. |
+| `parked.refresh` | The last workload: an open context of N tabs next to parked ones (saved, not open) with 13 N tabs: 10 N in contexts of 100 tabs, imported for it, and the 3 N that the workloads before left. One refresh of a sidebar: `tree.get`, `context.list` and `group.list`, sent at once as `sidebar.js` sends them, until the last answer. |
+| `parked.note.set` | There, `context.note.set` for the open context: a small save. |
+| `parked.autosave` | There, from a new tab in the open window until an auto-save has stored it. 500 ms of it are the time that an auto-save waits after the last change. |
+| `parked.start` | There, the background page loaded again, until it answers a `context.list`. The extension's pages stay open. |
+| `parked.start.move` | The same after all contexts were put back under `contexts.v1`, where versions up to 0.37.0 kept them, so that this start moves each to its own key: the first start after that update. |
+| `parked.memory.background` | The background's memory there, measured as `memory.background`. One sample per run. |
 
 The env block records Firefox, commit (and whether `extension/` had uncommitted changes), OS, CPU, runner and
 `workload`, the `WORKLOAD_VERSION` from `tests/perf/analysis.mjs`.
