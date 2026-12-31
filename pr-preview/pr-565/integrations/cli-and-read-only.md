@@ -115,7 +115,7 @@ Add `--json` for output that programs can read. `context-tree help` lists everyt
 
 **Tools that you connected with the old Python bridge**
 
-They no longer connect, and Settings says that the local host is outdated. Install `context-tree` and run `context-tree setup`. While it waits, click **Try again** below the switch in **Settings → Tools and agents**, then approve the tool again.
+They no longer connect, and Settings says that the local host is outdated. Install `context-tree` and run `context-tree setup`. While it waits, click **Try again** below the switch in **Settings → Tools and agents**, or turn the switch on if it is off. Then approve the tool again.
 
 ## What a tool can read
 
