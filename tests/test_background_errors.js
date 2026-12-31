@@ -452,11 +452,9 @@ const SWALLOWS = {
       "the window is gone",
     ],
   ],
-  // Protocol 2.
   "review-access.js": [
     ["return null; // An imported context can hold an address that no open tab could have.", "reads an address"],
     ["return [part];", "reads text that may not be encoded"],
-    ["if (!(await browser.windows.get(window.id).catch(() => null))) continue;", "the window is gone"],
   ],
 };
 

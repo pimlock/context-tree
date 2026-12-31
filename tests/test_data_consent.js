@@ -137,9 +137,7 @@ test("a permission removed while a request runs or waits keeps its answer in Fir
 });
 
 test("an answer that was already read stays in Firefox when the permission goes away meanwhile", async () => {
-  const {token} = credentials();
-  const grant = {digest: digestOf(token), allContexts: true, contextIds: [], includeNotes: true};
-  const {firefox, h, call} = await harness({granted: DECLARED.optional, storage: {"reviewAccess.v1": {grant}}});
+  const {firefox, call} = await harness({granted: DECLARED.optional});
   const {query} = firefox.browser.tabs;
   let reads = 0;
   // Every check before the reading has passed by now.
@@ -149,10 +147,6 @@ test("an answer that was already read stays in Firefox when the permission goes 
     return query(...args);
   };
   assert.match((await call("context.list")).error.message, REFUSED);
-  assert.ok(reads > 0);
-  firefox.granted.data = DECLARED.optional;
-  reads = 0;
-  assert.match((await h.socket("review.tabs", {token})).error, REFUSED);
   assert.ok(reads > 0);
 });
 
@@ -167,33 +161,6 @@ test("a pairing is not made without the permission, and can be approved again", 
   firefox.granted.data = DECLARED.optional;
   assert.equal((await settings("approve-pairing", {clientId: id, scopes: ALL})).ok, true);
   assert.equal((await tool.call("context.list")).ok, true);
-});
-
-test("protocol 2 clients follow the same rule", async () => {
-  const {token} = credentials();
-  const grant = {digest: digestOf(token), allContexts: true, contextIds: [], includeNotes: true};
-  const {firefox, h, asked} = await harness({paired: false, storage: {"reviewAccess.v1": {grant}}});
-  const requests = [
-    ["review.tabs", {token}],
-    ["review.focus", {token, contextId: "reviews", tabId: "t1"}],
-    ["action.prepare", {digest: "a".repeat(64), operations}],
-    ["action.status", {id: "a".repeat(32), token}],
-    ["action.execute", {id: "a".repeat(32), token}],
-  ];
-  for (const [method, fields] of requests) {
-    const reply = await h.socket(method, fields);
-    assert.equal(reply.ok, false, method);
-    assert.match(reply.error, REFUSED, method);
-  }
-  await settle();
-  assert.equal(asked(), 1);
-
-  assert.equal((await h.socket("review.pair", {digest: "b".repeat(64)})).ok, true);
-  const approve = {reviewSettings: "approve", digest: "b".repeat(64), allContexts: true};
-  assert.equal((await h.message("options.html", approve)).code, "dataNotAllowed");
-  firefox.granted.data = DECLARED.optional;
-  assert.equal((await h.socket("review.tabs", {token})).ok, true);
-  assert.equal((await h.message("options.html", approve)).ok, true);
 });
 
 test("someone with tools paired before the update is asked once, when a tool first asks for data", async () => {
@@ -264,7 +231,6 @@ test("tools are blocked only while one is paired, or waits to be paired after a 
   const waiting = await status({...refused, "apiClients.v1": {p: pending}});
   assert.deepEqual([waiting.blocked, waiting.until], [true, soon]);
   assert.equal((await status({...refused, "apiClients.v1": {p: {...pending, expiresAt: 1}}})).blocked, false);
-  assert.equal((await status({...refused, "reviewAccess.v1": {pending: {expiresAt: soon}}})).blocked, true);
   assert.equal((await status({"apiClients.v1": {c: {state: "paired"}}})).blocked, true);
   assert.equal((await status({"apiClients.v1": {c: {state: "paired"}}}, DECLARED.optional)).blocked, false);
 });
@@ -288,8 +254,8 @@ test("the palette leads to the page that opened by itself, or opens the button",
 
 // ---------- Connecting ----------
 
-async function connectsAtStart(storage) {
-  const firefox = createFirefox({storage});
+async function connectsAtStart(stored) {
+  const firefox = stored.browser ? stored : createFirefox({storage: stored});
   let connections = 0;
   firefox.browser.runtime.connectNative = () => {
     connections++;
@@ -311,4 +277,37 @@ test("Firefox starts the native host only for someone who turned the connection 
   assert.deepEqual(await connectsAtStart({"reviewAccess.v1": {grant: {digest: "d"}}}), {connections: 1, enabled: true});
   const off = {"apiClients.v1": {c: client}, "bridge.v1": {enabled: false}};
   assert.deepEqual(await connectsAtStart(off), {connections: 0, enabled: false});
+});
+
+// Up to 0.30.0 the connection was on without a stored choice, so the grant is the only sign that the bridge was in use.
+test("a tool of protocol 2 still turns the connection on once, so that Settings can say that its host is too old", async () => {
+  const grant = {digest: "d", contextIds: [], allContexts: true};
+  const pending = {digest: "e", expiresAt: Date.now() + 600000};
+  for (const [stored, expected] of [
+    [{"reviewAccess.v1": {grant}}, {connections: 1, enabled: true}],
+    [{"reviewAccess.v1": {grant, pending}}, {connections: 1, enabled: true}],
+    [
+      {"reviewAccess.v1": {grant}, "bridge.v1": {enabled: false}},
+      {connections: 0, enabled: false},
+    ],
+    [
+      {"reviewAccess.v1": {grant}, "bridge.v1": {enabled: true}},
+      {connections: 1, enabled: true},
+    ],
+    // Nobody approved it, so no tool was connected.
+    [{"reviewAccess.v1": {pending}}, {connections: 0, enabled: undefined}],
+    [{"reviewAccess.v1": {}}, {connections: 0, enabled: undefined}],
+    [
+      {"actionReceipts.v1": [{id: "a", digest: "d", state: "succeeded", completed: 1, total: 1}]},
+      {connections: 0, enabled: undefined},
+    ],
+    [{}, {connections: 0, enabled: undefined}],
+  ]) {
+    const firefox = createFirefox({storage: structuredClone(stored)});
+    const connects = await connectsAtStart(firefox);
+    assert.deepEqual({connections: connects.connections, enabled: connects.enabled}, expected, JSON.stringify(stored));
+    assert.equal(firefox.storage["reviewAccess.v1"], undefined, "the grant is gone either way");
+    const again = await connectsAtStart(firefox);
+    assert.equal(again.enabled, expected.enabled, "the next start keeps the choice");
+  }
 });

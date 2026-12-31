@@ -81,6 +81,6 @@ window.addEventListener("hashchange", () => {
 browser.permissions.onAdded.addListener(refreshDataConsent);
 browser.permissions.onRemoved.addListener(refreshDataConsent);
 watchStorage(changes => {
-  if ([DataConsent.key, "apiClients.v1", "reviewAccess.v1"].some(key => changes[key])) refreshDataConsent();
+  if ([DataConsent.key, "apiClients.v1"].some(key => changes[key])) refreshDataConsent();
 });
 refreshDataConsent();

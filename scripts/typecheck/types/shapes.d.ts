@@ -119,7 +119,7 @@ interface MethodResults {
 // biome-ignore lint/suspicious/noExplicitAny: loose on purpose, see above
 type MethodResult<Method extends string> = Method extends keyof MethodResults ? MethodResults[Method] : any;
 
-/** A failed reply. Replies to the extension's own pages carry `code` and `params` (errors.js); the socket's do not. */
+/** A failed reply. One with a known reason carries `code` and `params` (errors.js), which the pages translate. */
 interface ErrorReply {
   ok: false;
   error: string;
@@ -127,7 +127,7 @@ interface ErrorReply {
   params?: (string | number)[];
 }
 
-/** The envelope of every reply of the internal API and of the local socket. */
+/** The envelope of every reply to the extension's own pages. */
 type Reply<Result = unknown> = {ok: true; result: Result} | ErrorReply;
 
 /**

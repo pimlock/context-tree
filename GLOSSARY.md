@@ -123,10 +123,6 @@ _Avoid_: App, consumer
 What a paired **Client** may do: read all **Contexts** or chosen ones, also read **Parked contexts**, read **Tab notes**, and propose **Action requests** (write), each kind of change with or without asking. The user picks them in Settings → Tools and agents and can edit or remove them there. While everything is approved automatically, every paired **Client** may read and change everything.
 _Avoid_: Permissions (in the API), grant
 
-**Review grant**:
-The single read-only permission of protocol 2, made by the old Python bridge. Protocol 3 treats it as a read-only **Client** until the user revokes it.
-_Avoid_: Using it for protocol 3 clients
-
 **Pairing code**:
 The short code derived from a credential digest that the user compares in Context Tree settings: `xxxx-xxxx-xxxx-xxxx` before approving a **Client**, `xxxx-xxxx` (the verification code) before approving an **Action request**.
 _Avoid_: PIN, OTP

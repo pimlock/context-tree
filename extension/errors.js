@@ -98,27 +98,10 @@ const ERROR_MESSAGES = Object.freeze({
     'Firefox could not find a Context Tree host for this extension. Install it with `$3`, then run `$4`. If it is installed, $1 must list "$2" in allowed_extensions; `$5` checks this.',
   eventLogReadOnly: "The action event log is read-only.",
   approveInSettings: "Actions can only be approved in Context Tree settings.",
-  reviewInSettings: "Review access can only be managed in Context Tree settings.",
   // Read-only access
-  invalidPairing: "Invalid pairing request.",
-  pairingWaiting: "A pairing request is already waiting. Cancel it in Context Tree settings before starting again.",
   unknownReviewAction: "Unknown review access action.",
-  reviewChanged: "Review access changed. Refresh the settings and try again.",
-  invalidContextScope: "Invalid context scope.",
-  invalidNotePermission: "Invalid note permission.",
-  invalidSavedPermission: "Invalid saved context permission.",
   chooseContext: "Choose at least one context.",
-  reviewNotApproved: "Read-only access is not approved. Pair and approve a tool in Context Tree settings.",
-  reviewFocusInvalid: "Invalid focus request.",
-  reviewContextNotApproved: "This context is not approved for read-only access.",
-  reviewContextNotOpen: "This context is not open.",
-  reviewTabNotOpen: "This tab is no longer open.",
-  reviewTooLarge:
-    "The read-only result is too large. Select fewer contexts, or turn off access to saved contexts or notes.",
-  reviewProtocol: "This socket requires the paired review protocol.",
-  socketMethod: "This socket accepts paired read-only requests and supported action requests only.",
   // Write access
-  invalidActionFields: "Invalid action fields.",
   actionSelection: "Choose all tabs or explicit tab IDs.",
   actionAllOrIds: "Use all or tabIds, not both.",
   actionTabRepeated: "A selected tab is missing or repeated.",
@@ -126,31 +109,18 @@ const ERROR_MESSAGES = Object.freeze({
   actionDuplicateTab: "The destination already contains a selected tab ID.",
   actionTabMissing: "The selected tab is missing.",
   actionSplitTab: "A selected tab is in a split view with a tab that cannot be selected, and the two move together.",
-  invalidActionCredential: "Invalid action credential.",
-  actionCount: "Submit between one and 100 operations.",
-  actionExists: "An action request already exists. Finish or reject it in Context Tree settings.",
-  contextReference: "Specify a context name or ID.",
-  contextAmbiguous: "Context not found or ambiguous. Use its exact name or ID.",
-  actionType: "Unsupported action type.",
-  actionAll: "all must be true when present.",
-  invalidBranchSelection: "Invalid branch selection.",
-  invalidTabId: "Invalid tab ID.",
-  actionNoteLength: "Notes must contain at most 10000 characters.",
   actionAcrossGroups: "A tab and its parent must be in the same Firefox tab group.",
   invalidParentId: "Invalid parent ID.",
-  invalidWindowCredential: "Invalid approval window credential.",
   actionTooLarge: "This request is too large. Submit a smaller batch.",
   policyRestored: "Approval prompts were restored. Request fresh approval.",
   windowExpired: "Automatic approval expired or was revoked. Request fresh approval.",
   executionInterrupted:
     "Firefox interrupted execution. The current step may have partially completed. Inspect the contexts before submitting a new batch.",
   stepMayBePartial: "The current step may have partially completed. Do not repeat it without inspecting the contexts.",
-  executionStarted: "Execution started. If interrupted, inspect the contexts; this request cannot run again.",
   tabsChangedIn: 'Tabs changed in "$1". Submit a new request.',
   policyActive: "Turn off Approve everything automatically before starting a timed window.",
   windowActive: "A five-minute approval window is already active.",
   invalidWindowScope: "Invalid approval window scope.",
-  clientWindowRequest: "Submit a request before approving a window for one tool.",
   invalidPolicy: "Invalid approval policy.",
   policyChanged: "The approval policy changed. Refresh the settings.",
   windowChanged: "The approval window changed. Refresh the settings.",
@@ -162,10 +132,6 @@ const ERROR_MESSAGES = Object.freeze({
   tabsChangedWhileOpening: "Tabs changed while opening a context. Submit a new request.",
   resultDiffers:
     'The result in "$1" differs from the approved plan. Inspect the affected contexts before submitting another request.',
-  actionNotFound: "Action request or credential not found.",
-  unknownActionMethod: "Unknown action method.",
-  approveBeforeExecute: "Approve this exact request in Context Tree settings before executing it.",
-  approvalExpired: "This approval expired. Submit a new request.",
   approvalScreenTimeout: "The approval screen did not open. Try again.",
   // Local API, protocol 3
   apiInvalidRequest: "Invalid request.",
@@ -250,7 +216,7 @@ function invariant(condition, code, ...params) {
   if (!condition) throw contextTreeError(code, ...params);
 }
 
-// A failed reply for Context Tree's own pages. The local socket omits code and params.
+// A failed reply for Context Tree's own pages.
 /** @param {Partial<ContextTreeError>} error @returns {ErrorReply} */
 function errorReply(error) {
   return {

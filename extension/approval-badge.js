@@ -13,8 +13,8 @@ let approvalBadgeRevision = 0;
 let shownApprovals = 0;
 
 async function pendingApprovals() {
-  const [record, actions] = await Promise.all([actionRecord(), apiActions()]);
-  return [record, ...Object.values(actions)].filter(item => item?.state === "pending" && item.expiresAt > Date.now());
+  const actions = await apiActions();
+  return Object.values(actions).filter(item => item?.state === "pending" && item.expiresAt > Date.now());
 }
 
 function approvalTitle(count) {
@@ -56,6 +56,6 @@ function refreshApprovalBadge() {
 }
 
 watchStorage(changes => {
-  if (changes[API_ACTIONS_KEY] || changes[ACTION_ACCESS_KEY]) refreshApprovalBadge();
+  if (changes[API_ACTIONS_KEY]) refreshApprovalBadge();
 });
 refreshApprovalBadge();
