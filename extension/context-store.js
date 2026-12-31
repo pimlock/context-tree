@@ -251,7 +251,10 @@ function contextsLoaded() {
   return contextsLoading;
 }
 
-// The saved contexts, ID -> context, as they are once every write that has started is done. Frozen: see above.
+/**
+ * The saved contexts, ID -> context, as they are once every write that has started is done. Frozen: see above.
+ * @returns {Promise<Record<string, SavedContext>>}
+ */
 async function contexts() {
   await contextsLoaded();
   await contextWrites;
