@@ -125,7 +125,7 @@ test("a report goes to the console with its place, and the list keeps only the n
     globals: {console: {...console, error: (...args) => lines.push(args)}},
   });
   expectReports(/^job \d+: Error: failed \d+$/);
-  run(`for (let index = 1; index <= 60; index++) reportError("job " + index, new Error("failed " + index))`);
+  run(`for (let index = 1; index <= 60; index++) reportFailure("job " + index, new Error("failed " + index))`);
   assert.equal(lines.length, 60);
   assert.equal(lines[0][0], "Context Tree: job 1:");
   assert.equal(lines[0][1].message, "failed 1");
@@ -141,7 +141,7 @@ test("nothing of a report is stored, and tools cannot ask for the list", async (
   const {firefox, run, request, expectReports} = background();
   expectReports("save: Error: https://example.com/secret");
   const before = JSON.stringify(firefox.storage);
-  run(`reportError("save", new Error("https://example.com/secret"))`);
+  run(`reportFailure("save", new Error("https://example.com/secret"))`);
   assert.equal((await request("error.list")).result.total, 1);
   assert.equal(JSON.stringify(firefox.storage), before);
   assert.equal(JSON.stringify(firefox.storage).includes("secret"), false);
@@ -286,8 +286,8 @@ test("a rejection that is no object is reported like any other, also where one o
   assert.equal(run(`isRefusal(contextTreeError("nameInUse"))`), true);
   assert.equal(run(`isRefusal(Object.assign(new Error("Other"), {code: "ENOENT"}))`), false);
   // An object without a prototype can't be turned into a text.
-  run(`reportError("bare", Object.create(null))`);
-  run(`reportError("bare", Object.assign(Object.create(null), {message: "Error: has no text of its own"}))`);
+  run(`reportFailure("bare", Object.create(null))`);
+  run(`reportFailure("bare", Object.assign(Object.create(null), {message: "Error: has no text of its own"}))`);
   assert.equal((await request("error.list")).result.total, 4);
 });
 

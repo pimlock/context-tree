@@ -132,7 +132,7 @@ export function compareErrors(recorded, expected) {
   return {unexpected, missing};
 }
 
-/** How the console shows an error that the background reported (reportError in extension/errors.js). */
+/** How the console shows an error that the background reported (reportFailure in extension/errors.js). */
 const REPORTED = "[background script] Context Tree: ";
 
 /**

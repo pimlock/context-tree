@@ -33,7 +33,7 @@ async function currentOrigin(windowId, isSaved = false) {
   try {
     await browser.sessions.setWindowValue(windowId, ORIGIN_KEY, origin);
   } catch (error) {
-    if (!isGoneError(error)) reportError("currentOrigin", error);
+    if (!isGoneError(error)) reportFailure("currentOrigin", error);
     return known;
   }
   pageOrigins.set(windowId, origin);

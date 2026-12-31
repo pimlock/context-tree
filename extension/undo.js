@@ -412,7 +412,7 @@ async function placeBack(windowId, {order, tabs, placed: earlier}, open) {
     placed.add(id);
     // A tab that Firefox does not move is tried again at the next check, and does not stop the others.
     await place(index).catch(error => {
-      if (!isGoneError(error)) reportError("placeBack: move a tab", error);
+      if (!isGoneError(error)) reportFailure("placeBack: move a tab", error);
       placed.delete(id);
     });
   }

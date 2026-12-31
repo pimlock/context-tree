@@ -1866,7 +1866,7 @@ function request(message) {
       return {ok: true, result};
     } catch (error) {
       // An error with a code is an answer. Any other one is ours, or the browser's, and the page gets it all the same.
-      if (!isRefusal(error) && !isGoneError(error)) reportError(`request ${message?.method}`, error);
+      if (!isRefusal(error) && !isGoneError(error)) reportFailure(`request ${message?.method}`, error);
       return errorReply(error);
     }
   });
@@ -2155,7 +2155,8 @@ async function askNewTabValue(tabId) {
   // Firefox has no answer for a tab that is moving. storeCachedTabNode asks again after the move.
   const isWaiting = () => isUndecided(tabId) && !movedTabs.has(tabId);
   if (!isWaiting()) return;
-  const value = await askStoredNode(tabId).catch(reportUnlessGone("askNewTabValue"));
+  const stored = await askStoredNode(tabId).catch(reportUnlessGone("askNewTabValue"));
+  const value = /** @type {TabNode | undefined} */ (stored);
   const known = newTabs.get(tabId);
   if (!isWaiting() || !value?.id || known.value || value.id === cachedTabNode(tabId)?.id) return;
   known.value = value;

@@ -262,6 +262,7 @@ function errorReply(error) {
 }
 
 // Whether the error is one of the above: something that Context Tree refuses on purpose, with a text for whoever asked.
+/** @param {Thrown} error */
 function isRefusal(error) {
   return typeof error?.code === "string" && Object.hasOwn(ERROR_MESSAGES, error.code);
 }
@@ -283,6 +284,7 @@ const GONE_ERRORS = [
 ];
 
 // Also our own word for a window that closed while a save compared it (isCurrentWindow, captureChange).
+/** @param {Thrown} error */
 function isGoneError(error) {
   const message = error?.message;
   if (error?.code === "windowNotFound") return true;
@@ -291,15 +293,18 @@ function isGoneError(error) {
 
 // What Firefox answers when its own code fails, whatever the reason: also for a storage that is broken. So it counts
 // only where it is known to come: tabs.get has it for a tab that is on its way to a new window.
+/** @param {Thrown} error */
 const isFirefoxFailure = error => error?.message === "An unexpected error occurred";
 
 const REPORTED_ERROR_LIMIT = 50;
 // The newest errors that the background did not expect. Only in memory: an error can hold an address or a title.
+/** @type {ReportedError[]} */
 const reportedErrors = [];
 let reportedErrorCount = 0;
 
 // `where` says in a few words what failed.
-function reportError(where, error) {
+/** @param {string} where @param {Thrown} error */
+function reportFailure(where, error) {
   console.error(`Context Tree: ${where}:`, error);
   // An object without a prototype has no text of its own.
   const text = typeof error?.toString === "function" || error == null ? String(error) : "[object Object]";
@@ -314,9 +319,15 @@ function reportError(where, error) {
 
 // For a promise's catch: goes on with `value` as if nothing had failed, and reports the error unless it says that
 // something is gone.
+/**
+ * @template [Value=undefined]
+ * @param {string} where
+ * @param {Value} [value]
+ * @returns {(error: Thrown) => Value}
+ */
 function reportUnlessGone(where, value) {
   return error => {
-    if (!isGoneError(error)) reportError(where, error);
+    if (!isGoneError(error)) reportFailure(where, error);
     return value;
   };
 }

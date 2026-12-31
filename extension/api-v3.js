@@ -1287,7 +1287,7 @@ async function settingsLimit({apiSettings: action, clientId, scopes, autoApprove
     const allowed = clientScopes(scopes, await contexts(), target.scopes);
     return {scopes: allowed, autoApprove: clientAutoApprove(autoApprove, allowed)};
   } catch (error) {
-    if (!isRefusal(error)) reportError("settingsLimit", error);
+    if (!isRefusal(error)) reportFailure("settingsLimit", error);
     return null;
   }
 }

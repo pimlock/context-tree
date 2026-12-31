@@ -116,7 +116,7 @@ git ignores. Commit a scenario under
    scenario needs no check of its own. For an error that belongs to the scenario, call `ctx.expectErrors` with its exact
    page and message and a comment naming the problem; the run then also fails if that error doesn't happen.
    `assert.deepEqual(ctx.consoleErrors, [])` in a scenario only fails earlier, at that step. An error that the
-   background did not expect and reported (`reportError` in `extension/errors.js`) is one of them:
+   background did not expect and reported (`reportFailure` in `extension/errors.js`) is one of them:
    `[background script] Context Tree: <where>: <error>`. At the end the run also asks the background for its list of
    them (`error.list`, in `report.json` as `reportedErrors`, with stacks), and adds any that the console did not show.
 7. **Compare against main when it matters.** For a bug fix, run the same scenario against

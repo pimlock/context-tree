@@ -112,6 +112,7 @@ interface MethodResults {
   "tree.get": TreeTab[];
   "group.list": GroupRecord[];
   "context.get": SavedContext;
+  "error.list": {total: number; errors: ReportedError[]};
 }
 
 /** The result of a method. Loose for one that `MethodResults` lacks, like `MethodParams`. */
@@ -128,6 +129,19 @@ interface ErrorReply {
 
 /** The envelope of every reply of the internal API and of the local socket. */
 type Reply<Result = unknown> = {ok: true; result: Result} | ErrorReply;
+
+/**
+ * What a `catch` gets: as a rule an Error, one of ours with a `code` (ContextTreeError). Anything can be thrown, so each
+ * field is looked at before it is used.
+ */
+type Thrown = {message?: unknown; code?: unknown; stack?: unknown; toString?: unknown} | null | undefined;
+
+/** An error that the background did not expect (reportFailure in errors.js): what failed, the error's text and its stack. */
+interface ReportedError {
+  where: string;
+  error: string;
+  stack: string | null;
+}
 
 /** An error with a stable code and the values of its message (contextTreeError in errors.js). */
 interface ContextTreeError extends Error {

@@ -79,7 +79,7 @@ async function askTabOrder(windowId) {
   try {
     noteTabOrder(windowId, await browser.tabs.query({windowId}));
   } catch (error) {
-    if (!isGoneError(error)) reportError("askTabOrder", error);
+    if (!isGoneError(error)) reportFailure("askTabOrder", error);
     // The window is gone.
     closedPlaces.delete(windowId);
   }

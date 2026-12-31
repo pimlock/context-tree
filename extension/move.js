@@ -527,7 +527,7 @@ async function moveTabs(
         await closeOwnWindow(destinationWindowId, {blankId}).catch(reportUnlessGone("moveTabs: close the new window"));
       }
     } catch (error) {
-      if (!isGoneError(error)) reportError("moveTabs: take the move back", error);
+      if (!isGoneError(error)) reportFailure("moveTabs: take the move back", error);
       throw contextTreeError("moveRollbackFailed");
     }
     const closed = transferred.filter(tab => closedDestination.tabIds.has(tab.tabId)).length;

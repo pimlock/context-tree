@@ -151,7 +151,7 @@ async function saveChangedWindows(due) {
     // Without a write it was slow only because the computer is busy, and waiting would leave a new page unsaved for longer.
     if (isWritten) autoSaveRestsUntil = Date.now() + (Date.now() - started) * AUTO_SAVE_REST;
   } catch (error) {
-    if (!isGoneError(error)) reportError("saveChangedWindows", error);
+    if (!isGoneError(error)) reportFailure("saveChangedWindows", error);
     // For example a full disk. The windows are saved with a later change, or tried again after a while.
     for (const id of windowIds) noteWindowChange(id, true);
   }
@@ -211,7 +211,7 @@ function keepMovedTabs(windowId) {
     const states = contexts().then(
       items => savedStates(items[contextId], ids),
       error => {
-        reportError("keepMovedTabs", error);
+        reportFailure("keepMovedTabs", error);
         return savedStates(null, ids);
       },
     );
@@ -362,7 +362,8 @@ async function withReopened(windowId, tabs, open, readAt) {
 }
 
 async function contextIdOf(windowId) {
-  return browser.sessions.getWindowValue(windowId, WINDOW_KEY).catch(reportUnlessGone("contextIdOf"));
+  const stored = await browser.sessions.getWindowValue(windowId, WINDOW_KEY).catch(reportUnlessGone("contextIdOf"));
+  return /** @type {string | undefined} */ (stored);
 }
 
 // Returns whether it stored anything.
@@ -402,7 +403,7 @@ async function saveOpenContexts(windowIds) {
       const {tabs, groups} = (await liveContext(windowId)).live;
       if (tabs.length) live.push({windowId, contextId, tabs, groups, readAt});
     } catch (error) {
-      if (!isGoneError(error)) reportError("saveOpenContexts: read a window", error);
+      if (!isGoneError(error)) reportFailure("saveOpenContexts: read a window", error);
       // It closed meanwhile, or it changes too fast to be read.
       noteWindowChange(windowId, true);
     }
