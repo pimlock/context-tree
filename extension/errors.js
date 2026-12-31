@@ -16,6 +16,10 @@ const ERROR_MESSAGES = Object.freeze({
   invalidCommandId: "Invalid command ID.",
   privateWindow: "Private windows are unavailable.",
   contextNotFound: "Context not found.",
+  contextsNotRead:
+    "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again.",
+  contextsNewer:
+    "Your saved contexts were stored by a newer version of Context Tree. They are still stored. Update Context Tree to use them.",
   contextOrWindowId: "Expected a context ID or a window ID.",
   contextOrWindow: "Specify a context or window.",
   windowNotFound: "Window not found.",

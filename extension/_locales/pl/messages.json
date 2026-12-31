@@ -2656,6 +2656,12 @@
   "error_contextNotFound": {
     "message": "Nie znaleziono kontekstu."
   },
+  "error_contextsNotRead": {
+    "message": "Nie udało się teraz odczytać zapisanych kontekstów. Nadal są zapisane, więc nie usuwaj Context Tree. Zwolnij miejsce na dysku lub uruchom przeglądarkę ponownie i spróbuj jeszcze raz."
+  },
+  "error_contextsNewer": {
+    "message": "Zapisane konteksty pochodzą z nowszej wersji Context Tree. Nadal są zapisane. Zaktualizuj Context Tree, aby z nich korzystać."
+  },
   "error_contextOrWindowId": {
     "message": "Oczekiwano identyfikatora kontekstu lub okna."
   },

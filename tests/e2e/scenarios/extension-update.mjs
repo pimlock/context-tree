@@ -269,6 +269,17 @@ export default async function extensionUpdate(ctx) {
       return {name: all[${J(`context.v1.${parkedId}`)}].name, hasOld: "contexts.v1" in all};
     }`);
     assert.deepEqual(after, {name: "Parked for later", hasOld: false});
+    // A contexts.v1 next to the new layout, as a version before leaves it when the user goes back to it: a context that
+    // it changed, one that is as it is stored here, and a new one. The next version that starts must keep all of it.
+    await inGroup(`async () => {
+      const all = await browser.storage.local.get(null);
+      const parked = all[${J(`context.v1.${parkedId}`)}];
+      const changed = {...parked, name: "Parked", note: "Written in the version before"};
+      const tab = {id: "f1", parentId: null, title: "F", url: "https://example.com/f", pinned: false};
+      const fresh = {id: "fresh", name: "Trip", savedAt: new Date().toISOString(), tabs: [tab]};
+      await browser.storage.local.set({"contexts.v1": {[parked.id]: changed, damaged: all["context.v1.damaged"], fresh}});
+      return 1;
+    }`);
 
     await inIt(`for (const tab of [...gBrowser.tabs]) {
       if (tab.linkedBrowser.currentURI.schemeIs("moz-extension")) gBrowser.removeTab(tab);
@@ -315,6 +326,34 @@ export default async function extensionUpdate(ctx) {
     // Firefox offers a version only once, so the extension installs it by itself, within a minute.
     await until("the update is installed after that", running, "1.2.0", 80);
     await sleep(2000);
+    await openTab(palette);
+    await until("the palette", () => inPage(palette, "document.body.dataset.step ?? String(contextsLoaded)"), "true");
+    const stored = JSON.parse(
+      await inPage(
+        palette,
+        `(async () => {
+          const all = await browser.storage.local.get(null);
+          const saved = all["contextIndex.v1"].ids.map(id => all["context.v1." + id]);
+          return JSON.stringify({
+            hasOld: "contexts.v1" in all,
+            contexts: saved.map(({id, name, note, tabs}) => [id, name, note ?? "", tabs.length]),
+          });
+        })()`,
+      ),
+    );
+    await closePalette();
+    await sleep(1000);
+    log("after an update that found contexts.v1 again", stored);
+    assert.equal(stored.hasOld, false);
+    assert.deepEqual(stored.contexts.slice(1, 3), [
+      [parkedId, "Parked for later", "", 3],
+      ["damaged", "Damaged", "", 3],
+    ]);
+    const [copyId, ...copy] = stored.contexts[3];
+    assert.deepEqual(copy, ["Parked", "Written in the version before", 3], "what was changed there is a copy");
+    assert.ok(![tripId, parkedId, "damaged", "fresh"].includes(copyId), "with an ID of its own");
+    assert.deepEqual(stored.contexts[4], ["fresh", "Trip (2)", "", 1], "a new one keeps its ID and gets a free name");
+    assert.equal(stored.contexts.length, 5, "and what is the same is there once");
     log("with no page open and nothing typed", await update("1.3.0"));
     await until("the update is installed at once", running, "1.3.0");
     assert.equal(await inIt('gBrowser.tabs.filter(tab => tab.label === "Alpha").length'), 1, "the other tab stays");

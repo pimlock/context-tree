@@ -215,6 +215,7 @@ test("a failed move puts the group back", async () => {
   });
   const groupId = await group("G", ["b", "c"]);
   await request("group.note.set", {groupId, note: "Kept"});
+  await background.idle();
   firefox.fault.storageSet = storesContexts;
   const reply = await background.request("group.move", {windowId, groupId, contextId: "away"});
   assert.equal(reply.ok, false);

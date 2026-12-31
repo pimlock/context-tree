@@ -10,7 +10,7 @@ The Python bridge (`bridge/bridge.py`) and the Alfred client it served are gone.
 
 | Asset | Where it lives | Who should reach it |
 | --- | --- | --- |
-| Tab titles, URLs, tree, and notes | Firefox session values and `storage.local` (one key for each context, `context.v1.<id>`, listed by `contextIndex.v1`; for 14 days after the move from `contexts.v1`, its old value in `contextsBackup.v1`) | The extension's pages. A paired client sees open web tabs in the contexts its scopes allow, with URLs stripped of credentials, query strings and fragments. Parked contexts need the `parked` scope, notes the `notes` scope. |
+| Tab titles, URLs, tree, and notes | Firefox session values and `storage.local` (one key for each context, `context.v1.<id>`, listed by `contextIndex.v1`; until it is 14 days old, the value that `contexts.v1` had before the move, in `contextsBackup.v1`) | The extension's pages. A paired client sees open web tabs in the contexts its scopes allow, with URLs stripped of credentials, query strings and fragments. Parked contexts need the `parked` scope, notes the `notes` scope. |
 | Client records and scopes | `storage.local` (`apiClients.v1`): name, token digest, scopes, pairing expiry | Only `options.html` can approve, edit or revoke a client. The tool picks its name, so direction marks and control characters are taken out of it before it is stored or shown. |
 | Client tokens | `~/.context-tree/clients/NAME.token` (0600, in a 0700 directory). Firefox stores the SHA-256 digest. | The client of that name. |
 | Batches and results | `storage.local` (`apiActions.v1`, at most 100 kept) | The submitting client (its own batches only), `options.html` to approve or reject, `events.html` to read. |

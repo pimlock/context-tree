@@ -2156,6 +2156,12 @@
   "error_contextNotFound": {
     "message": "Context not found."
   },
+  "error_contextsNotRead": {
+    "message": "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again."
+  },
+  "error_contextsNewer": {
+    "message": "Your saved contexts were stored by a newer version of Context Tree. They are still stored. Update Context Tree to use them."
+  },
   "error_contextOrWindowId": {
     "message": "Expected a context ID or a window ID."
   },
