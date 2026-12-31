@@ -74,9 +74,11 @@ function nativeHost(userDataDir, root) {
 // restarting it normally; its console errors are then not collected.
 // keepWelcome: true leaves the Getting started page open, which a fresh install opens; ctx.welcome is that page.
 // args: more switches for Chromium. plain: true hides its bars about switches and about being automated.
+// locale: the language whose messages `extensionDir` has as its default ones, for ctx.locale.
 export async function launch({
   extensionDir,
   outDir,
+  locale = null,
   viewport = null,
   attachWorker = true,
   keepWelcome = false,
@@ -159,6 +161,7 @@ export async function launch({
     worker,
     welcome: keepWelcome ? welcome : null,
     base,
+    locale,
     assert,
     consoleErrors,
     steps,

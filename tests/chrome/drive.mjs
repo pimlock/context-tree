@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Runs one Chrome scenario: node tests/chrome/drive.mjs run scenario.mjs --out DIR
+// Runs one Chrome scenario: node tests/chrome/drive.mjs run scenario.mjs [--out DIR] [--locale CODE]
 // It gets a fresh profile with the Chrome build of extension/ loaded. This is what runs in the container of
 // `node tests/e2e/vm.mjs run --browser chrome`, whose image (tests/chrome/image) provides Chromium and a screen.
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -13,9 +13,9 @@ import {refuseOnMac} from "../e2e/guard.mjs";
 const {
   values,
   positionals: [command, file],
-} = parseArgs({allowPositionals: true, options: {out: {type: "string"}}});
+} = parseArgs({allowPositionals: true, options: {out: {type: "string"}, locale: {type: "string"}}});
 if (command !== "run" || !file) {
-  console.error("Usage: node tests/chrome/drive.mjs run scenario.mjs [--out DIR]");
+  console.error("Usage: node tests/chrome/drive.mjs run scenario.mjs [--out DIR] [--locale CODE]");
   process.exit(2);
 }
 try {
@@ -30,8 +30,25 @@ const outDir = resolve(values.out ?? join("tests/chrome/artifacts", name));
 rmSync(outDir, {recursive: true, force: true});
 const {default: scenario, launchOptions = {}} = await import(pathToFileURL(resolve(file)));
 const extensionDir = build(mkdtempSync(join(tmpdir(), "ct-chrome-build-")));
-const ctx = await launch({extensionDir, outDir, ...launchOptions});
-const report = {scenario: file, ok: true, error: null, consoleErrors: ctx.consoleErrors, steps: ctx.steps};
+// The image's Chromium has only English, so another locale's messages take the place of the default locale's, as in the
+// Firefox harness.
+if (values.locale) {
+  const messages = join(extensionDir, "_locales", values.locale, "messages.json");
+  if (!existsSync(messages)) {
+    console.error(`No messages for locale "${values.locale}" in the Chrome build`);
+    process.exit(1);
+  }
+  cpSync(messages, join(extensionDir, "_locales", "en", "messages.json"));
+}
+const ctx = await launch({extensionDir, outDir, locale: values.locale ?? null, ...launchOptions});
+const report = {
+  scenario: file,
+  locale: values.locale ?? null,
+  ok: true,
+  error: null,
+  consoleErrors: ctx.consoleErrors,
+  steps: ctx.steps,
+};
 try {
   await scenario(ctx);
   console.log(`ok   ${file}`);
