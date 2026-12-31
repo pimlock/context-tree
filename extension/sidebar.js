@@ -23,6 +23,11 @@ let titleRefused = false;
 let parkingUnnamed = false;
 const SAVE_ICON = "m5 12 5 5 9-10";
 const statusLine = createStatusLine($("status"));
+// The notice above the name (page-notice.js). While the saved contexts can't be read (context-store.js), it has the
+// background's words for that, which `contextsRefusal` keeps. The window's name, note and park controls are off then.
+const pageNotice = createPageNotice($("page-notice"));
+let contextsRefusal = "";
+let contextsTimer;
 
 // kind "done" reports what an action did and clears by itself; "notice" is an error or asks the user to act, and stays.
 function showStatus(text, kind = "done") {
@@ -2869,39 +2874,66 @@ $("copy-dismiss").onclick = () => {
   void action(() => call("tab.copies.dismiss", {tabId: tab.id}));
 };
 
+// Takes the error of a request that was refused because the saved contexts can't be read, and nothing once they are
+// read again. Until then the sidebar asks again by itself, and shows what it knew of them before, if anything.
+function showContextsRefusal(error) {
+  const text = error?.message ?? "";
+  clearTimeout(contextsTimer);
+  if (text) contextsTimer = setTimeout(scheduleRender, CONTEXTS_ASK_AGAIN_MS);
+  if (text === contextsRefusal) return;
+  // An action that was refused meanwhile said the same in the status line.
+  if (!text && $("status").textContent === contextsRefusal) statusLine.clear();
+  contextsRefusal = text;
+  pageNotice.show("contexts", text);
+  showContextName();
+}
+
 async function render() {
   if (windowId === undefined) return;
   const revision = ++viewRevision;
+  let refusal;
+  // The open tabs need no saved contexts, so each answer is shown without the others.
+  const unlessRefused = error => {
+    if (!refusesContexts(error)) throw error;
+    refusal = error;
+    return null;
+  };
   const [tree, contexts, groups] = await Promise.all([
-    call("tree.get", {appearance: true}),
-    call("context.list"),
-    call("group.list"),
+    call("tree.get", {appearance: true}).catch(unlessRefused),
+    call("context.list").catch(unlessRefused),
+    call("group.list").catch(unlessRefused),
   ]);
   if (revision !== viewRevision) return;
-  const current = contexts.find(context => context.windowId === windowId);
-  moveTargets = sortContexts(contexts, uiLanguage).filter(context => context.id !== current?.id);
-  savedContextId = current?.id ?? null;
-  savedContextNote = current?.note ?? "";
-  savedContextLoss = parkLoss(current ?? {});
-  savedContextArchive = current?.archive ?? null;
-  $("older-window").hidden = !current?.older;
-  const contextName = current?.name ?? "";
-  if (savedContextName !== contextName) {
-    savedContextName = contextName;
-    if (!renaming) $("name").value = contextName;
-    showContextName();
-    browser.sidebarAction.setTitle({windowId, title: plainText(contextName) || null}).catch(error => {
-      console.error("Context Tree: could not update the sidebar title", error);
-      titleRefused = true;
-      layoutHeader();
-    });
+  showContextsRefusal(refusal);
+  if (contexts) {
+    const current = contexts.find(context => context.windowId === windowId);
+    moveTargets = sortContexts(contexts, uiLanguage).filter(context => context.id !== current?.id);
+    savedContextId = current?.id ?? null;
+    savedContextNote = current?.note ?? "";
+    savedContextLoss = parkLoss(current ?? {});
+    savedContextArchive = current?.archive ?? null;
+    $("older-window").hidden = !current?.older;
+    const contextName = current?.name ?? "";
+    if (savedContextName !== contextName) {
+      savedContextName = contextName;
+      if (!renaming) $("name").value = contextName;
+      showContextName();
+      browser.sidebarAction.setTitle({windowId, title: plainText(contextName) || null}).catch(error => {
+        console.error("Context Tree: could not update the sidebar title", error);
+        titleRefused = true;
+        layoutHeader();
+      });
+    }
   }
   updateSaveButtons();
-  refreshTree(tree, groups);
-  statusLine.rendered(statusLineSubject(tree, contextName, groups));
+  if (tree && groups) {
+    refreshTree(tree, groups);
+    statusLine.rendered(statusLineSubject(tree, savedContextName, groups));
+  }
   if (renderError !== undefined && $("status").textContent === renderError) statusLine.clear();
   renderError = undefined;
-  await refreshCopies(tree, revision);
+  // Which other tabs have the current tab's page is read from the saved contexts.
+  if (tree && !refusal) await refreshCopies(tree, revision);
 }
 
 // Coalesces bursts of tab events. Each event waits 80 ms for quiet, but a continuous burst
@@ -2978,7 +3010,7 @@ function updateContextNote() {
   button.hidden = noteButtonHidden();
   if (viewHadFocus && !shown) button.focus();
   else if (buttonHadFocus && button.hidden && shown) $("edit-context-note").focus();
-  button.disabled = windowId === undefined || savingContext || !savedContextId;
+  button.disabled = windowId === undefined || savingContext || !savedContextId || Boolean(contextsRefusal);
   button.classList.toggle("has-note", hasNote);
   const label = !hasNote
     ? t("sidebarAddContextNote")
@@ -2997,16 +3029,22 @@ function noteButtonHidden() {
 }
 
 function updateSaveButtons() {
-  const unavailable = windowId === undefined || savingContext;
+  const unavailable = windowId === undefined || savingContext || Boolean(contextsRefusal);
   $("save").disabled = unavailable || !$("name").value.trim();
   $("park").disabled = unavailable;
   $("rename").disabled = unavailable;
   updateContextNote();
 }
 
+// Without the saved contexts, a window whose name was not read before is not known to have none.
+function nameUnknown() {
+  return Boolean(contextsRefusal) && !savedContextName;
+}
+
 function showContextName() {
   const heading = $("context-name");
   heading.textContent = savedContextName || t("sidebarUnnamedWindow");
+  heading.hidden = nameUnknown();
   heading.title = savedContextName ?? "";
   heading.classList.toggle("unnamed", !savedContextName);
   const label = savedContextName ? t("sidebarRenameContext") : t("sidebarNamePlaceholder");
@@ -3032,9 +3070,10 @@ function toolbarHasName() {
 }
 
 // When Firefox's header shows a named context's name, ours is out of view and rename and park sit beside the search.
-// An unnamed window keeps its row, since Firefox's header then just says "Context Tree".
+// An unnamed window keeps its row, since Firefox's header then just says "Context Tree". A window whose name is not
+// known has nothing to show in that row, so its buttons sit beside the search too.
 function layoutHeader() {
-  const inToolbar = toolbarHasName();
+  const inToolbar = toolbarHasName() || nameUnknown();
   const focused = /** @type {HTMLButtonElement} */ (document.activeElement);
   const buttons = [$("rename"), $("context-note"), $("park")];
   const place = inToolbar ? $("toolbar") : $("context-view");
@@ -3053,7 +3092,7 @@ let contextNameDraft;
 let typedContextName;
 // Switches the header between the context name and its edit field.
 function setRenaming(on, park = false) {
-  if (on && (windowId === undefined || savingContext)) return;
+  if (on && (windowId === undefined || savingContext || contextsRefusal)) return;
   const hadFocus = $("name-form").contains(document.activeElement);
   const wasParking = parkingUnnamed;
   clearNameProblem();

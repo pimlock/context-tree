@@ -88,6 +88,9 @@ let closedRevision = 0;
 let searchShortcuts = SearchShortcuts.defaults(IS_MAC);
 let commandKeys = {};
 let lastValue = "";
+// The background's words for it while the saved contexts can't be read (context-store.js). The palette then lists
+// neither contexts nor tabs, and its notice says why (showContextsRefusal).
+let contextsRefusal = "";
 
 // ---------- Icons ----------
 const ICONS = {
@@ -1368,7 +1371,9 @@ function commandEntries() {
   // Second while tools get nothing: in view, but Enter in the empty palette still runs the most used command.
   const allow = commands.findIndex(([id]) => id === "allow-tool-data");
   if (allow !== -1) commands.splice(1, 0, ...commands.splice(allow, 1));
-  return commands.map(([id, label, detail, iconName, runCommand, usesTabs = false, keywords = ""]) => ({
+  // Without the saved contexts, this window is not known to have no name, and no context can be made or parked.
+  const offered = contextsRefusal ? commands.filter(([id]) => !UNNAMED_WINDOW_COMMANDS.has(id)) : commands;
+  return offered.map(([id, label, detail, iconName, runCommand, usesTabs = false, keywords = ""]) => ({
     kind: "command",
     group: "commands",
     id,
@@ -1995,6 +2000,8 @@ function hasNoContexts() {
 // These came later than other commands with words like "show" and "note". Until they are used, they stay behind them, so
 // that a search somebody knows still runs what it ran before. So does one that closes the tab and has "go" in its name.
 const LATE_COMMANDS = new Set(["full-note", "full-group-note", "go-to-copy"]);
+// The commands that a window without a context always has. They are left out while the saved contexts can't be read.
+const UNNAMED_WINDOW_COMMANDS = new Set(["new-context", "rename", "park-context"]);
 function foundCommands() {
   const found = filtered(commandEntries(), true);
   const late = ({id}) => LATE_COMMANDS.has(id) && !commandUsage[id];
@@ -2079,7 +2086,10 @@ function render({keepActive = false, from = null} = {}) {
   const alike = step?.type === "move" ? lookAlikeDestination() : undefined;
   if (alike !== undefined) results.append(element("li", "empty", t("nameLooksUsed", [search.value.trim(), alike])));
   renderMore(Math.max(active, 0));
-  if (!matches.length && !results.hidden && alike === undefined) {
+  // While the saved contexts can't be read, the notice says why contexts and tabs are missing. Only a search of the
+  // commands, or of what a step lists, is then known to find nothing.
+  const unknown = Boolean(contextsRefusal) && !step && scope !== "commands";
+  if (!matches.length && !results.hidden && alike === undefined && !unknown) {
     results.append(
       element(
         "li",
@@ -3194,8 +3204,45 @@ async function loadTabs() {
     );
 }
 
-async function initialize() {
+// The notice above the results (page-notice.js).
+const pageNotice = createPageNotice($("page-notice"));
+let contextsTimer;
+
+// Takes the error of a request that was refused because the saved contexts can't be read, and nothing once they are
+// read again. Until then the palette asks again by itself.
+function showContextsRefusal(error) {
+  const text = error?.message ?? "";
+  clearTimeout(contextsTimer);
+  if (text) contextsTimer = setTimeout(askForContextsAgain, CONTEXTS_ASK_AGAIN_MS);
+  if (text === contextsRefusal) return;
+  // A command that was refused meanwhile said the same in the status line.
+  if (!text && status.textContent === contextsRefusal) status.textContent = "";
+  contextsRefusal = text;
+  pageNotice.show("contexts", text);
+}
+
+// Once the saved contexts are read, the palette loads as it does when it opens. Until then nothing in it changes.
+async function askForContextsAgain() {
+  try {
+    await call("context.list");
+    await initialize(true);
+  } catch (error) {
+    if (refusesContexts(error)) return showContextsRefusal(error);
+    // Whatever else fails, the notice stays, and so does the asking.
+    contextsTimer = setTimeout(askForContextsAgain, CONTEXTS_ASK_AGAIN_MS);
+  }
+}
+
+// `again`: the palette is open already, so what is typed, the message in the status line and the focus stay.
+async function initialize(again = false) {
   windowId = (await browser.windows.getCurrent()).id;
+  let refusal;
+  // Without the saved contexts the palette still has its commands.
+  const unlessRefused = error => {
+    if (!refusesContexts(error)) throw error;
+    refusal = error;
+    return [];
+  };
   const [
     items,
     usage,
@@ -3217,7 +3264,7 @@ async function initialize() {
     lost,
     consent,
   ] = await Promise.all([
-    call("context.list"),
+    call("context.list").catch(unlessRefused),
     call("palette.usage").catch(() => ({})),
     SearchPreferences.load(),
     TabAgePreference.load(),
@@ -3239,9 +3286,10 @@ async function initialize() {
     Containers.load(),
     Drafts.ready,
   ]);
+  showContextsRefusal(refusal);
   groups = open.map(group => ({...group, windowId}));
   contexts = items;
-  contextsLoaded = true;
+  contextsLoaded = !refusal;
   commandUsage = usage;
   includeBookmarks = bookmarksEnabled;
   showTabAge = tabAgeShown;
@@ -3268,13 +3316,14 @@ async function initialize() {
   [sidebar] = browser.extension?.getViews?.({type: "sidebar", windowId}) ?? [];
   selection = Array.from(sidebar?.selectedTabs?.() ?? [], ({id, title, url}) => ({id, title, url}));
   loaded = true;
-  status.textContent = notice
-    ? notice.isArchive
-      ? t("windowStillOpenArchive", notice.name)
-      : `${t("windowStillOpen", notice.name)} ${t("windowStillOpenHint")}`
-    : lost?.tabs
-      ? tp("containersLost", lost.tabs)
-      : "";
+  if (!again)
+    status.textContent = notice
+      ? notice.isArchive
+        ? t("windowStillOpenArchive", notice.name)
+        : `${t("windowStillOpen", notice.name)} ${t("windowStillOpenHint")}`
+      : lost?.tabs
+        ? tp("containersLost", lost.tabs)
+        : "";
   tabsLoad = loadTabs().then(
     () => {
       tabsLoad = null;
@@ -3282,11 +3331,18 @@ async function initialize() {
     },
     error => {
       tabsLoad = null;
+      if (refusesContexts(error)) {
+        // The list can have a line that says the tabs are loading, and commands for a window without a name.
+        const isNew = !contextsRefusal;
+        showContextsRefusal(error);
+        if (isNew && (!step || step.type === "actions" || step.type === "move")) renderLoaded();
+        return;
+      }
       status.textContent = t("paletteSourceError", [t("paletteScopeTabs"), error.message]);
     },
   );
-  renderLoaded();
-  search.focus();
+  if (!step || step.type === "actions" || step.type === "move") renderLoaded();
+  if (!again) search.focus();
   await Promise.all([refreshBookmarks(), refreshRecentlyClosed(), refreshCopies()]);
 }
 

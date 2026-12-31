@@ -277,6 +277,7 @@ function sidebar({
   getBrowserInfo,
   channels = [],
   platform = "Linux",
+  timers = {setTimeout, clearTimeout},
 } = {}) {
   const {document, stats} = fakeDocument();
   const messages = [];
@@ -345,8 +346,8 @@ function sidebar({
     Node: Object,
     Intl,
     URL,
-    setTimeout,
-    clearTimeout,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
     window: {addEventListener: (type, listener) => windowListeners.push({type, listener}), innerHeight: 600},
     performance: {now: () => stats.now},
     getComputedStyle: () => ({direction: "ltr"}),
@@ -1484,6 +1485,182 @@ test("a failed refresh says so until a later refresh works", async () => {
   failing = false;
   await refresh();
   assert.equal(status.textContent, "");
+});
+
+// What the background answers while its context store can't give the saved contexts (extension/context-store.js).
+const REFUSALS = {
+  contextsNotRead:
+    "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again.",
+  contextsNewer:
+    "Your saved contexts were stored by a newer version of Context Tree. They are still stored. Update Context Tree to use them.",
+};
+const refused = (code = "contextsNotRead") => ({__error: {ok: false, error: REFUSALS[code], code}});
+
+// A sidebar whose timers run when the test says so. `store.refuses` is the code that requests for saved contexts fail
+// with, and `store.treeToo` makes the request for the tabs fail with it as well.
+function sidebarWithoutContexts({contexts = [{id: "work", windowId: 7, name: "Work"}], replies = {}} = {}) {
+  const store = {refuses: "contextsNotRead", treeToo: false};
+  const waiting = [];
+  const timers = {
+    setTimeout: (run, ms) => waiting.push({run, ms}),
+    clearTimeout: id => {
+      if (id) waiting[id - 1] = null;
+    },
+  };
+  const page = sidebar({
+    timers,
+    replies: {
+      "tree.get": () => (store.refuses && store.treeToo ? refused(store.refuses) : makeTabs(3)),
+      "context.list": () => (store.refuses ? refused(store.refuses) : contexts),
+      "context.bind": () => (store.refuses ? refused(store.refuses) : {saved: true}),
+      ...replies,
+    },
+  });
+  const get = id => page.document.getElementById(id);
+  const [view, toolbar] = [get("context-view"), get("toolbar")];
+  view.append(get("context-name"), get("rename"), get("context-note"), get("park"));
+  toolbar.append(get("select-mode"), get("open-commands"));
+  // The delays of the timers that wait, without those that were cancelled.
+  const delays = () => waiting.flatMap(timer => (timer ? [timer.ms] : []));
+  const fire = async due => {
+    for (const [index, timer] of [...waiting.entries()]) {
+      if (!timer || !due(timer)) continue;
+      waiting[index] = null;
+      timer.run();
+    }
+    await settle();
+  };
+  // Five seconds pass: the timers that wait run, and then the refresh that they ask for.
+  const elapse = async () => {
+    await fire(() => true);
+    await fire(timer => timer.ms < 1000);
+  };
+  const notice = () => get("page-notice").childNodes.map(line => line.textContent);
+  const asked = method => page.messages.filter(message => message.method === method).length;
+  page.run("windowId = 7");
+  return {...page, store, get, delays, elapse, notice, asked};
+}
+
+test("while the saved contexts can't be read, the sidebar says so above the open tabs, and names no window unnamed (#556)", async () => {
+  const page = sidebarWithoutContexts();
+  const {get, run, tree, document} = page;
+  await run("render()");
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNotRead]);
+  assert.equal(get("status").textContent, "", "not in the status line as well");
+  assert.equal(get("context-name").hidden, true, "it is not known to be unnamed");
+  assert.equal(treeItems(tree).length, 3, "the open tabs need no saved contexts");
+  assert.deepEqual(
+    ["rename", "context-note", "park"].map(id => get(id).disabled),
+    [true, true, true],
+  );
+  assert.deepEqual(
+    get("toolbar").childNodes.map(child => child.id),
+    ["rename", "context-note", "park", "select-mode", "open-commands"],
+    "the row of the name would be empty, so its buttons are by the search",
+  );
+  assert.equal(document.activeElement, document.body, "the focus stays where it was");
+
+  get("context-name").ondblclick();
+  assert.equal(run("renaming"), false, "nor does a double click on the name open its field");
+
+  // Asking again gets the same answer: the same line stays, so a screen reader does not read it again.
+  const [line] = get("page-notice").childNodes;
+  assert.deepEqual(page.delays(), [5000], "it asks again by itself");
+  await page.elapse();
+  assert.equal(page.asked("context.list"), 2);
+  assert.equal(get("page-notice").childNodes[0], line);
+  assert.deepEqual(page.delays(), [5000]);
+
+  page.store.refuses = "contextsNewer";
+  await page.elapse();
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNewer]);
+});
+
+test("the sidebar is back by itself once the saved contexts are read, with nothing left of the notice (#556)", async () => {
+  const page = sidebarWithoutContexts();
+  const {get, run, sidebarTitles} = page;
+  await run("render()");
+  get("filter").value = "tab 1";
+  // An action that needs the saved contexts is refused in the status line, where an action says what it did.
+  await run(`action(() => call("context.bind", {name: "Other"}))`);
+  assert.equal(get("status").textContent, REFUSALS.contextsNotRead);
+  assert.deepEqual(sidebarTitles, []);
+
+  page.store.refuses = null;
+  await page.elapse();
+  assert.deepEqual(page.notice(), []);
+  assert.equal(get("status").textContent, "");
+  assert.deepEqual([get("context-name").hidden, get("context-name").textContent], [false, "Work"]);
+  assert.deepEqual(
+    ["rename", "context-note", "park"].map(id => get(id).disabled),
+    [false, false, false],
+  );
+  assert.deepEqual(
+    get("context-view").childNodes.map(child => child.id),
+    ["context-name", "rename", "context-note", "park"],
+  );
+  assert.equal(get("sidebar-header").className, "");
+  assert.deepEqual(sidebarTitles, [{windowId: 7, title: "Work"}]);
+  assert.equal(get("filter").value, "tab 1", "a search stays");
+  assert.deepEqual(page.delays(), [], "and it stops asking");
+});
+
+test("a window without a context is unnamed again once the saved contexts are read (#556)", async () => {
+  const page = sidebarWithoutContexts({contexts: []});
+  await page.run("render()");
+  assert.equal(page.get("context-name").hidden, true);
+  page.store.refuses = null;
+  await page.elapse();
+  assert.deepEqual([page.get("context-name").hidden, page.get("context-name").textContent], [false, "Unnamed window"]);
+  assert.equal(page.get("rename").disabled, false);
+});
+
+test("a name that is being typed stays while the saved contexts can't be read, and can be saved after (#556)", async () => {
+  const page = sidebarWithoutContexts({replies: {"context.rename": ({name}) => ({id: "work", name})}});
+  const {get, run} = page;
+  // As in the Chrome build, where the background can start again under an open sidebar.
+  page.store.refuses = null;
+  await run("render()");
+  get("rename").onclick();
+  get("name").value = "Trip";
+  get("name").oninput();
+  assert.equal(get("save").disabled, false);
+
+  page.store.refuses = "contextsNotRead";
+  await run("render()");
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNotRead]);
+  assert.deepEqual([get("name-form").hidden, get("name").value], [false, "Trip"]);
+  assert.equal(get("save").disabled, true, "saving would be refused");
+  assert.deepEqual([get("context-name").hidden, get("context-name").textContent], [false, "Work"], "the name it read");
+
+  page.store.refuses = null;
+  await page.elapse();
+  assert.deepEqual(page.notice(), []);
+  assert.deepEqual([get("name-form").hidden, get("name").value], [false, "Trip"]);
+  assert.equal(get("save").disabled, false);
+  await run("saveContext(false)");
+  assert.equal(get("status").textContent, "Saved “Trip”.");
+});
+
+test("when the tabs are refused too, the list stays empty under the notice (#556)", async () => {
+  const page = sidebarWithoutContexts();
+  page.store.treeToo = true;
+  await page.run("render()");
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNotRead]);
+  assert.equal(treeItems(page.tree).length, 0);
+  assert.equal(page.get("status").textContent, "");
+  page.store.refuses = null;
+  await page.elapse();
+  assert.deepEqual(page.notice(), []);
+  assert.equal(treeItems(page.tree).length, 3);
+});
+
+test("the sidebar's notice is a live region above the name, empty until there is something to say (#556)", () => {
+  const html = readFileSync(join(__dirname, "../extension/sidebar.html"), "utf8");
+  assert.match(
+    html,
+    /<header id="sidebar-header">\s*<div id="page-notice" role="status"><\/div>\s*<div id="context-view"/,
+  );
 });
 
 test("the tab menu reflects mute and active changes that leave the rows as they are", () => {

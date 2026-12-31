@@ -54,7 +54,13 @@ function fakeDocument() {
       this.children.unshift(...nodes);
     }
     append(...nodes) {
-      this.children.push(...nodes.filter(node => node !== undefined && node !== null && node !== ""));
+      const added = nodes.filter(node => node !== undefined && node !== null && node !== "");
+      for (const node of added) if (typeof node === "object") node.parent = this;
+      this.children.push(...added);
+    }
+    remove() {
+      if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
+      this.parent = null;
     }
     replaceChildren(...nodes) {
       this.text = "";
@@ -214,6 +220,8 @@ async function palette({
     sidebarToggles: 0,
     sidebarCalls: [],
     now: 0,
+    // What waits for its time, as {run, ms}. A test runs them itself.
+    timers: [],
   };
   const browser = {
     extension: {
@@ -343,6 +351,10 @@ async function palette({
       },
     },
     setInterval: () => {},
+    setTimeout: (run, ms) => state.timers.push({run, ms}),
+    clearTimeout: id => {
+      if (id) state.timers[id - 1] = null;
+    },
     performance: {now: () => state.now},
     requestAnimationFrame: callback => (frames ? frames.push(callback) : callback()),
     ResizeObserver: class {
@@ -383,6 +395,7 @@ async function palette({
     "menu-keys.js",
     "host-commands.js",
     "copy-texts.js",
+    "page-notice.js",
     "contexts.js",
   ]) {
     vm.runInContext(source(file), sandbox, {filename: file});
@@ -5297,4 +5310,172 @@ test("a command goes to the other tab with the current tab's page, and asks whic
 
   const none = await find([]);
   assert.ok(!none.labels().some(label => label.includes("with this page")));
+});
+
+// What the background answers while its context store can't give the saved contexts (extension/context-store.js).
+const REFUSALS = {
+  en: {
+    contextsNotRead:
+      "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again.",
+    contextsNewer:
+      "Your saved contexts were stored by a newer version of Context Tree. They are still stored. Update Context Tree to use them.",
+  },
+  pl: {
+    contextsNotRead:
+      "Nie udało się teraz odczytać zapisanych kontekstów. Nadal są zapisane, więc nie usuwaj Context Tree. Zwolnij miejsce na dysku lub uruchom przeglądarkę ponownie i spróbuj jeszcze raz.",
+    contextsNewer:
+      "Zapisane konteksty pochodzą z nowszej wersji Context Tree. Nadal są zapisane. Zaktualizuj Context Tree, aby z nich korzystać.",
+  },
+};
+
+// A palette that opens while requests for saved contexts fail with the code in `store.refuses`. `store.only` limits that
+// to one method.
+async function paletteWithoutContexts({replies = {}, only = null, ...options} = {}) {
+  const store = {refuses: "contextsNotRead", only};
+  const tabs = defaultTabs();
+  const unlessRefused = (method, result) => params =>
+    store.refuses && (!store.only || store.only === method)
+      ? {ok: false, error: REFUSALS.en[store.refuses], code: store.refuses}
+      : {ok: true, result: result(params)};
+  const needed = {
+    "context.list": defaultContexts,
+    "palette.tabs": params => (params.all ? tabs : tabs.filter(tab => tab.windowId === WINDOW)),
+    "palette.groups": () => [],
+    "tab.copies": () => ({tabId: null, copies: []}),
+    "tab.close": () => ({closed: 1}),
+    ...replies,
+  };
+  const h = await palette({
+    ...options,
+    replies: {
+      "palette.notice": () => ({ok: true, result: null}),
+      ...Object.fromEntries(Object.entries(needed).map(([method, result]) => [method, unlessRefused(method, result)])),
+    },
+  });
+  return {
+    ...h,
+    store,
+    notice: () => h.get("page-notice").children.map(line => line.textContent),
+    // Everything in the list, also a line that says why it is empty.
+    listed: () => h.get("results").children.map(row => row.textContent),
+    // How long the palette waits before it asks again.
+    waiting: () => h.state.timers.flatMap(timer => (timer?.ms === 5000 ? [timer.ms] : [])),
+    // Five seconds pass.
+    elapse: async () => {
+      for (const [index, timer] of [...h.state.timers.entries()]) {
+        if (timer?.ms !== 5000) continue;
+        h.state.timers[index] = null;
+        timer.run();
+      }
+      await settle();
+    },
+  };
+}
+
+test("while the saved contexts can't be read, the palette says so where the results start, and not that nothing matches (#556)", async () => {
+  for (const locale of ["en", "pl"]) {
+    for (const code of ["contextsNotRead", "contextsNewer"]) {
+      const h = await paletteWithoutContexts({locale});
+      h.store.refuses = code;
+      await h.elapse();
+      assert.deepEqual(h.notice(), [REFUSALS[locale][code]], `${locale}, ${code}`);
+    }
+  }
+  const h = await paletteWithoutContexts();
+  assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead]);
+  assert.equal(h.get("status").textContent, "", "not in the status line as well");
+  assert.equal(h.document.activeElement, h.search);
+  assert.deepEqual(h.listed(), [], "no context, and no line that says that nothing matches");
+  h.type("trip");
+  assert.deepEqual(h.listed(), []);
+  h.type("");
+  h.type("#");
+  assert.equal(h.run("scope"), "tabs");
+  assert.deepEqual(h.listed(), [], "the tabs of other windows are read with the saved contexts");
+  assert.equal(h.get("status").textContent, "");
+
+  // The commands need no saved contexts, but for those that name, make or park a context.
+  h.key("Backspace");
+  h.type(">");
+  assert.equal(h.run("scope"), "commands");
+  const commands = h.labels();
+  for (const label of ["New tab", "Toggle sidebar", "Settings"]) assert.ok(commands.includes(label), label);
+  for (const label of ["Name this window", "New context…", "Park context"]) {
+    assert.ok(!commands.includes(label), `${label}: the window is not known to have no name`);
+  }
+  h.type("nothing like it");
+  assert.deepEqual(emptyText(h), ["No matches."], "every command was searched");
+  h.type("");
+  h.key("Backspace");
+  assert.equal(h.run("scope"), "all");
+  assert.deepEqual(h.groups(), ["Commands"]);
+});
+
+test("the palette's notice is a live region above the results, empty until there is something to say (#556)", () => {
+  const html = source("contexts.html");
+  assert.match(html, /<div class="panes">\s*<div id="page-notice" role="status"><\/div>\s*<ul id="results"/);
+});
+
+test("the palette is back by itself once the saved contexts are read, and keeps what was typed (#556)", async () => {
+  const h = await paletteWithoutContexts({scope: "all"});
+  h.type("docs");
+  assert.deepEqual(h.waiting(), [5000], "it asks again by itself");
+
+  // Still refused: nothing changes, so a screen reader does not read the notice again, and the list is not drawn anew.
+  const [line] = h.get("page-notice").children;
+  const rows = h.get("results").children;
+  await h.elapse();
+  assert.equal(h.get("page-notice").children[0], line);
+  assert.deepEqual(h.get("results").children, rows);
+  assert.deepEqual(h.sent("context.list").length, 2);
+  assert.deepEqual(h.waiting(), [5000]);
+
+  // A command that needs the saved contexts is refused in the status line, where a command says what it did.
+  h.type("close tab");
+  assert.equal(h.labels()[0], "Close tab");
+  h.key("Enter");
+  await settle();
+  assert.equal(h.get("status").textContent, REFUSALS.en.contextsNotRead);
+
+  h.type("docs");
+  h.get("settings").focus();
+  h.store.refuses = null;
+  await h.elapse();
+  assert.deepEqual(h.notice(), []);
+  assert.equal(h.get("status").textContent, "", "nothing is left of the refusal");
+  assert.equal(h.search.value, "docs");
+  assert.equal(h.run("scope"), "all");
+  assert.deepEqual(h.groups(), ["Contexts", "Tabs"]);
+  assert.deepEqual(h.labels(), ["Docs", "Docs index", "Docs child"]);
+  assert.equal(h.document.activeElement, h.get("settings"), "the focus stays where it was");
+  assert.deepEqual(h.waiting(), [], "and it stops asking");
+  h.type("");
+  h.type(">name this");
+  assert.equal(h.labels()[0], "Rename this context");
+});
+
+test("a step that is open stays when the saved contexts are read again (#556)", async () => {
+  const h = await paletteWithoutContexts({scope: "commands"});
+  assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead]);
+  h.type("density");
+  h.key("Enter");
+  assert.equal(h.run("step.type"), "actions");
+  const choices = h.labels();
+  h.store.refuses = null;
+  await h.elapse();
+  assert.deepEqual(h.notice(), []);
+  assert.equal(h.run("step.type"), "actions");
+  assert.deepEqual(h.labels(), choices);
+});
+
+test("when only the tabs are refused, the palette says so above its contexts and reads the tabs later (#556)", async () => {
+  // As in the Chrome build, where the background can start again between two requests.
+  const h = await paletteWithoutContexts({scope: "tabs", only: "palette.tabs"});
+  assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead]);
+  assert.deepEqual(h.listed(), [], "not that the tabs are loading");
+  assert.equal(h.get("status").textContent, "");
+  h.store.refuses = null;
+  await h.elapse();
+  assert.deepEqual(h.notice(), []);
+  assert.equal(h.labels().length, 4);
 });
