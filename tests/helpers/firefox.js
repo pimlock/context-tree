@@ -6,6 +6,7 @@
 // (request(), event listeners) without launching Firefox.
 
 const {readFileSync} = require("node:fs");
+const {afterEach} = require("node:test");
 const {webcrypto} = require("node:crypto");
 const {join} = require("node:path");
 const vm = require("node:vm");
@@ -474,6 +475,7 @@ function createFirefox({
         else windows.get(id).values[key] = clone(value);
       },
       removeWindowValue: async (id, key) => {
+        if (!windows.has(id)) throw new Error(`Invalid window ID: ${id}`);
         if (key === "context") windows.get(id).contextId = undefined;
         else delete windows.get(id).values[key];
       },
@@ -490,27 +492,28 @@ function createFirefox({
         else item.values = {...item.values, [key]: clone(value)};
       },
       removeTabValue: async (id, key) => {
+        if (!tabs.has(id)) throw new Error(`Invalid tab ID: ${id}`);
         if (key === "node") delete tabs.get(id).metadata;
         else delete tabs.get(id).values?.[key];
       },
       getRecentlyClosed: async ({maxResults} = {}) => clone(recentlyClosed.slice(0, maxResults)),
       forgetClosedWindow: async sessionId => {
         const index = recentlyClosed.findIndex(entry => entry.window?.sessionId === sessionId);
-        if (index < 0) throw new Error("Session not found");
+        if (index < 0) throw new Error(`Could not find closed window using sessionId ${sessionId}.`);
         recentlyClosed.splice(index, 1);
       },
       forgetClosedTab: async (windowId, sessionId) => {
         const index = recentlyClosed.findIndex(
           entry => entry.tab?.sessionId === sessionId && entry.tab.windowId === windowId,
         );
-        if (index < 0) throw new Error("Session not found");
+        if (index < 0) throw new Error(`Could not find closed tab using sessionId ${sessionId}.`);
         recentlyClosed.splice(index, 1);
       },
       ...events.sessions,
       restore: async sessionId => {
         if (closedWindows.has(sessionId)) {
           const index = recentlyClosed.findIndex(entry => entry.window?.sessionId === sessionId);
-          if (index < 0) throw new Error("Session not found");
+          if (index < 0) throw new Error(`Could not restore object using sessionId ${sessionId}.`);
           recentlyClosed.splice(index, 1);
           // Like Firefox, the closed list changes, and its listeners can run, before the window and its tabs are back.
           events.sessions.onChanged.fire();
@@ -533,7 +536,7 @@ function createFirefox({
           return {window: clone({...win, values: undefined, tabs: windowTabs(win.id)})};
         }
         const index = recentlyClosed.findIndex(entry => entry.tab?.sessionId === sessionId);
-        if (index < 0) throw new Error("Session not found");
+        if (index < 0) throw new Error(`Could not restore object using sessionId ${sessionId}.`);
         const [{tab: closed}] = recentlyClosed.splice(index, 1);
         const windowId = closed.windowId ?? [...windows.keys()][0];
         for (const item of windowTabs(windowId)) item.active = false;
@@ -599,6 +602,7 @@ function createFirefox({
           throw new Error(`No cookie store exists with ID ${store}`);
         }
         const windowId = options.windowId ?? [...windows.values()].find(win => win.focused)?.id;
+        if (options.windowId !== undefined && !windows.has(windowId)) throw new Error(`Invalid window ID: ${windowId}`);
         return insert(windowId, {...options, windowId});
       },
       // Like Firefox, the copy is not pinned and stays in the source's group. Without an index it goes to the end of the
@@ -626,6 +630,7 @@ function createFirefox({
       remove: ids => removeTabs(ids, animatesCloses && !/[( ][a-z0-9-]+\.js:\d+:\d+\)?$/m.test(new Error().stack)),
       update: async (id, options) => {
         const item = tabs.get(id);
+        if (!item) throw new Error(`Invalid tab ID: ${id}`);
         if (options.active) {
           for (const other of windowTabs(item.windowId)) other.active = false;
           item.discarded = false;
@@ -857,6 +862,54 @@ const ANIMATES_CLOSES = process.env.CT_ANIMATED_CLOSES === "1";
 const isPoll = (run, ms) => ms === 25 && /\[native code\]/.test(String(run));
 const withRealPolls = setOwn => (run, ms) => (isPoll(run, ms) ? setTimeout(run, ms) : setOwn(run, ms));
 
+// Every background that this test file has loaded, with the reports that its test names.
+const loaded = [];
+const REPORT = /^Context Tree: .+:$/;
+// The reports are checked, so they don't fill the output of the tests too.
+const quietConsole = {...console, error: (...args) => REPORT.test(args[0]) || console.error(...args)};
+
+// What the backgrounds reported (errors.js) since the last look that no test named, and the expected reports that did
+// not come by the end of the test that loaded the background. A background can report after its test has ended.
+function reportProblems(test) {
+  const problems = [];
+  for (const background of loaded) {
+    const total = background.run("reportedErrorCount");
+    const fresh = JSON.parse(
+      background.run(`JSON.stringify(reportedErrors.slice(-${total - background.seen} || Infinity))`),
+    );
+    background.seen = total;
+    const late = background.test === undefined ? "" : `, loaded by "${background.test}"`;
+    for (const {where, error, stack} of fresh) {
+      const line = `${where}: ${error}`;
+      const named = background.named.filter(({pattern}) =>
+        typeof pattern === "string" ? pattern === line : pattern.test(line),
+      );
+      for (const name of named) name.found = true;
+      if (named.length) continue;
+      problems.push(`The background${late} reported an error that the test did not name:\n${line}\n${stack ?? ""}`);
+    }
+    if (background.test !== undefined) continue;
+    background.test = test;
+    for (const {pattern, isExpected, found} of background.named) {
+      if (isExpected && !found) problems.push(`The background did not report what the test expects: ${pattern}`);
+    }
+  }
+  return problems;
+}
+
+// A test fails when the background reports an error that the test did not name with expectReports.
+afterEach(test => {
+  const problems = reportProblems(test.name);
+  if (problems.length) throw new Error(problems.join("\n\n"));
+});
+// What a background reports after its test has ended fails the file.
+process.on("exit", () => {
+  const problems = reportProblems("");
+  if (!problems.length) return;
+  console.error(`After the tests ended:\n\n${problems.join("\n\n")}`);
+  process.exitCode ||= 1;
+});
+
 // Loads the background scripts listed in manifest.json into a fresh VM context.
 function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {}) {
   const sandbox = vm.createContext({
@@ -869,7 +922,7 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     structuredClone,
     performance,
     Blob,
-    console,
+    console: quietConsole,
     Date: firefox.clock.Date,
     Intl,
     // A long wait, such as for a request to expire, does not keep the test process running.
@@ -885,8 +938,16 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     return vm.runInContext(`${name}(...__args)`, sandbox);
   };
   const plain = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const named = [];
+  if (run("typeof reportedErrors") !== "undefined") loaded.push({run, named, seen: 0});
+  const name = isExpected => patterns => named.push(...patterns.map(pattern => ({pattern, isExpected, found: false})));
   return {
     sandbox,
+    // Names the errors that the test makes the background report, each as "where: error" or a pattern for that. The test
+    // fails on any other report, and when one of these has not come by its end.
+    expectReports: (...patterns) => void name(true)(patterns),
+    // The same for a report that comes only in some runs, as when a test tries every moment.
+    allowReports: (...patterns) => void name(false)(patterns),
     run,
     call,
     // Internal API used by the extension's own pages (protocol v1).

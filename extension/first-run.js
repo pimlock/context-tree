@@ -31,7 +31,7 @@ async function noteFirstRun(...steps) {
   const done = steps.filter(step => firstRunWaiting.has(step));
   if (!done.length) return;
   // What the user did has worked, so a failure here must not make it look failed. The next time counts.
-  await saveFirstRun({...firstRun, done: [...firstRun.done, ...done]}).catch(() => {});
+  await saveFirstRun({...firstRun, done: [...firstRun.done, ...done]}).catch(reportUnlessGone("noteFirstRun"));
 }
 
 // Whether the tree shows the tab under another one.
@@ -88,5 +88,5 @@ async function startFirstRun({reason, temporary}) {
 }
 
 browser.runtime.onInstalled.addListener(details => {
-  void serialize(() => startFirstRun(details)).catch(() => {});
+  void serialize(() => startFirstRun(details)).catch(reportUnlessGone("runtime.onInstalled"));
 });

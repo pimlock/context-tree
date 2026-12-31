@@ -76,3 +76,36 @@ test("a blank window that is in use, or that the user opened, stays", async () =
   await h.request("context.open", {contextId: "work"});
   assert.deepEqual([firefox.windows.has(own.id), firefox.windows.has(spare)], [true, false]);
 });
+
+// Firefox still answers for the window, and lists no tab of it a moment later.
+function closesAfterLook(firefox, isSpare) {
+  const {get} = firefox.browser.windows;
+  firefox.browser.windows.get = async id => {
+    const win = await get(id);
+    if (!isSpare(id)) return win;
+    firefox.browser.windows.get = get;
+    await firefox.browser.tabs.remove(firefox.windowTabs(id).map(tab => tab.id));
+    return win;
+  };
+}
+
+test("a blank window that the user closes while parking notes its tab is no error", async () => {
+  const firefox = createFirefox({
+    contexts: {work: {id: "work", name: "Work", tabs: [tab("a", null, {active: true})]}},
+    live: ["work"],
+  });
+  const h = loadBackground(firefox);
+  await h.idle();
+  const [windowId] = firefox.windows.keys();
+  closesAfterLook(firefox, id => id !== windowId);
+  assert.equal((await h.request("context.park", {windowId})).ok, true);
+  assert.deepEqual((await h.request("error.list")).result.errors, []);
+});
+
+test("a blank window that the user closes while a context opens is no error", async () => {
+  const {h, firefox, spare} = await parked();
+  closesAfterLook(firefox, id => id === spare);
+  assert.equal((await h.request("context.open", {contextId: "work"})).ok, true);
+  assert.deepEqual(contextsOpen(firefox), ["work"]);
+  assert.deepEqual((await h.request("error.list")).result.errors, []);
+});

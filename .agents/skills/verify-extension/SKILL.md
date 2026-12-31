@@ -89,6 +89,7 @@ A scenario is an ES module whose default export receives `ctx` (see `tests/e2e/f
 | `consoleErrors` | Every `console.error`, uncaught error, unhandled rejection and script that fails to load, of the extension's own pages (in a tab, the real sidebar panel or the real toolbar popup) and its background script, as `[page] message (file:line)`; plus `console.error` and uncaught errors of web pages opened with `openTab`. |
 | `expectErrors(...messages)` | Names errors the scenario causes on purpose, each as in `consoleErrors` without the `(file:line)`. |
 | `flushConsoleErrors()` | Waits until `consoleErrors` has every extension error that has already happened; without it they arrive within about 100 ms. |
+| `reportedErrors()` | The background's answer to `error.list`: `{total, errors}`, each error `{where, error, stack}`. |
 | `inFirefox(expression)` | Runs JavaScript in Firefox's chrome scope and returns its value (a string, number or boolean). |
 | `assert` | `node:assert/strict`. Throw to fail. |
 
@@ -114,7 +115,10 @@ git ignores. Commit a scenario under
 6. **No unexpected console errors.** The run fails on any error in `consoleErrors`, whenever it happened, so a
    scenario needs no check of its own. For an error that belongs to the scenario, call `ctx.expectErrors` with its exact
    page and message and a comment naming the problem; the run then also fails if that error doesn't happen.
-   `assert.deepEqual(ctx.consoleErrors, [])` in a scenario only fails earlier, at that step.
+   `assert.deepEqual(ctx.consoleErrors, [])` in a scenario only fails earlier, at that step. An error that the
+   background did not expect and reported (`reportFailure` in `extension/errors.js`) is one of them:
+   `[background script] Context Tree: <where>: <error>`. At the end the run also asks the background for its list of
+   them (`error.list`, in `report.json` as `reportedErrors`, with stacks), and adds any that the console did not show.
 7. **Compare against main when it matters.** For a bug fix, run the same scenario against
    `baseline` (must fail) and the change (must pass). Soft-check and `ctx.log` before throwing, so one
    scenario produces comparable traces for both.

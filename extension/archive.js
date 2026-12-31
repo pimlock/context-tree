@@ -62,8 +62,9 @@ async function closeArchivedWindows(contextId, {main, others}, agreed) {
       await closeCapturedWindow(id, tree, context, {isArchive: true});
     } catch (error) {
       // A page's question can keep the window open. It comes to the front, so that the user sees the question.
-      if (error.code === "windowNotArchived") await browser.windows.update(id, {focused: true}).catch(() => {});
-      else if (spare) await closeUnusedSpare(spare.id).catch(() => {});
+      if (error.code === "windowNotArchived")
+        await browser.windows.update(id, {focused: true}).catch(reportUnlessGone("archive: show the window"));
+      else if (spare) await closeUnusedSpare(spare.id).catch(reportUnlessGone("archive: close the spare window"));
       throw error;
     }
   }

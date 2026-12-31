@@ -28,7 +28,9 @@ async function createInContainer(options) {
     const tab = await browser.tabs.create(rest);
     rememberAddress(tab.id, options.url);
     lostContainers.set(options.windowId, (lostContainers.get(options.windowId) ?? 0) + 1);
-    browser.runtime.sendMessage({containersLost: options.windowId}).catch(() => {});
+    browser.runtime
+      .sendMessage({containersLost: options.windowId})
+      .catch(reportUnlessGone("createInContainer: tell the pages"));
     return tab;
   }
 }
@@ -107,9 +109,9 @@ async function replaceTab(target, index, windowId, containerId) {
   // its own: it then comes back beside the other one, and does not take over its place and children.
   const ownNode = () => ({...node, id: crypto.randomUUID(), folded: false});
   const keepOldTab = async () => {
-    await writeTabNode(tab.id, ownNode()).catch(() => {});
+    await writeTabNode(tab.id, ownNode()).catch(reportUnlessGone("reopenInContainer: give the new tab its own ID"));
     await writeTabNode(target.tabId, node);
-    await writeReplacedId(target.tabId, null).catch(() => {});
+    await writeReplacedId(target.tabId, null).catch(reportUnlessGone("reopenInContainer: forget the replaced ID"));
     replaceSource(node.id, tab.id, target.tabId);
     if (target.active) await browser.tabs.update(target.tabId, {active: true});
     await browser.tabs.remove(tab.id);
@@ -128,11 +130,13 @@ async function replaceTab(target, index, windowId, containerId) {
     replaceSource(node.id, target.tabId, tab.id);
     await browser.tabs.remove(target.tabId);
   } catch (error) {
-    await keepOldTab().catch(() => {});
+    await keepOldTab().catch(reportUnlessGone("reopenInContainer: keep the old tab"));
     throw error;
   }
   // A page can ask before it closes. After "Stay on page" the old tab stays, and the new one is not needed.
-  const stayed = !removedTabIds.has(target.tabId) && (await browser.tabs.get(target.tabId).catch(() => null));
+  const stayed =
+    !removedTabIds.has(target.tabId) &&
+    (await browser.tabs.get(target.tabId).catch(reportUnlessGone("reopenInContainer: look for the old tab", null)));
   if (stayed) await keepOldTab();
   return !stayed;
 }

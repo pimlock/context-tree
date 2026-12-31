@@ -4,3 +4,9 @@ You don't have to do anything for this update, unless a tool still connects thro
 
 ## Changed
 - Tools that connect through the old Python bridge no longer work. **Settings → Tools and agents** then says that the installed host is too old and shows the commands that update it. Run them, then approve each tool again. The **Read-only access** section of Settings is gone, as only that bridge used it. The action event log keeps its earlier entries.
+
+## Fixed
+- When a window closes at the very moment you park, save, archive or move tabs in it, Context Tree says "Window not found." and no longer shows a technical error text.
+- When Firefox starts, Context Tree notes the order of the tabs in each window at once. It needs that order to put a reopened tab back in its place, and noted it only later before.
+- Closing a window while Context Tree saves in the background no longer makes it start that save again.
+- Errors that Context Tree did not expect are now written to the console of its background page. They were hidden before. Nothing of them is stored or sent anywhere.

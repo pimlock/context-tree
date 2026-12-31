@@ -112,7 +112,9 @@ async function noteArrivingGroups(windowId, members, groups) {
 }
 
 async function forgetArrivingGroups(windowId) {
-  await browser.sessions.removeWindowValue(windowId, ARRIVING_GROUPS_KEY).catch(() => {});
+  await browser.sessions
+    .removeWindowValue(windowId, ARRIVING_GROUPS_KEY)
+    .catch(reportUnlessGone("forgetArrivingGroups"));
 }
 
 // Groups the tabs that had arrived when a move was cut off.
@@ -120,14 +122,16 @@ async function groupArrivedTabs() {
   for (const {id: windowId, incognito} of await browser.windows.getAll({windowTypes: ["normal"]})) {
     if (incognito || groupedWindows.has(windowId)) continue;
     groupedWindows.add(windowId);
-    const arriving = await browser.sessions.getWindowValue(windowId, ARRIVING_GROUPS_KEY).catch(() => null);
+    const arriving = await browser.sessions
+      .getWindowValue(windowId, ARRIVING_GROUPS_KEY)
+      .catch(reportUnlessGone("groupArrivedTabs: read the groups", null));
     if (!arriving) continue;
     // Firefox puts a tab that lands in front of a group in that group. Any other group was made since, by the user.
     /** @param {TreeTab} tab */
     const isFree = ({groupId}) => !groupId || arriving.there.includes(groupId);
     const tabs = (await windowTree(windowId)).filter(tab => arriving.tabs[tab.id] && !tab.pinned && isFree(tab));
     const members = tabs.map(({tabId, id}) => ({tabId, groupId: arriving.tabs[id]}));
-    await applyGroups(windowId, members, arriving.groups).catch(() => {});
+    await applyGroups(windowId, members, arriving.groups).catch(reportUnlessGone("groupArrivedTabs: group the tabs"));
     await forgetArrivingGroups(windowId);
   }
 }
@@ -285,7 +289,7 @@ void browser.tabGroups
   .then(groups => {
     for (const group of groups) if (!knownGroups.has(group.id)) noteGroup(group);
   })
-  .catch(() => {});
+  .catch(reportUnlessGone("start: note the groups"));
 
 // Window session value: {group ID: time} of when each group in the window last got its name, or was made. Firefox has the
 // name, and can bring the window back from before that, so what a context has saved of a group has the time too, as
@@ -297,7 +301,7 @@ browser.windows.onRemoved.addListener(windowId => groupTimes.delete(windowId));
 
 function groupTimesOf(windowId) {
   if (!groupTimes.has(windowId)) {
-    const read = browser.sessions.getWindowValue(windowId, GROUP_TIMES_KEY).catch(() => null);
+    const read = browser.sessions.getWindowValue(windowId, GROUP_TIMES_KEY).catch(reportUnlessGone("groupTimes", null));
     groupTimes.set(
       windowId,
       read.then(times => ({...times})),
@@ -311,7 +315,7 @@ async function setGroupTime(windowId, groupId, time) {
   times[groupId] = time;
   const open = new Set((await browser.tabGroups.query({windowId})).map(group => group.id));
   for (const id of Object.keys(times)) if (!open.has(Number(id))) delete times[id];
-  await browser.sessions.setWindowValue(windowId, GROUP_TIMES_KEY, times).catch(() => {});
+  await browser.sessions.setWindowValue(windowId, GROUP_TIMES_KEY, times).catch(reportUnlessGone("setGroupTime"));
 }
 
 // Until a save has looked at the window, Firefox can still be bringing its groups back.
@@ -321,7 +325,7 @@ function noteGroupTime({id, windowId, title}) {
   const now = Date.now();
   void groupTimesOf(windowId)
     .then(times => setGroupTime(windowId, id, Math.max(now, (times[id] ?? 0) + 1)))
-    .catch(() => {});
+    .catch(reportUnlessGone("noteGroupTime"));
 }
 
 // The groups as a context saves them.
@@ -377,7 +381,7 @@ function noteGroupWindowClosed(groupId) {
     const items = stored.map(item => (isGone(item) ? {...item, windowClosed: true} : item));
     await browser.storage.local.set({[CLOSED_GROUPS_KEY]: items});
   })
-    .catch(() => {})
+    .catch(reportUnlessGone("noteGroupWindowClosed"))
     .finally(() => goneGroups.delete(groupId));
 }
 
@@ -390,14 +394,14 @@ function rememberClosedTab(tabId, id, isWindowClosing) {
   if (!groupId || !id) return;
   // Both are asked now: a long command can hold the queue up until the group is gone, or has been ungrouped.
   if (![...tabGroupIds.values()].includes(groupId)) closedGroupIds.add(groupId);
-  const asked = browser.tabGroups.get(groupId).catch(() => null);
+  const asked = browser.tabGroups.get(groupId).catch(reportUnlessGone("rememberClosedTab: ask for the group", null));
   void serialize(async () => {
     const note = (await groupNotes()).get(groupId);
     const group = (await asked) ?? knownGroups.get(groupId);
     const earlier = (await closedGroups()).find(item => item.group.id === groupId)?.group;
     const details = group ? groupRecord(group, note) : earlier && {...earlier, note: note ?? ""};
     if (details) await rememberClosedGroups([details], [{id, groupId}], !closedGroupIds.has(groupId));
-  }).catch(() => {});
+  }).catch(reportUnlessGone("rememberClosedTab"));
 }
 
 // Tabs that closed while their branch moved go to their place in the `desired` order when they reopen, in its group or in
@@ -412,7 +416,7 @@ function moveClosed(windowId, tabs, desired, groups) {
       const [group] = (await windowGroups(windowId)).filter(item => item.id === groupId);
       if (group) await rememberClosedGroups([group], tabs, true);
     }
-  }).catch(() => {});
+  }).catch(reportUnlessGone("moveClosed"));
 }
 
 // Those of the `tabs`, which were grouped together, that closed right before join the group when they reopen.

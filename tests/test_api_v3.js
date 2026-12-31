@@ -398,6 +398,26 @@ test("a client cancels its own pending batch, and a disconnect cancels only batc
   assert.equal((await h.h.message("options.html", {bridge: "disconnect"})).ok, true);
 });
 
+test("a batch that the user answers as its client goes away is not cancelled, and that is no error", async () => {
+  const h = await harness();
+  const client = await h.paired("Agent");
+  const submitted = client.start("action.submit", {
+    operations: [{type: "close", context: "reviews", tabIds: ["t3"]}],
+    idempotencyKey: key(1),
+    wait: "approval",
+    onDisconnect: "cancel",
+  });
+  const {actionId} = (await submitted.progress()).progress;
+  // The answer is first in the queue, so the cancel finds a batch that no longer waits.
+  const rejected = h.h.message("options.html", {apiSettings: "reject-action", actionId});
+  submitted.cancel();
+  assert.equal((await rejected).ok, true);
+  await h.h.idle();
+  await settle();
+  assert.equal(h.storage["apiActions.v1"][actionId].state, "rejected");
+  assert.deepEqual((await h.h.request("error.list")).result.errors, []);
+});
+
 test("a request whose client gave up before it started, such as after the host timed out, does nothing", async () => {
   const h = await harness();
   const client = await h.paired("Agent");

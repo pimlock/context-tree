@@ -5,6 +5,12 @@
 // however they closed, and each one that is back moves once to its place among the others. It lasts until the window
 // closes or the background stops.
 
+// Native IDs of removed tabs. Firefox fires tabs.onRemoved when a tab starts closing, but
+// tabs.query can still list it until the close finishes, while its session value is already
+// gone ("Invalid tab ID"). Native tab IDs are not reused within a session. Here and not in background.js, which loads
+// later: this script asks for the tabs as it loads, and Firefox can answer before the scripts after it have run.
+const removedTabIds = new Set();
+
 const CLOSED_PLACE_LIMIT = 1000;
 // Window ID -> {open, order, closed, moved}. `open` has {tabId, pinned} for each open tab, in order. `order` has the same, as of
 // the last settleOrder, and between them {id, pinned, isGrouped, parentGroupId, node} for each closed tab. `closed` has
@@ -72,7 +78,8 @@ function keptInOrder(tabs, size) {
 async function askTabOrder(windowId) {
   try {
     noteTabOrder(windowId, await browser.tabs.query({windowId}));
-  } catch {
+  } catch (error) {
+    if (!isGoneError(error)) reportFailure("askTabOrder", error);
     // The window is gone.
     closedPlaces.delete(windowId);
   }
@@ -175,7 +182,7 @@ async function placeClosedTabs() {
   const open = await openTabNodeIds();
   for (const [windowId, {closed}] of [...closedPlaces]) {
     if (![...closed.keys()].some(id => open.has(id))) continue;
-    const tree = await windowTree(windowId).catch(() => null);
+    const tree = await windowTree(windowId).catch(reportUnlessGone("placeClosedTabs", null));
     if (!tree) continue;
     const ids = new Map(tree.map(node => [node.tabId, node.id]));
     if (!closedPlaces.has(windowId)) continue;
@@ -221,4 +228,4 @@ browser.windows.onRemoved.addListener(windowId => closedPlaces.delete(windowId))
 void browser.windows
   .getAll({windowTypes: ["normal"]})
   .then(windows => Promise.all(windows.map(({id}) => askTabOrder(id))))
-  .catch(() => {});
+  .catch(reportUnlessGone("start: note the tab order"));

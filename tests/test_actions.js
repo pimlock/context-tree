@@ -45,6 +45,11 @@ function harness({live = [], sourceTabs, destinationTabs, initialTime = Date.now
     },
     failBinding: () => {
       fault.setWindowValue = () => true;
+      background.expectReports("closeOwnWindow: unbind: Error: Simulated setWindowValue failure");
+      // After the test's end the window's values still can't be stored.
+      background.allowReports(
+        /^(storeClosedByUser|nameWindow|currentOrigin): Error: Simulated setWindowValue failure$/,
+      );
     },
     advance: clock.advance,
   };

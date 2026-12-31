@@ -195,4 +195,32 @@ export default async function extensionErrors(ctx) {
   ctx.expectErrors(`[${url}] from the web page`);
   for (let tries = 0; ctx.consoleErrors.length < expected.length && tries < 50; tries++) await ctx.settle(100);
   await check();
+
+  // What the background reports as unexpected (errors.js) counts once: from the console, and from the background's own
+  // list when the console did not show it. The run compares the second one after this scenario has ended.
+  const report = (where, quiet) =>
+    settings.evaluate(
+      (place, isQuiet) => {
+        const background = browser.extension.getBackgroundPage();
+        const {error} = background.console;
+        if (isQuiet) background.console.error = () => {};
+        background.reportUnlessGone(place)(new background.Error("Invalid tab ID: 12"));
+        background.reportUnlessGone(place)(new background.TypeError("made up"));
+        background.console.error = error;
+      },
+      where,
+      quiet,
+    );
+  await report("in the console", false);
+  ctx.expectErrors("[background script] Context Tree: in the console: TypeError: made up");
+  await check();
+  await report("only in the list", true);
+  assert.deepEqual(
+    (await ctx.reportedErrors()).errors.map(({where, error}) => [where, error]),
+    [
+      ["in the console", "TypeError: made up"],
+      ["only in the list", "TypeError: made up"],
+    ],
+  );
+  ctx.expectErrors("[background script] Context Tree: only in the list: TypeError: made up");
 }
