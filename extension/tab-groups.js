@@ -99,7 +99,8 @@ const ARRIVING_GROUPS_KEY = "arrivingGroups";
 // `isGrouped` of a window's record (window-records.js) says that the window has no such value from before.
 
 async function noteArrivingGroups(windowId, members, groups) {
-  windowRecord(windowId).isGrouped = true;
+  const record = windowRecord(windowId);
+  if (record) record.isGrouped = true;
   const there = await windowGroups(windowId);
   const used = groupsOf(members, [...groups, ...there]);
   const tabs = Object.fromEntries(members.filter(tab => tab.groupId).map(tab => [tab.id, tab.groupId]));
@@ -120,7 +121,10 @@ async function forgetArrivingGroups(windowId) {
 async function groupArrivedTabs() {
   for (const {id: windowId, incognito} of await browser.windows.getAll({windowTypes: ["normal"]})) {
     if (incognito || knownWindow(windowId)?.isGrouped) continue;
-    windowRecord(windowId).isGrouped = true;
+    const record = windowRecord(windowId);
+    // It closed while another window was looked at.
+    if (!record) continue;
+    record.isGrouped = true;
     const arriving = await browser.sessions
       .getWindowValue(windowId, ARRIVING_GROUPS_KEY)
       .catch(reportUnlessGone("groupArrivedTabs: read the groups", null));
@@ -299,7 +303,11 @@ const GROUP_TIMES_KEY = "groupTimes";
 function groupTimesOf(windowId) {
   if (!knownWindow(windowId)?.groupTimes) {
     const read = browser.sessions.getWindowValue(windowId, GROUP_TIMES_KEY).catch(reportUnlessGone("groupTimes", null));
-    windowRecord(windowId).groupTimes = read.then(times => ({...times}));
+    const times = read.then(stored => ({...stored}));
+    const record = windowRecord(windowId);
+    // The window has closed: what is read of it is not kept.
+    if (!record) return times;
+    record.groupTimes = times;
   }
   return knownWindow(windowId).groupTimes;
 }

@@ -771,7 +771,8 @@ async function closeCapturedWindow(windowId, original, {name}, {isArchive = fals
   if (!closed) {
     await regroup();
     const notice = {name, ...(isArchive && {isArchive})};
-    stillOpenNotices.set(windowId, notice);
+    // It can have closed while its tabs were grouped again, and then nothing would drop the notice.
+    if (!hasClosed(windowId)) stillOpenNotices.set(windowId, notice);
     browser.runtime
       .sendMessage(/** @satisfies {Broadcast} */ ({windowStillOpen: windowId, ...notice}))
       .catch(reportUnlessGone("closeCapturedWindow: tell the pages it stayed"));
@@ -2295,7 +2296,8 @@ browser.tabs.onCreated.addListener(tab => {
   const now = Date.now();
   const opening = new Set([...openingTimes].flatMap(([id, time]) => (now - time < TOGETHER_MS ? [id] : [])));
   const previousTabId = tab.previousTabId ?? knownWindow(tab.windowId)?.activeTabId;
-  if (tab.active) windowRecord(tab.windowId).activeTabId = tab.id;
+  const record = tab.active && windowRecord(tab.windowId);
+  if (record) record.activeTabId = tab.id;
   openingTimes.set(tab.id, Date.now());
   const openedBefore = id => id < tab.id && !opening.has(id);
   readNewTabNode(tab, openedBefore);
@@ -2399,7 +2401,8 @@ function recordTabUse(windowId, tabId, lastUsedAt = Date.now()) {
 
 // The tab being left was viewed until now, so it is recorded too, right before the one that is shown.
 browser.tabs.onActivated.addListener(({windowId, tabId, previousTabId}) => {
-  windowRecord(windowId).activeTabId = tabId;
+  const record = windowRecord(windowId);
+  if (record) record.activeTabId = tabId;
   const now = Date.now();
   if (previousTabId !== undefined) recordTabUse(windowId, previousTabId, now - 1);
   recordTabUse(windowId, tabId, now);
@@ -2678,8 +2681,9 @@ void browser.tabs
   .query({active: true})
   .then(tabs => {
     for (const tab of tabs) {
-      if (!tab.incognito && knownWindow(tab.windowId)?.activeTabId === undefined)
-        windowRecord(tab.windowId).activeTabId = tab.id;
+      if (tab.incognito || knownWindow(tab.windowId)?.activeTabId !== undefined) continue;
+      const record = windowRecord(tab.windowId);
+      if (record) record.activeTabId = tab.id;
     }
   })
   .catch(reportUnlessGone("start: note the active tabs"));
