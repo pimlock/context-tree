@@ -1,7 +1,7 @@
 // What happens in the window that is being parked while its page asks whether to leave, as the user can cause it in
 // Firefox itself: a closed tab of its group is reopened there, and a new tab opens there. After "Stay on page" the
-// reopened tab is in its group, at its place, and saved so, also for a request that waited. Then a second park, during which a request from the
-// window's own sidebar and two from the other window wait for the answer, and "Leave page".
+// reopened tab is in its group, at its place, and saved so, also for a request that waited. Then a second park, during
+// which a request from the window's own sidebar and two from the other window wait for the answer, and "Leave page".
 export default async function closingWindowEvents(ctx) {
   const {assert, log} = ctx;
   const currentWindow = page => page.evaluate(async () => (await browser.windows.getCurrent()).id);
