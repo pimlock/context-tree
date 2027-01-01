@@ -811,6 +811,7 @@ async function rejectForAccess(record) {
 
 // Approving in Firefox runs the batch at once, whether or not its client is still waiting.
 async function approveApiAction(id) {
+  await afterSlowCloses();
   const record = await apiAction(id);
   invariant(record && record.state === "pending", "cannotApprove");
   invariant(actionState(record) === "pending", "requestExpired");
@@ -997,8 +998,11 @@ async function cancelForDisconnect(ticket) {
 
 // Runs a request's work in turn with other changes, unless the client stopped waiting for it in the meantime, for
 // example after the host timed out and told it to retry. Starting it then could do the work twice.
-function queued(ticket, work) {
-  return serialize(() => {
+// `acts`: the work changes windows or contexts, so it starts only when no window waits for the answer to a page's leave
+// prompt (afterSlowCloses).
+function queued(ticket, work, acts = false) {
+  return serialize(async () => {
+    if (acts) await afterSlowCloses();
     invariant(!ticket?.cancelled, "apiRequestCancelled");
     return work();
   });
@@ -1006,8 +1010,8 @@ function queued(ticket, work) {
 
 // Like queued, for work that needs the client's access. Settings can change it while the request waits, so it is looked
 // up when the work starts.
-function queuedFor(access, ticket, work) {
-  return queued(ticket, async () => work(await access()));
+function queuedFor(access, ticket, work, acts = false) {
+  return queued(ticket, async () => work(await access()), acts);
 }
 
 // Except for public methods, run gets a function that looks up the client with its access at that moment, and throws
@@ -1026,15 +1030,15 @@ const API_METHODS = {
   "context.list": {run: (access, _params, ticket) => queuedFor(access, ticket, listContexts)},
   "context.get": {run: (access, params, ticket) => queuedFor(access, ticket, client => getContext(client, params))},
   "context.open": {
-    run: (access, params, ticket) => queuedFor(access, ticket, client => openClientContext(client, params)),
+    run: (access, params, ticket) => queuedFor(access, ticket, client => openClientContext(client, params), true),
   },
   "tab.search": {run: (access, params, ticket) => queuedFor(access, ticket, client => searchTabs(client, params))},
-  "tab.focus": {run: (access, params, ticket) => queuedFor(access, ticket, client => focusTab(client, params))},
+  "tab.focus": {run: (access, params, ticket) => queuedFor(access, ticket, client => focusTab(client, params), true)},
   "action.submit": {
     run: async (access, params, ticket, progress) => {
       const handle = {};
       const record = await submitted(
-        queuedFor(access, ticket, client => submitAction(client, params, handle)),
+        queuedFor(access, ticket, client => submitAction(client, params, handle), true),
         handle,
       );
       if (ticket) ticket.actionId = record.id;
