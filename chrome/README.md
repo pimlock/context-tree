@@ -10,7 +10,8 @@ a fork. `chrome/build.mjs` writes `dist/chrome` with these changes:
 - **`host-commands.js` and `messages.json`** replace the extension's install help for the native host: the install
   script, `setup` and `doctor` with the running browser's `--browser`, its manifest folder, and texts that do not name
   Firefox (see [Native host](#native-host)). `messages.json` also replaces the other texts that name
-  Firefox. The build puts its English errors into `errors.js` too, for the command and tools.
+  Firefox. The build puts its English errors into `errors.js` too, for the command and tools. The errors that only
+  the Chrome build has are there as well (see [What the shim refuses](#what-the-shim-refuses)).
 - **`keep-keyboard.js`** does nothing after a close. Chrome never says which tab was current before, so a close can't be told from any other switch.
 - **`menu-keys.js`** replaces the table of keys that Firefox's menus take, so Settings shows no hint about them, and the palette shows every key.
 - **`site-icons.js`** shows the copy that Chrome keeps of a site's icon (`_favicon/`, with the `favicon` permission). Chrome
@@ -35,9 +36,10 @@ a fork. `chrome/build.mjs` writes `dist/chrome` with these changes:
   | `tabs.onUpdated` filter, `tabs.discard([ids])` | filtered and looped in the shim |
   | `tabs.move` keeps a split view together | none: `splitViewId` is hidden, so split tabs move one by one, have no icon, and Chrome separates them |
   | `sessions.getRecentlyClosed` | capped at Chrome's 25 entries; `lastModified` converted from seconds to milliseconds, `lastAccessed` and blank tabs left out; the worker notes in which window each tab closed |
-  | `sessions.restore` of a tab whose window is gone | Chrome picks any window; the shim moves the tab to the one that asked |
+  | `sessions.restore` of a tab whose window is gone | Chrome picks any window; the shim moves the tab to the one that asked, and refuses a window that takes no tabs, such as a popup |
   | tab group IDs that survive a restart | none: a group's note is lost when Chrome restarts, unless its context was parked |
-  | `contextualIdentities`, `forgetClosedTab/Window` | no-ops |
+  | `contextualIdentities` | `query` finds no container, and `create` refuses |
+  | `forgetClosedTab/Window` | no-ops |
   | `runtime.getBrowserInfo` | none, so Getting started leaves out the step about Firefox's own tab bar |
 
 The extension's own code changed in only one way, a bug that Chrome exposed. Chrome's storage gives objects back with
@@ -45,6 +47,25 @@ their keys in alphabetical order. The stale-snapshot checks in `api-v3.js` and `
 snapshots with `JSON.stringify`, so every approved CLI or agent action was rejected as stale. Both checks now ignore
 key order, and `tests/helpers/firefox.js` gained `sortsStoredKeys` to test this. The native host (`native-rs`) also
 recognizes Chrome's launch arguments (`chrome-extension://<id>/`).
+
+### What the shim refuses
+
+When Chrome cannot do what a call asks for, `compat.js` refuses it the way the extension refuses: with an error that
+has a stable `code`. Its table `REFUSALS` has each code with the English text, which tools get. The build adds these
+codes to `ERROR_MESSAGES` in `errors.js`, and their `error_<code>` messages, from `messages.json`, to each language. So
+a page shows the text in its language, and the worker does not report it as an error it did not expect
+([Errors in the background](../CONTRIBUTING.md#architecture--testing-notes)). Firefox ships none of this.
+
+| Code | When |
+| --- | --- |
+| `closedTabNormalWindow` | a window that takes no tabs, such as a popup, asks to reopen a closed tab whose window is gone |
+| `containersUnavailable` | `contextualIdentities.create`, for an import that asks to create its missing containers |
+
+To add one, give it a code and the English text in `REFUSALS`, throw `refusal("code")`, and add `error_<code>` to every
+language in `messages.json`. The tests in `tests/chrome` fail when one of these is missing or says something else in
+English, and when `compat.js` makes an error without a code. Any other error is Chrome's own or a failure: the shim
+passes it on as it is, so that the worker reports it. Two are Firefox's messages for a window or tab that is gone,
+which the session values need (`GONE_ERRORS` in `errors.js`).
 
 ## Native host
 
@@ -107,8 +128,9 @@ node tests/e2e/vm.mjs run --browser chrome lifecycle  # one scenario: a name fro
 The scenarios run in the same place and by the same rules as
 [the Firefox ones](../CONTRIBUTING.md#end-to-end-checks-in-real-firefox): on macOS in the Colima VM `ct-test`, never on
 the Mac itself, in a container of their own with this checkout, uncommitted changes included. Firefox and Chrome runs
-share the two places for a browser, so a run that says `Waiting` continues by itself. `--out DIR` and `--repeat N` work
-as for Firefox; `--jobs`, `--extension`, `--locale` and `--pref` don't.
+share the two places for a browser, so a run that says `Waiting` continues by itself. `--out DIR`, `--repeat N` and
+`--locale CODE` work as for Firefox; `--jobs`, `--extension` and `--pref` don't. The image's Chromium has only English,
+so `--locale pl` puts the Polish messages in the place of the default ones, and `ctx.locale` is `"pl"`.
 
 `tests/chrome/image` contains Debian's Chromium, Xvfb and openbox. Chromium runs headed, so the real side panel, the
 action popup and the manifest shortcuts all work. The image uses Chromium because Google Chrome has no arm64 Linux
@@ -120,6 +142,21 @@ adds `screen()` (a capture of the whole X screen), `xkey()` (real key presses), 
 `stopServiceWorker()` and `restart()`. A scenario can export `launchOptions = {attachWorker: false}` to keep DevTools off the worker.
 DevTools attached to the worker stops Chrome from restarting it.
 
+A run fails on an error that its scenario did not name with `ctx.expectErrors`, as in the Firefox harness, and on a
+named one that did not happen. `ctx.consoleErrors` has these lines, each once:
+
+- `console.error`, uncaught errors and unhandled rejections of every page of the extension, also the toolbar popup, the
+  side panel and the pages that the extension opens itself: `[sidebar.html] …`, `[options.html#tools] uncaught: TypeError: …`.
+- The same for the service worker, as `[background script] …`, the name it has in the Firefox harness, so that one
+  scenario can name a line for both browsers.
+- What the worker reported as unexpected (`error.list`) and the console did not show, as
+  `[background script] Context Tree: <where>: <error>`.
+
+The worker keeps its reports only in memory, so the list ends with the worker. The run reads it as it ends, and
+`stopServiceWorker()` and `restart()` read it before they stop the worker, so a report from before such a stop counts.
+With `attachWorker: false` the worker's console is not read. Such a run then misses an error that the worker did not
+catch, and a report from before Chrome stopped the worker by itself, after 30 seconds without work.
+
 | Scenario | Covers |
 | --- | --- |
 | `firefox-smoke` | sidebar rename, filter keyboard, palette search, light/dark |
@@ -129,6 +166,8 @@ DevTools attached to the worker stops Chrome from restarting it.
 | `firefox-undo-keeps-history` | Ctrl+Z after closing one tab: history, name, note, place and group come back |
 | `firefox-reopen-keeps-page` | Ctrl+Z brings a tab back with its typed text and scroll position, and it does not count as viewed |
 | `firefox-bridge-v3` | native messaging: pair, read, apply with approval, auto-approval, open parked, Alfred |
+| `extension-errors` | the run's list of errors has each error of a page, the popup and the worker once, and what the worker reported |
+| `refusals` | what `compat.js` refuses shows in the page's language (`--locale pl`), and the worker reports none of it |
 | `host-not-found` | Settings' help when Chrome finds no host, or one that does not allow the extension, and when the host fails; when the extension is too old for the host, it names Chrome's extensions page; `setup --browser chromium` connects it, and `doctor` names Chromium |
 | `firefox-setup-after-outdated-host` | after the extension refused a host as too old, `setup --browser chromium` and `doctor` name the switch and **Try again** as Settings shows them; pressing the button connects the new host, and `setup` pairs |
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |

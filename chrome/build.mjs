@@ -89,19 +89,35 @@ export function withCompat(html) {
   return html.replace(/(\s*)<script /, '$1<script src="compat.js"></script>$1<script ');
 }
 
-// The locale's messages, with the texts from chrome/messages.json where Firefox's are wrong for Chrome.
+// The codes that chrome/compat.js refuses with, each with its English text.
+export function shimErrors() {
+  const table = /const REFUSALS = Object\.freeze\((\{.*?\})\);/s.exec(
+    readFileSync(join(ROOT, "chrome", "compat.js"), "utf8"),
+  );
+  if (!table) throw new Error("chrome/compat.js has no REFUSALS to add");
+  return runInNewContext(`(${table[1]})`);
+}
+
+// The locale's messages, with the texts from chrome/messages.json where Firefox's are wrong for Chrome, and with those
+// of the errors that only chrome/compat.js has.
 export function chromeMessages(messages, locale) {
   const texts = JSON.parse(readFileSync(join(ROOT, "chrome", "messages.json"), "utf8"))[locale];
   if (!texts) throw new Error(`chrome/messages.json has no Chrome text for ${locale}`);
+  const added = Object.keys(shimErrors()).map(code => `error_${code}`);
   const changed = {...messages};
   for (const [key, message] of Object.entries(texts)) {
-    if (!messages[key]) throw new Error(`chrome/messages.json changes ${key}, which is not in extension/_locales`);
+    if (!messages[key] && !added.includes(key)) {
+      throw new Error(`chrome/messages.json changes ${key}, which is not in extension/_locales`);
+    }
     changed[key] = {...messages[key], message};
   }
+  const missing = added.find(key => !texts[key]);
+  if (missing) throw new Error(`chrome/messages.json has no ${missing} for ${locale}`);
   return changed;
 }
 
-// errors.js with Chrome's English texts. Tools and the command line get these, not the locale's messages.
+// errors.js with Chrome's English texts, and with the errors that only chrome/compat.js has. Tools and the command line
+// get these, not the locale's messages.
 export function chromeErrors(source, messages) {
   const table = /(const ERROR_MESSAGES = Object\.freeze\()(\{.*?\n\})(\);\n)/s;
   if (!table.test(source)) throw new Error("extension/errors.js has no ERROR_MESSAGES to change");
@@ -112,6 +128,11 @@ export function chromeErrors(source, messages) {
       const {placeholders} = messages[`error_${code}`] ?? {};
       const text = own[`error_${code}`];
       if (text) errors[code] = text.replace(/\$(\w+)\$/g, (_, name) => placeholders[name.toLowerCase()].content);
+    }
+    for (const [code, text] of Object.entries(shimErrors())) {
+      if (Object.hasOwn(errors, code))
+        throw new Error(`chrome/compat.js refuses with ${code}, which errors.js has too`);
+      errors[code] = text;
     }
     return `${start}${JSON.stringify(errors, null, 2)}${end}`;
   });

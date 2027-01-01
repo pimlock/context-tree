@@ -5,7 +5,7 @@ import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {test} from "node:test";
 import vm from "node:vm";
-import {chromeErrors, chromeMessages} from "../../chrome/build.mjs";
+import {chromeErrors, chromeMessages, shimErrors} from "../../chrome/build.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const read = file => readFileSync(join(ROOT, file), "utf8");
@@ -50,20 +50,45 @@ test("the English errors that tools get are Chrome's too, with the same paramete
   const load = source => vm.runInNewContext(`${source}; ERROR_MESSAGES`);
   const source = read("extension/errors.js");
   const [firefox, chrome] = [load(source), load(chromeErrors(source, messagesOf("en")))];
-  assert.deepEqual(Object.keys(chrome), Object.keys(firefox));
+  const added = shimErrors();
+  assert.deepEqual(Object.keys(chrome), [...Object.keys(firefox), ...Object.keys(added)]);
   const naming = Object.keys(chrome).filter(code => FIREFOX.test(chrome[code]));
   assert.deepEqual(
     naming.filter(code => !Object.hasOwn(NOT_IN_CHROME, `error_${code}`)),
     [],
   );
   const parameters = text => [...new Set(text.match(/\$\d/g))];
-  for (const code of Object.keys(chrome)) {
+  for (const code of Object.keys(firefox)) {
     const extra = parameters(chrome[code]).filter(name => !parameters(firefox[code]).includes(name));
     assert.deepEqual(extra, [], code);
     assert.doesNotMatch(chrome[code], /\$[A-Z]/, code);
   }
   assert.equal(chrome.moveFailed, 'Chrome could not move "$1".');
   assert.throws(() => chromeErrors("const OTHER = {};", {}), /no ERROR_MESSAGES/);
+  const [taken] = Object.keys(added);
+  const twice = `const ERROR_MESSAGES = Object.freeze({\n  ${taken}: "Ours.",\n});\n`;
+  assert.throws(() => chromeErrors(twice, {}), /errors\.js has too/);
+});
+
+test("the errors that only the Chrome build has are in every language, in English as tools get them", () => {
+  const added = shimErrors();
+  const keys = Object.keys(added).map(code => `error_${code}`);
+  const texts = {};
+  for (const locale of LOCALES) {
+    const [firefox, chrome] = [messagesOf(locale), chromeMessages(messagesOf(locale), locale)];
+    assert.deepEqual(
+      Object.keys(chrome).filter(key => !firefox[key]),
+      keys,
+      `${locale}: the Chrome build adds these messages and no other`,
+    );
+    texts[locale] = keys.map(key => chrome[key].message);
+    for (const key of keys) assert.deepEqual(Object.keys(chrome[key]), ["message"], key);
+  }
+  assert.deepEqual(texts.en, Object.values(added), "chrome/messages.json and chrome/compat.js say the same");
+  for (const locale of LOCALES.filter(locale => locale !== "en")) {
+    for (const [index, text] of texts[locale].entries())
+      assert.notEqual(text, texts.en[index], `${locale} ${keys[index]}`);
+  }
 });
 
 // The errors above, and the files that chrome/ replaces.
