@@ -8,7 +8,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-from bridge_fixture import BIN, CONNECT_PLACE, CONNECT_SWITCH, REPO, BridgeTestCase, bridge_env
+from bridge_fixture import BIN, CONNECT_AGAIN, CONNECT_PLACE, CONNECT_SWITCH, REPO, BridgeTestCase, bridge_env
 
 SCRIPT = REPO / "scripts/install.sh"
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -58,7 +58,7 @@ class InstallScriptTests(BridgeTestCase):
         self.assertIn(f"to {installed}", result.stdout)
         self.assertIn("Registered", result.stdout)
         self.assertIn(f"Firefox will start {installed}", result.stdout)
-        self.assertIn(f"Next, turn on {CONNECT_SWITCH} in Firefox, or reload", result.stdout)
+        self.assertIn(f"Next, turn on {CONNECT_SWITCH} in Firefox, or {CONNECT_AGAIN}.", result.stdout)
         self.assertIn(CONNECT_PLACE, result.stdout)
 
     def test_the_setup_command_settings_shows_works_without_the_folder_on_path(self):

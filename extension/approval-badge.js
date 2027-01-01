@@ -39,7 +39,7 @@ async function updateApprovalBadge() {
   // An open palette shows it too.
   if (count !== shownApprovals)
     browser.runtime
-      .sendMessage({approvalsWaiting: count})
+      .sendMessage(/** @satisfies {Broadcast} */ ({approvalsWaiting: count}))
       .catch(reportUnlessGone("updateApprovalBadge: tell the pages"));
   shownApprovals = count;
   const {browserAction} = browser;

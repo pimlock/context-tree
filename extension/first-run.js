@@ -67,6 +67,7 @@ async function noteFirstRunRequest(method, params, result) {
 }
 
 // The page's own controls: `shown` shows or hides the steps, `tabs` checks the one step that nothing can notice.
+/** @param {MethodParams<"first-run.set">} params */
 async function setFirstRun({shown, tabs}) {
   const {hidden, done} = firstRun ?? {done: []};
   const others = done.filter(step => step !== "tabs");
