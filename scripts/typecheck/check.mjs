@@ -42,8 +42,6 @@ const compilerOptions = {
   types: [],
   // The declarations in types/ are checked as well, so a name with a typo there is an error and not `any`.
   skipLibCheck: false,
-  // TypeScript takes node_modules/@typescript/lib-dom for its own DOM types: see ownDomTypes.
-  libReplacement: true,
 };
 
 // Installs what package-lock.json names, unless that is what is installed. Returns TypeScript's version.
@@ -57,26 +55,6 @@ function installed() {
     writeFileSync(stamp, lock);
   }
   return JSON.parse(readFileSync(join(here, "node_modules", "typescript", "package.json"), "utf8")).version;
-}
-
-// Globals of the DOM types that a page's script declares itself: contexts.js has `const status`. A browser lets a
-// script's own `const` stand in front of `window.status`, and TypeScript calls it a redeclaration. Without the DOM's
-// declaration, a script that reads the name and has not declared it fails the check, as it should.
-const OWN_GLOBALS = ["status"];
-
-// TypeScript's DOM types without those globals, as a package where it looks for a replacement.
-function ownDomTypes(work) {
-  const lib = join(here, "node_modules", "@typescript", `typescript-${process.platform}-${process.arch}`, "lib");
-  let types = readFileSync(join(lib, "lib.dom.d.ts"), "utf8");
-  for (const name of OWN_GLOBALS) {
-    const declaration = new RegExp(`^declare var ${name}: .*;$`, "m");
-    if (!declaration.test(types)) throw new Error(`TypeScript's DOM types declare no global ${name} any more`);
-    types = types.replace(declaration, "");
-  }
-  const dir = join(work, "node_modules", "@typescript", "lib-dom");
-  mkdirSync(dir, {recursive: true});
-  writeFileSync(join(dir, "index.d.ts"), types);
-  writeFileSync(join(dir, "package.json"), JSON.stringify({name: "@typescript/lib-dom", types: "index.d.ts"}));
 }
 
 // The scripts of a page, in the order of its script tags.
@@ -213,7 +191,6 @@ async function main(argv) {
 
   const work = mkdtempSync(join(tmpdir(), "ct-typecheck-"));
   try {
-    ownDomTypes(work);
     const results = await Promise.all(
       chosen.map(async ({name, types, page, files}) => {
         const dir = join(work, name);
