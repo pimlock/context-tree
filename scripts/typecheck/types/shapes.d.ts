@@ -314,7 +314,7 @@ interface ArchivePlan extends ParkingLoss {
   windowId: number;
 }
 
-/** A row of `context.list`: a saved context without its tabs, with what the sidebar and the palette show of it. */
+/** A row of `context.list`: a saved context without its tabs, with what the palette shows of it. */
 interface ContextRow extends Omit<SavedContext, "tabs" | "note">, ParkingLoss {
   note: string;
   /** How many tabs it has: those of its window when it is open, as its preview lists them, else the saved ones. */
@@ -328,6 +328,21 @@ interface ContextRow extends Omit<SavedContext, "tabs" | "note">, ParkingLoss {
   /** When it was last used, in milliseconds, or 0. */
   lastUsedAt: number;
 }
+
+/**
+ * A context as a list to pick one from shows it, such as "Move to…" in the sidebar: what `context.list` says of a
+ * context without going through its saved tabs or asking what its window would lose.
+ */
+type ContextChoice = Pick<ContextRow, "id" | "name" | "note" | "tabs" | "windowId" | "lastUsedAt">;
+
+/**
+ * A row of `context.list` with `others: "brief"`, as a sidebar shows the contexts. The context of the window that
+ * asks has all of a `ContextRow` but `tabs`, as that window shows its tabs itself. Every other context has what a
+ * `ContextChoice` has, and nothing else.
+ */
+interface BriefContextRow
+  extends Omit<ContextChoice, "tabs">,
+    Partial<Omit<ContextRow, Exclude<keyof ContextChoice, "tabs">>> {}
 
 /** What `capture` in background.js returns: a window's tabs as its context, saved by nobody yet. */
 interface Captured {
@@ -572,8 +587,15 @@ type Empty = Record<string, never>;
 interface Methods {
   // ---- Windows and contexts
   "window.list": {params: Empty; result: OpenWindow[]};
-  /** `windowId`: the window that asks, which counts for a context with several windows. */
-  "context.list": {params: {windowId?: number}; result: ContextRow[]};
+  /**
+   * `windowId`: the window that asks, which counts for a context with several windows. `others: "brief"`: what a
+   * sidebar shows, for which only that window's context is looked at closely (`BriefContextRow`).
+   */
+  "context.list": {
+    params: {windowId?: number; others?: "brief"};
+    result: ContextRow[];
+    variant: [{others: "brief"}, BriefContextRow[]];
+  };
   "context.get": {params: {contextId: string}; result: SavedContext};
   /** Opens a new window in front, saved as a context with this name. */
   "context.create": {params: {name: string}; result: {id: string; name: string; windowId: number}};

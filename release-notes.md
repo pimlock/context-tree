@@ -7,6 +7,7 @@ You don't have to do anything for this update, unless a tool still connects thro
 
 ## Faster
 - With many saved tabs, the sidebar and every save take less time, because each context is now stored on its own. A copy of your contexts from before this update stays in your profile. Context Tree removes it once it is 14 days old, the next time it saves a context or Firefox starts.
+- With several contexts open, the sidebar refreshes sooner. It no longer works out for every other window what parking it would lose.
 
 ## Fixed
 - When Context Tree can't read your saved contexts, for example because the disk is full, the sidebar and the palette now say so where you look first, and the sidebar still lists the tabs that are open. Before, the window looked unnamed and empty, and the palette said "No matches.". Your contexts stay stored, and both are back by themselves once they can be read.

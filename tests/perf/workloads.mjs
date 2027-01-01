@@ -438,7 +438,10 @@ async function closeWithManyWindows(session, page, {size, repeats, sample}) {
   await page.evaluate(ids => Promise.all(ids.map(id => browser.windows.remove(id))), windowIds);
 }
 
-/** One refresh of a sidebar: the three requests that sidebar.js sends at once, until the last one has its answer. */
+/**
+ * One refresh of a sidebar: the three requests that sidebar.js sends at once, until the last one has its answer. A
+ * reference from before `others` answers with the whole list of contexts, as its sidebar asked for it.
+ */
 function refreshSidebar(page, windowId) {
   return page.evaluate(async id => {
     const ask = async (method, params = {}) => {
@@ -446,7 +449,7 @@ function refreshSidebar(page, windowId) {
       if (!reply?.ok) throw new Error(`${method}: ${reply?.error}`);
     };
     const start = performance.now();
-    await Promise.all([ask("tree.get", {appearance: true}), ask("context.list"), ask("group.list")]);
+    await Promise.all([ask("tree.get", {appearance: true}), ask("context.list", {others: "brief"}), ask("group.list")]);
     return performance.now() - start;
   }, windowId);
 }
