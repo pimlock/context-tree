@@ -3,8 +3,10 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {test} from "node:test";
 import vm from "node:vm";
+import {chromeErrors, shimErrors} from "../../chrome/build.mjs";
 
-const COMPAT = readFileSync(join(import.meta.dirname, "..", "..", "chrome", "compat.js"), "utf8");
+const ROOT = join(import.meta.dirname, "..", "..");
+const COMPAT = readFileSync(join(ROOT, "chrome", "compat.js"), "utf8");
 
 const event = () => ({addListener() {}, removeListener() {}, hasListener: () => false});
 
@@ -239,6 +241,51 @@ test("a window that takes no tabs reopens none", async () => {
   const {browser, restored} = strayingChrome();
   await assert.rejects(browser.sessions.restore("5", 3), /only in a normal window/);
   assert.equal(restored(), 0);
+});
+
+test("what the shim refuses on purpose is a refusal for the worker, with a code for the pages", async () => {
+  const thrown = call =>
+    call().then(
+      () => assert.fail("it went through"),
+      error => error,
+    );
+  const refused = [
+    await thrown(() => strayingChrome().browser.sessions.restore("5", 3)),
+    await thrown(() => loadCompat(fakeChrome()).contextualIdentities.create({name: "Work"})),
+  ];
+  const source = readFileSync(join(ROOT, "extension", "errors.js"), "utf8");
+  const english = JSON.parse(readFileSync(join(ROOT, "extension/_locales/en/messages.json"), "utf8"));
+  const errorsOf = text => vm.runInNewContext(`${text}; ({isRefusal, errorReply})`);
+  const [firefox, chrome] = [errorsOf(source), errorsOf(chromeErrors(source, english))];
+  assert.deepEqual(
+    refused.map(({code}) => code),
+    Object.keys(shimErrors()),
+    "each code is one that the shim refuses with",
+  );
+  for (const error of refused) {
+    assert.equal(error.message, shimErrors()[error.code]);
+    assert.ok(chrome.isRefusal(error), error.code);
+    assert.deepEqual(structuredClone(chrome.errorReply(error)), {
+      ok: false,
+      error: error.message,
+      code: error.code,
+      params: [],
+    });
+    assert.ok(!firefox.isRefusal(error), "Firefox's errors.js has none of them");
+  }
+});
+
+// A new one is either a refusal, which gets a code, or a failure of Chrome's, which is passed on as it is.
+test("the shim makes no other error of its own than Firefox's message for the same thing", () => {
+  const made = [...COMPAT.matchAll(/new \w*Error\((.*?)\)[;,)]/g)].map(([, text]) => text.replace(/\$\{id\}/, "N"));
+  assert.deepEqual(made, [
+    "REFUSALS[code]",
+    // What the listener on the other side rejected with.
+    "reply[ERROR_MARKER]",
+    // GONE_ERRORS in errors.js has both.
+    "`Invalid window ID: N`",
+    "`Invalid tab ID: N`",
+  ]);
 });
 
 test("recently closed asks Chrome for at most its own limit of entries", async () => {

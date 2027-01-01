@@ -15,3 +15,4 @@ You don't have to do anything for this update, unless a tool still connects thro
 - Closing a window while Context Tree saves in the background no longer makes it start that save again.
 - Errors that Context Tree did not expect are now written to the console of its background page. They were hidden before. Nothing of them is stored or sent anywhere.
 - When Settings says that the installed host is too old and you have updated it, `context-tree setup` and `context-tree doctor` now say what connects the new one: **Try again**, below the switch in **Settings → Tools and agents**. Before, `setup` waited and named only the switch, which was already on.
+- In the experimental Chrome build, two messages show in your language and no longer only in English: that a closed tab can be reopened only in a normal window, and that Chrome has no containers.
