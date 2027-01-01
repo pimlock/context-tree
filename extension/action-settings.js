@@ -7,6 +7,7 @@ let actionPolicyId;
 let actionSettingsRevision = 0;
 const approveEverything = document.getElementById("approve-everything");
 
+/** @param {keyof ActionSettingsActions} action @param {ActionSettingsActions[keyof ActionSettingsActions]} [params] */
 async function callActionSettings(action, params = {}) {
   const reply = await browser.runtime.sendMessage({actionSettings: action, ...params});
   if (!reply.ok) throw new Error(replyError(reply));
@@ -171,7 +172,7 @@ async function changeActionSettings(action) {
         ? {enabled: approveEverything.checked, policyId: actionPolicyId}
         : action === "revoke-window"
           ? {windowId: actionWindowId}
-          : {scope: "all-clients"};
+          : {scope: /** @type {const} */ ("all-clients")};
     turningPolicyOn = params.enabled === true;
     await callActionSettings(action, params);
     await turnedPolicyOff;

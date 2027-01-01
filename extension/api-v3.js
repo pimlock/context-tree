@@ -1114,7 +1114,7 @@ async function answer(request, ticket, progress) {
 
 // Answers one protocol 3 request with its final Response, or null when the host cancelled its ticket first.
 // progress(value) sends a progress line before the answer.
-/** @param {MethodParams} request @param {string} [ticketId] @param {(progress: unknown) => void} [progress] */
+/** @param {{id?: unknown}} request @param {string} [ticketId] @param {(progress: unknown) => void} [progress] */
 async function apiRequest(request, ticketId, progress = () => {}) {
   const id = typeof request?.id === "string" && /^[A-Za-z0-9._:-]{1,64}$/.test(request.id) ? request.id : null;
   const ticket = ticketId && {cancelled: false};

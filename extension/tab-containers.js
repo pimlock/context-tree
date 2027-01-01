@@ -30,13 +30,14 @@ async function createInContainer(options) {
     const record = windowRecord(options.windowId);
     record.lostContainers = (record.lostContainers ?? 0) + 1;
     browser.runtime
-      .sendMessage({containersLost: options.windowId})
+      .sendMessage(/** @satisfies {Broadcast} */ ({containersLost: options.windowId}))
       .catch(reportUnlessGone("createInContainer: tell the pages"));
     return tab;
   }
 }
 
 // How many tabs lost their container since the last call.
+/** @param {number} windowId */
 function takeLostContainers(windowId) {
   const record = knownWindow(windowId);
   const tabs = record?.lostContainers ?? 0;
@@ -51,6 +52,7 @@ function opensInContainer({url}) {
 // Opens each tab's page again in another container, in the tab's place, and closes the old tab. The new tab becomes
 // the same tab of the tree: it keeps the ID, and with it the children, and the name, note, times, and group. Pages
 // that Firefox does not open in a container stay as they are, and so do tabs that still wait for their site.
+/** @param {MethodParams<"tab.reopen-in-container">} params */
 async function reopenInContainer({windowId, tabIds, containerId}) {
   invariant(await containerExists(containerId), "containerMissing");
   const targets = (await liveTabTargets(windowId, tabIds, true)).filter(opensInContainer);

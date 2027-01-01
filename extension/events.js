@@ -51,7 +51,7 @@ function eventError(entry) {
 
 async function renderEvents() {
   const revision = ++eventsRevision;
-  const reply = await browser.runtime.sendMessage({actionSettings: "history"});
+  const reply = await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({actionSettings: "history"}));
   if (revision !== eventsRevision) return;
   if (!reply.ok) throw new Error(replyError(reply));
   const entries = reply.result;
@@ -160,7 +160,7 @@ async function reviewPending(event) {
   if (event.button === 2) return;
   event.preventDefault();
   try {
-    const reply = await browser.runtime.sendMessage({approvalScreen: "open"});
+    const reply = await browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({approvalScreen: "open"}));
     if (!reply.ok) throw new Error(replyError(reply));
   } catch (error) {
     document.getElementById("events-status").textContent = error.message;

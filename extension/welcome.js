@@ -225,10 +225,13 @@ function showWelcome(state) {
   else if (!byId("welcome-complete").firstChild) byId("welcome-complete").replaceChildren(completeText());
 }
 
+/** @param {MethodParams<"first-run.set">} params */
 async function changeWelcome(params) {
   byId("status").textContent = "";
   try {
-    const reply = await browser.runtime.sendMessage({v: 1, method: "first-run.set", params});
+    const reply = await browser.runtime.sendMessage(
+      /** @satisfies {MethodRequest} */ ({v: 1, method: "first-run.set", params}),
+    );
     if (!reply.ok) throw new Error(replyError(reply));
     await loadWelcome();
     return true;

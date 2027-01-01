@@ -8,8 +8,10 @@ let viewRevision = 0;
 let savedContextId;
 // The saved tabs that parking this window would remove from its context, as {id, title}.
 // What parking this window would take from its context.
+/** @type {Pick<ParkingLoss, "drops" | "newerPages"> & Partial<ParkingLoss>} */
 let savedContextLoss = {drops: [], newerPages: []};
 // {windows, windowId, drops, newerPages}: what archiving does when the context has several windows, or null.
+/** @type {ArchivePlan | null} */
 let savedContextArchive = null;
 let savedContextName;
 let savedContextNote = "";
@@ -31,9 +33,26 @@ function showStatus(text, kind = "done") {
 }
 
 /**
- * @template {string} Method @param {Method} method @param {MethodParams} [params]
+ * Calls a method of the background for this window, which the request names as `windowId` unless `params` has another.
+ * Gives the method's result, or throws its error. `Methods` in scripts/typecheck/types/shapes.d.ts declares each one.
+ * @template {VariantMethod} Method
+ * @overload
+ * @param {Method} method @param {WindowParams<Method> & VariantParams<Method>} params
+ * @returns {Promise<VariantResult<Method>>}
+ */
+/**
+ * @template {WindowBareMethod} Method
+ * @overload
+ * @param {Method} method @param {WindowParams<Method>} [params]
  * @returns {Promise<MethodResult<Method>>}
  */
+/**
+ * @template {MethodName} Method
+ * @overload
+ * @param {Method} method @param {WindowParams<Method>} params
+ * @returns {Promise<MethodResult<Method>>}
+ */
+/** @param {MethodName} method @param {object} [params] */
 async function call(method, params = {}) {
   const reply = await browser.runtime.sendMessage({v: 1, method, params: {windowId, ...params}});
   if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
@@ -103,7 +122,7 @@ async function action(callback) {
 }
 
 let selectionMode = false;
-/** @type {TreeTab[]} */
+/** @type {ShownTreeTab[]} */
 let lastTree = [];
 let renderedFilter;
 const siteIcons = new Map();
@@ -111,7 +130,7 @@ const pinnedSiteIcons = new Map();
 // Keyed row cache: tab ID -> {entry, row, preview, group, key}. Rows are rebuilt only when their key changes.
 const rowCache = new Map();
 const pinnedButtons = new Map();
-/** @type {Map<string, TreeTab>} */
+/** @type {Map<string, ShownTreeTab>} */
 let tabsById = new Map();
 // Firefox's tab groups of this window, as group.list returns them, and the shown ones by row ID.
 /** @type {GroupRecord[]} */
@@ -121,6 +140,7 @@ let groupsById = new Map();
 let firstUnpinnedId;
 let lastPinnedId;
 // Visible rows in display order for keyboard navigation (see tree-nav.js).
+/** @type {TreeItem[]} */
 let treeItems = [];
 // The tabs the search found, without the parents that are shown only for them.
 let foundTabs = new Set();
@@ -586,6 +606,10 @@ $("move-form").onsubmit = event => {
   commitMove();
 };
 
+/**
+ * What the note dialog is about.
+ * @type {{type: "tab", tabId: StableTabId} | {type: "context", contextId: string} | {type: "group", groupId: number}}
+ */
 let noteTarget;
 let noteDraft;
 
@@ -3348,7 +3372,7 @@ watchStorage((changes, area) => {
   if (area === "local" && changes[ClickFoldsPreference.key]) applyClickFoldsPreference().catch(showClickFoldsError);
 });
 // The background announces every write of a tab's metadata (name, note, parent, folding), whichever page made it.
-browser.runtime.onMessage.addListener(message => {
+browser.runtime.onMessage.addListener((/** @type {Broadcast} */ message) => {
   if (lastTree.some(tab => tab.tabId === message?.tabNodeChanged)) scheduleRender();
   if (windowId !== undefined && message?.windowStillOpen === windowId) showStillOpen(message.name, message.isArchive);
   if (savingContext && message?.waitingForTabs === windowId) showStatus(t("waitingForTabs"));

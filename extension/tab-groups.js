@@ -61,6 +61,7 @@ async function saveGroupNote(id, note) {
   await browser.storage.local.set({[GROUP_NOTES_KEY]: [...notes]});
 }
 
+/** @param {number} windowId @returns {Promise<GroupRecord[]>} */
 async function windowGroups(windowId) {
   const groups = await browser.tabGroups.query({windowId});
   if (!groups.length) return [];
@@ -516,6 +517,7 @@ async function moveInOrder(windowId, tree, desired, moving, known) {
 
 // Groups tabs with their branches, at the place of the first one. A tab inside a branch that stays behind moves after
 // that branch, so that the group does not split it.
+/** @param {MethodParams<"group.create">} params */
 async function createGroup({windowId, tabIds, includeDescendants = true, title, color}) {
   const targets = await groupTargets(windowId, tabIds, includeDescendants);
   const used = new Set((await browser.tabGroups.query({windowId})).map(group => group.color));
@@ -573,6 +575,7 @@ function groupDetails({title, color, collapsed}) {
 }
 
 // Adds tabs with their branches at a group's top level: a chosen tab whose parent is already there does not go under it.
+/** @param {MethodParams<"group.add">} params */
 async function addToGroup({windowId, groupId, tabIds, includeDescendants = true}) {
   await openGroup(windowId, groupId);
   const targets = await groupTargets(windowId, tabIds, includeDescendants);
@@ -592,6 +595,7 @@ async function addToGroup({windowId, groupId, tabIds, includeDescendants = true}
   return {added: joining.length};
 }
 
+/** @param {MethodParams<"group.remove">} params */
 async function removeFromGroup({windowId, tabIds, includeDescendants = true}) {
   // Pinned tabs are in no group, so a selection may hold them.
   const chosen = (await liveTabTargets(windowId, tabIds)).filter(tab => !tab.pinned).map(tab => tab.id);
@@ -604,6 +608,7 @@ async function removeFromGroup({windowId, tabIds, includeDescendants = true}) {
   return {removed: targets.length};
 }
 
+/** @param {MethodParams<"group.update">} params */
 async function updateGroup({windowId, groupId, title, color, collapsed}) {
   await openGroup(windowId, groupId);
   await browser.tabGroups.update(groupId, groupDetails({title, color, collapsed}));
@@ -615,16 +620,22 @@ async function groupTabIds(windowId, groupId) {
   return (await windowTree(windowId)).filter(tab => tab.groupId === groupId).map(tab => tab.id);
 }
 
+/** @param {MethodParams<"group.ungroup">} params */
 async function ungroup({windowId, groupId}) {
   return removeFromGroup({windowId, tabIds: await groupTabIds(windowId, groupId), includeDescendants: false});
 }
 
+/** @param {MethodParams<"group.close">} params */
 async function closeGroup({windowId, groupId, record}) {
   return closeTabs({windowId, tabIds: await groupTabIds(windowId, groupId), undoable: true, record});
 }
 
 // Moves a whole group to another context or window, like tab.move, which takes the same destinations. In a window it can go
 // to a place that groupPlace finds.
+/**
+ * @param {MethodParams<"group.move"> & {tabIds?: StableTabId[], includeDescendants?: boolean}} params
+ * @param {boolean} [follow]
+ */
 async function moveGroup({groupId, tabIds: _, includeDescendants: __, ...params}, follow) {
   return moveTabs({...params, tabIds: await groupTabIds(params.windowId, groupId), wholeGroup: true}, follow);
 }
@@ -643,6 +654,7 @@ function groupPlace(tabs, {targetId, targetGroupId, position}) {
 }
 
 // Moves a whole group within its window, before or after a tab's branch or another group.
+/** @param {MethodParams<"group.place">} params */
 async function placeGroup({windowId, groupId, targetId, targetGroupId, position}) {
   invariant(["before", "after"].includes(position), "invalidPlacement");
   await openGroup(windowId, groupId);
@@ -680,6 +692,7 @@ async function placeTabAtGroup({windowId, tabId, targetGroupId, position}) {
   return {};
 }
 
+/** @param {MethodParams<"group.note.get"> & {note?: string}} params @param {boolean} writing */
 async function groupNote({windowId, groupId, note}, writing) {
   const group = await openGroup(windowId, groupId);
   if (!writing) return {note: group.note};

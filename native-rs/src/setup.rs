@@ -150,9 +150,15 @@ const TURN_ON: &str =
 /// Where the switch is, for a browser whose Settings are not in English.
 const PLACE: &str = "If Settings is in another language, the switch is the first one on its sixth page.";
 
-/// The extension connects by itself only once the user has turned the switch on.
+/// Names the button as extension/_locales/en/messages.json labels it (`bridgeTryAgain`). Settings shows it below the
+/// switch while the switch is on and no host is connected.
+const TRY_AGAIN: &str = "press “Try again” below it if it is already on";
+
+/// The extension connects by itself only once the user has turned the switch on, and after it refused a host as too
+/// old it does not try again by itself. No command can tell which of the two it waits for: the extension answers only
+/// through a host that it started.
 fn reconnect(browser: Browser) -> String {
-    format!("{TURN_ON} in {}, or reload the extension if it is on", browser.name())
+    format!("{TURN_ON} in {}, or {TRY_AGAIN}", browser.name())
 }
 
 fn setup_command(browser: Browser) -> String {
@@ -389,6 +395,8 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
     let in_browser = running.as_ref().map_or_else(String::new, |name| format!(" in {name}"));
     match running_host() {
         None => {
+            // A host's reason for stopping (host.rs) ends with "then reconnect" and names no control.
+            let connect = format!("{TURN_ON}, or {TRY_AGAIN}. {PLACE}");
             let reason = status
                 .as_ref()
                 .filter(|status| status.get("ok") == Some(&Value::Bool(false)))
@@ -396,11 +404,11 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
                 .map_or_else(
                     || {
                         format!(
-                            "No host is running. Start {} with Context Tree, or {TURN_ON}. {PLACE}",
+                            "No host is running. Start {} with Context Tree. If it runs, {connect}",
                             browser.name()
                         )
                     },
-                    |message| format!("No host is running. The last one stopped: {message}"),
+                    |message| format!("No host is running. The last one stopped: {message} To reconnect, {connect}"),
                 );
             report.add(out, json_output, "fail", "host", reason)?;
             return finish(out, json_output, report);
