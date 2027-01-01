@@ -348,6 +348,12 @@ test("a function of the table that reads a parameter the method lacks, or return
       "  await browser.tabs.update(node.tabId, {active: true});\n  return {};",
       "  await browser.tabs.update(node.id, {active: params.active});\n  return {};",
     ],
+    // A method without a result gives an object without fields, and nothing else passes for that.
+    ['"tab.fold": params => foldTab(params),', '"tab.fold": params => 5,'],
+    [
+      '"tab.pin": params => pinTabs(params),',
+      '"tab.pin": params => pinTabs(params).then(() => ({pinned: params.pinned})),',
+    ],
   ];
   let changed = source;
   for (const [from, to] of changes) {
@@ -357,7 +363,9 @@ test("a function of the table that reads a parameter the method lacks, or return
   writeFileSync(file, changed);
   const {status, output} = check("--extension", extension, "background");
   assert.equal(status, 1, output);
-  assert.match(output, /^background: 5 errors in \d+ scripts$/m);
+  assert.match(output, /^background: 7 errors in \d+ scripts$/m);
+  assert.match(output, /error TS2322: Type 'number' is not assignable to type 'Empty \| Promise<Empty>'/);
+  assert.match(output, /Type '\{ pinned: boolean; \}' is not assignable to type 'Empty'/);
   assert.match(output, /error TS2339: Property 'tabId' does not exist on type '\{ windowId: number; \}'/);
   assert.match(output, /error TS2322: Type 'Promise<number \| \{ changed: number; \}>' is not assignable to type/);
   assert.match(output, /error TS2322: Type 'number' is not assignable to type 'StableTabId'/);
@@ -437,6 +445,42 @@ test("a page that calls a method that is not declared, or a declared one in a wr
   assert.match(output, /^options: 2 errors in \d+ scripts$/m);
   assert.match(output, /welcome\.js\(\d+,\d+\): error TS2322: Type 'number' is not assignable to type 'boolean'/);
   assert.match(output, /welcome\.js\(\d+,\d+\): error TS2353: .*'hidden' does not exist in type/);
+});
+
+test("a method or an action without parameters takes none, and no other value either", () => {
+  const extension = extensionCopy();
+  // The sidebar's `call` adds the window to every request, so that one may be named.
+  const sidebar = ['call("window.list");', 'call("window.list", {windowId: 3});', 'call("window.list", {all: true});'];
+  const archive = ['call("archive.list", {});', 'call("archive.list", {all: true});', 'call("archive.list", 5);'];
+  const settings = [
+    'callActionSettings("policy");',
+    'callActionSettings("policy", 5);',
+    'callActionSettings("approve-window", {scope: "everyone"});',
+  ];
+  appendFileSync(join(extension, "sidebar.js"), `${sidebar.join("\n")}\n`);
+  appendFileSync(join(extension, "archive-page.js"), `${archive.join("\n")}\n`);
+  appendFileSync(join(extension, "action-settings.js"), `${settings.join("\n")}\n`);
+  const {status, output} = check("--extension", extension, "sidebar", "archive", "options");
+  assert.equal(status, 1, output);
+  const line = (file, offset) => lines(join(extension, file)) - 3 + offset;
+  assert.match(output, /^sidebar: 1 error in \d+ scripts$/m);
+  assert.match(output, new RegExp(`sidebar\\.js\\(${line("sidebar.js", 2)},\\d+\\): error TS2769: `));
+  assert.match(output, /'all' does not exist in type '\{ windowId\?: number; \}'/);
+  assert.match(output, /^archive: 2 errors in \d+ scripts$/m);
+  assert.match(output, new RegExp(`archive-page\\.js\\(${line("archive-page.js", 1)},\\d+\\): error TS2769: `));
+  assert.match(output, new RegExp(`archive-page\\.js\\(${line("archive-page.js", 2)},\\d+\\): error TS2769: `));
+  assert.match(output, /Argument of type 'number' is not assignable to parameter of type 'Empty'/);
+  assert.match(output, /^options: 2 errors in \d+ scripts$/m);
+  assert.match(
+    output,
+    new RegExp(
+      `action-settings\\.js\\(${line("action-settings.js", 1)},\\d+\\): error TS2345: Argument of type 'number'`,
+    ),
+  );
+  assert.match(
+    output,
+    new RegExp(`action-settings\\.js\\(${line("action-settings.js", 2)},\\d+\\): error TS2322: Type '"everyone"'`),
+  );
 });
 
 test("a message or a broadcast that is not declared fails where it is sent, and where it is read", () => {

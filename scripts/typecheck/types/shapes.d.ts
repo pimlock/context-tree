@@ -458,6 +458,13 @@ interface CommandUse {
 }
 
 /**
+ * An object without fields: the `params` of a method that takes none, and the result of one that has nothing to say,
+ * which is `{}` on the wire. Not `{}`, which in TypeScript is any value but null and undefined, so that a number or an
+ * object with any fields would pass for it.
+ */
+type Empty = Record<string, never>;
+
+/**
  * The internal API: each method with its `params` and its `result`. `METHODS` in background.js has the function behind
  * each one, and tests/typecheck/test_check.mjs fails when the two differ. A page's `call(method, params)` is checked
  * against this, and so is each function there. docs/src/content/docs/reference/internal-api.mdx describes the methods
@@ -468,7 +475,7 @@ interface CommandUse {
  */
 interface Methods {
   // ---- Windows and contexts
-  "window.list": {params: {}; result: OpenWindow[]};
+  "window.list": {params: Empty; result: OpenWindow[]};
   /** `windowId`: the window that asks, which counts for a context with several windows. */
   "context.list": {params: {windowId?: number}; result: ContextRow[]};
   "context.get": {params: {contextId: string}; result: SavedContext};
@@ -508,7 +515,7 @@ interface Methods {
 
   // ---- The file with all contexts
   "contexts-file.create": {
-    params: {};
+    params: Empty;
     result: {
       text: string;
       /** The name of the file. */
@@ -548,11 +555,11 @@ interface Methods {
   "contexts-file.undo": {params: Partial<FileUndo>; result: {containersKept: number}};
 
   // ---- The archive
-  "archive.list": {params: {}; result: ArchiveRow[]};
+  "archive.list": {params: Empty; result: ArchiveRow[]};
   "archive.restore": {params: {contextId: string; open?: boolean}; result: {id: string; name: string}};
   "archive.delete": {params: {contextId: string}; result: {id: string}};
   /** Opens the page of an archived tab in a new tab of the window. */
-  "archive.tab.open": {params: {contextId: string; tabId: StableTabId; windowId: number}; result: {}};
+  "archive.tab.open": {params: {contextId: string; tabId: StableTabId; windowId: number}; result: Empty};
 
   // ---- The tabs of a window
   "tree.get": {
@@ -560,7 +567,7 @@ interface Methods {
     result: TreeTab[];
     variant: [{appearance: true}, ShownTreeTab[]];
   };
-  "tab.overview": {params: {}; result: OverviewTab[]};
+  "tab.overview": {params: Empty; result: OverviewTab[]};
   /**
    * Opens a tab as the last child of `parentId`, or as the next sibling of `afterId`. The result has both IDs: `id` is the
    * stable one, and `tabId` is Firefox's.
@@ -577,9 +584,9 @@ interface Methods {
     };
     result: {id: StableTabId; tabId: NativeTabId};
   };
-  "tab.focus": {params: {windowId: number; tabId: StableTabId}; result: {}};
+  "tab.focus": {params: {windowId: number; tabId: StableTabId}; result: Empty};
   /** Shows the tab that was viewed before the current one. */
-  "tab.previous": {params: {windowId: number}; result: {}};
+  "tab.previous": {params: {windowId: number}; result: Empty};
   /** Shows a tab of an open window, or of a context, which opens for it. */
   "tab.reveal": {params: {windowId?: number; contextId?: string; tabId: StableTabId}; result: {windowId: number}};
   /**
@@ -597,7 +604,7 @@ interface Methods {
     };
     result: {closed: number; record?: CloseRecord | null};
   };
-  "tab.closed.list": {params: {}; result: ClosedTab[]};
+  "tab.closed.list": {params: Empty; result: ClosedTab[]};
   /**
    * Reopens the closed tab `sessionId`, or with `latest` the one that closed last in the window. Without `latest`, the
    * result has Firefox's ID of the tab as `tabId`.
@@ -620,9 +627,9 @@ interface Methods {
   /** `tabIds`, or `tabId` for one. */
   "tab.pin": {
     params: {windowId: number; tabId?: StableTabId; tabIds?: StableTabId[]; pinned: boolean};
-    result: {};
+    result: Empty;
   };
-  "tab.fold": {params: {windowId: number; tabId: StableTabId; folded: boolean}; result: {}};
+  "tab.fold": {params: {windowId: number; tabId: StableTabId; folded: boolean}; result: Empty};
   /** Places a tab with its branch beside or under the tab `targetId`, or beside or into the group `targetGroupId`. */
   "tab.place": {
     params: {
@@ -632,9 +639,9 @@ interface Methods {
       targetGroupId?: number;
       position: Placement;
     };
-    result: {};
+    result: Empty;
   };
-  "tab.reparent": {params: {windowId: number; tabId: StableTabId; parentId?: StableTabId | null}; result: {}};
+  "tab.reparent": {params: {windowId: number; tabId: StableTabId; parentId?: StableTabId | null}; result: Empty};
   "tab.move": {
     params: {windowId: number; tabIds: StableTabId[]; includeDescendants?: boolean} & MoveDestination;
     result: MoveResult;
@@ -659,7 +666,7 @@ interface Methods {
     params: {windowId: number; tabId: StableTabId; copy: TabCopy};
     result: {windowId: number; closed: number; record?: CloseRecord | null};
   };
-  "tab.copies.dismiss": {params: {windowId: number; tabId: StableTabId}; result: {}};
+  "tab.copies.dismiss": {params: {windowId: number; tabId: StableTabId}; result: Empty};
 
   // ---- Firefox's tab groups
   "group.list": {params: {windowId: number}; result: GroupRecord[]};
@@ -699,7 +706,7 @@ interface Methods {
       targetGroupId?: number;
       position: "before" | "after";
     };
-    result: {};
+    result: Empty;
   };
   "group.move": {params: {windowId: number; groupId: number} & MoveDestination; result: MoveResult};
   "group.note.get": {params: {windowId: number; groupId: number}; result: {note: string}};
@@ -711,9 +718,9 @@ interface Methods {
     params: {windowId: number; all?: boolean; recent?: boolean; includeNotes?: boolean; includeUnnamed?: boolean};
     result: PaletteTab[];
   };
-  "palette.groups": {params: {}; result: PaletteGroup[]};
+  "palette.groups": {params: Empty; result: PaletteGroup[]};
   /** The command's ID -> how often it was used. */
-  "palette.usage": {params: {}; result: Record<string, CommandUse>};
+  "palette.usage": {params: Empty; result: Record<string, CommandUse>};
   "palette.command-used": {params: {commandId: string}; result: CommandUse};
   /** That the window stayed open after a park saved its tabs, once: the context's name. Else null. */
   "palette.notice": {params: {windowId: number}; result: {name: string; isArchive?: true} | null};
@@ -722,9 +729,9 @@ interface Methods {
   /** How many tabs of the window lost their container since the last call. */
   "container.lost": {params: {windowId: number}; result: {tabs: number}};
   /** The getting-started steps: `shown` shows or hides them, `tabs` checks the step that nothing can notice. */
-  "first-run.set": {params: {shown?: boolean; tabs?: boolean}; result: {}};
+  "first-run.set": {params: {shown?: boolean; tabs?: boolean}; result: Empty};
   /** For tests: the errors that the background did not expect since it started. */
-  "error.list": {params: {}; result: {total: number; errors: ReportedError[]}};
+  "error.list": {params: Empty; result: {total: number; errors: ReportedError[]}};
 }
 
 type MethodName = keyof Methods;
@@ -757,7 +764,9 @@ type BareMethod = {[Method in MethodName]: {} extends MethodParams<Method> ? Met
  * A page can still name another window.
  */
 type WindowParams<Method extends MethodName> = Method extends MethodName
-  ? Omit<MethodParams<Method>, "windowId"> & {windowId?: number}
+  ? MethodParams<Method> extends Empty
+    ? {windowId?: number}
+    : Omit<MethodParams<Method>, "windowId"> & {windowId?: number}
   : never;
 
 /** The methods that the sidebar and the palette can call without parameters, as their `call` adds the window. */
@@ -801,22 +810,24 @@ type ActionType = "move" | "close" | "note" | "reparent" | "create";
  * the policy that the page showed.
  */
 interface ActionSettingsActions {
-  "window-status": {};
+  "window-status": Empty;
   "approve-window": {scope: "all-clients"};
   "revoke-window": {windowId: string};
-  policy: {};
+  policy: Empty;
   "set-policy": {enabled: boolean; policyId?: string | null};
-  history: {};
+  history: Empty;
 }
 
 /** A message with `actionSettings`: the action, and its fields beside it. */
 type ActionSettingsMessage = {
-  [Action in keyof ActionSettingsActions]: {actionSettings: Action} & ActionSettingsActions[Action];
+  [Action in keyof ActionSettingsActions]: ActionSettingsActions[Action] extends Empty
+    ? {actionSettings: Action}
+    : {actionSettings: Action} & ActionSettingsActions[Action];
 }[keyof ActionSettingsActions];
 
 /** What Settings asks about the paired tools and their requests (apiSettings in api-v3.js), in the same way. */
 interface ApiSettingsActions {
-  status: {};
+  status: Empty;
   "approve-action": {actionId: string};
   "reject-action": {actionId: string};
   "approve-pairing": {clientId: string; scopes: ClientScopes; autoApprove?: ActionType[]};
@@ -827,7 +838,9 @@ interface ApiSettingsActions {
 
 /** A message with `apiSettings`: the action, and its fields beside it. */
 type ApiSettingsMessage = {
-  [Action in keyof ApiSettingsActions]: {apiSettings: Action} & ApiSettingsActions[Action];
+  [Action in keyof ApiSettingsActions]: ApiSettingsActions[Action] extends Empty
+    ? {apiSettings: Action}
+    : {apiSettings: Action} & ApiSettingsActions[Action];
 }[keyof ApiSettingsActions];
 
 /**

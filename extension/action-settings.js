@@ -172,7 +172,7 @@ async function changeActionSettings(action) {
         ? {enabled: approveEverything.checked, policyId: actionPolicyId}
         : action === "revoke-window"
           ? {windowId: actionWindowId}
-          : {scope: "all-clients"};
+          : {scope: /** @type {const} */ ("all-clients")};
     turningPolicyOn = params.enabled === true;
     await callActionSettings(action, params);
     await turnedPolicyOff;
