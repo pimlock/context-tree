@@ -1248,6 +1248,26 @@ test("a value that is no context and that an earlier version of the store listed
   assert.equal((await listed(h)).length, 3);
 });
 
+test("when the write that takes such a value out of the index fails, the start fails, and the next one takes it out", async () => {
+  const seed = three();
+  const h = await start({contexts: structuredClone(seed)});
+  h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "s"]};
+  h.storage[keyOf("s")] = "text";
+  const before = structuredClone(h.storage);
+  h.firefox.fault.storageSet = values => BACKUP in values;
+  const failed = await restart(h);
+  assertNotRead(await failed.request("context.list"));
+  assertReported(failed, [NOT_MOVED]);
+  assert.deepEqual(structuredClone(h.storage), before, "all of it is as before");
+
+  h.firefox.fault.storageSet = null;
+  const again = await restart(h);
+  assert.deepEqual(again.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START});
+  assert.deepEqual(again.storage[BACKUP], {contexts: seed, later: [{s: "text"}]});
+  assert.equal(keyOf("s") in again.storage, false);
+  assert.equal((await listed(again)).length, 3);
+});
+
 test("what is no context under the ID of a stored one is kept in the backup once, whatever else changes", async () => {
   const seed = three();
   const {firefox} = await wentBack(seed, items => {
