@@ -392,6 +392,8 @@ async function gatherBranches(windowId, ids) {
 // Tabs whose place in the tree changed without a command of Context Tree: pinned or unpinned in Firefox, or stored below
 // a tab that left its place, usually because it closed. Window ID -> their native IDs, and the IDs of the tabs that left.
 // Many of them wait for one check, which takes them out, so they are not in the windows' records (window-records.js).
+// The check moves tabs, so it waits like a request for the window while a page keeps the window, or a tab of it, from
+// closing (waitForClose): the tabs that such a close has closed are gathered when it has recorded what closed.
 const strays = new Map();
 
 /** @param {number} windowId @param {{tabId?: number, leftId?: string}} stray */
@@ -400,7 +402,8 @@ function gatherStrays(windowId, {tabId, leftId}) {
   if (!waiting) {
     waiting = {tabIds: new Set(), leftIds: new Set()};
     strays.set(windowId, waiting);
-    void serialize(async () => {
+    void serialize(async turn => {
+      await afterSlowCloses(turn, {windowIds: [windowId], contextIds: []});
       strays.delete(windowId);
       const tree = await windowTree(windowId);
       const stored = await readTabNodes(tree.map(tab => ({id: tab.tabId, windowId})));

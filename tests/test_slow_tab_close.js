@@ -412,6 +412,41 @@ const MEANWHILE = {
     });
     h.firefox.events.tabs.onCreated.fire(created);
   },
+  "a tab of the window is pinned, and one is moved in the strip": async (h, prompt) => {
+    const others = h.firefox.windowTabs(h.work).filter(item => !prompt.asking.has(item.id) && !item.pinned);
+    if (others.length) await h.firefox.browser.tabs.update(others[0].id, {pinned: true});
+    if (others.length > 1) await h.firefox.browser.tabs.move(others.at(-1).id, {windowId: h.work, index: 1});
+  },
+  "a tab is dragged out to the other window, and one is dragged in": async (h, prompt) => {
+    const drag = async (id, from, to) => {
+      const {index} = h.firefox.tabs.get(id);
+      h.firefox.events.tabs.onDetached.fire(id, {oldWindowId: from, oldPosition: index});
+      await h.firefox.browser.tabs.move(id, {windowId: to, index: -1});
+    };
+    const [other] = h.firefox.windowTabs(h.work).filter(item => !prompt.asking.has(item.id));
+    if (other) await drag(other.id, h.work, h.home);
+    await drag(h.native("h1").id, h.home, h.work);
+  },
+  "a link opens a tab from a tab of the window, and tabs are grouped and ungrouped in the strip": async (h, prompt) => {
+    const others = h.firefox.windowTabs(h.work).filter(item => !prompt.asking.has(item.id) && !item.pinned);
+    const [opener] = others;
+    if (opener) {
+      const created = await h.firefox.browser.tabs.create({
+        windowId: h.work,
+        url: "https://example.com/linked",
+        title: "Linked",
+        openerTabId: opener.id,
+        index: opener.index + 1,
+        active: false,
+      });
+      h.firefox.events.tabs.onCreated.fire(created);
+    }
+    const grouped = others.find(item => item.groupId);
+    if (grouped) await h.firefox.browser.tabs.ungroup(grouped.id);
+    const free = h.firefox.windowTabs(h.work).filter(item => !item.groupId && !item.pinned);
+    if (free.length > 1)
+      await h.firefox.browser.tabs.group({tabIds: [free.at(-1).id], createProperties: {windowId: h.work}});
+  },
   "another tab of the window is closed, and one is viewed": async (h, prompt) => {
     const others = h.firefox.windowTabs(h.work).filter(item => !prompt.asking.has(item.id));
     if (others.length > 1) {
