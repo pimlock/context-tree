@@ -61,6 +61,7 @@ async function sidebar({focused = false, contextId = "own"} = {}) {
     "shortcuts.js",
     "keep-keyboard.js",
     "status-line.js",
+    "page-notice.js",
     "container-marks.js",
     "split-view.js",
     "appearance-preferences.js",

@@ -165,6 +165,11 @@ git ignores. Commit a scenario under
 
 - The background keeps the saved contexts in memory (`extension/context-store.js`). It does not see what a page writes to
   `storage.local`, and its next save replaces it: use `ctx.changeSaved`, which goes through the background's store.
+- The store reads the contexts once, when the background starts. For a store that refuses (`contextsNewer`,
+  `contextsNotRead`), store what it refuses and start the extension again with `AddonManager`'s `addon.reload()` through
+  `ctx.inFirefox`. That closes the extension's pages, and a page opened right after it can find no background yet: wait
+  until a request such as `error.list` is answered. A call of the browser fails for the background when a page replaces it
+  through `browser.runtime.getBackgroundPage()`. See `contexts-not-read.mjs`.
 - `page.goto()` to `moz-extension://` never resolves under Firefox BiDi; `openExtensionPage` works
   around it. Don't call `goto` on extension URLs yourself.
 - `ctx.browser.pages()` can miss an extension page that the extension opened itself: Firefox sometimes sends no
@@ -194,6 +199,10 @@ git ignores. Commit a scenario under
   still mouse. × on a saved tab that came there waits for a move, however long that takes. Pressing again at the same
   place, or `page.mouse.move` to where it already is, is no move. `node tests/desktop/still-mouse.mjs` checks this in the
   real toolbar popup.
+- To press right when something changes under a mouse that rests, wait for the change in the page (a promise around a
+  `MutationObserver` in `page.evaluate`), then `page.mouse.down()` and `up()` without a move, and compare the time of the
+  change with the `timeStamp` of the `mousedown` that the page got: a press that came late proves nothing. See
+  `contexts-notice-still-mouse.mjs`.
 - `page.setViewport` fails once an extension page has loaded ("privileged scope"). Pass the size to
   `openExtensionPage`, and open a new page for each width.
 - `browser.extension.getViews({type: "sidebar"})` has only the real sidebar panel, not `sidebar.html` in a tab. So the
