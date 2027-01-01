@@ -47,6 +47,17 @@ Most likely they are all still there. Context Tree saves named windows while you
 
 If the sidebar then says that a window is older than the saved context, nothing is lost. Before you park that window, read [what it means](https://pimlock.github.io/context-tree/guides/contexts.md#this-window-is-older-than-the-saved-context).
 
+### Context Tree says that my saved contexts can't be read
+
+Your contexts are still stored. **Don't remove Context Tree**: Firefox would delete them.
+
+While it lasts, the sidebar shows the message above the tabs that are open. You can still go to them and arrange them in their window: drag, pin, group and rename them. It doesn't show the window's name, and nothing that changes a saved context works: naming, parking, context notes, moving a tab to another window or context, and closing a tab from the sidebar or the palette. To close a tab, click its × in Firefox's own tab bar or press <kbd>Command+W</kbd> (macOS) / <kbd>Ctrl+W</kbd> (Windows/Linux).
+
+The palette lists no contexts and no tabs. It still lists its commands, but those for the current tab, such as **Pin tab** or **Reload tab**, don't run: the palette shows the same message instead.
+
+- **"…could not be read just now"**: Firefox could not read or write what Context Tree stored, most often because the disk is full. Free some disk space. Context Tree tries again by itself, so the sidebar and the palette are back within about 15 seconds. If they aren't, restart Firefox.
+- **"…were stored by a newer version"**: this Context Tree is older than the one that stored your contexts, for example because you installed an earlier version. Open the **Add-ons Manager** (`about:addons`), click the gear and choose **Check for Updates**, or [install the current version](https://pimlock.github.io/context-tree/getting-started/installation.md). It reads your contexts again.
+
 ### The sidebar is gone
 
 Press <kbd>Control+Command+S</kbd> (macOS) / <kbd>Alt+Shift+L</kbd> (Windows/Linux), or click **Sidebars** in Firefox's toolbar and choose **Context Tree**. Firefox opens new windows without the sidebar, also when you open a parked context.
