@@ -68,8 +68,12 @@
 </thead>
 <tbody>
 <tr>
-<td><code dir="auto">window.list</code>, <code dir="auto">context.list</code></td>
+<td><code dir="auto">window.list</code></td>
 <td>None</td>
+</tr>
+<tr>
+<td><code dir="auto">context.list</code></td>
+<td>Optional <code dir="auto">windowId</code>, the window that asks, and optional <code dir="auto">others: "brief"</code>, which the sidebar sends. With it, only the context of that window comes with <code dir="auto">older</code>, <code dir="auto">drops</code>, <code dir="auto">newerPages</code>, <code dir="auto">mayReplacePages</code> and <code dir="auto">archive</code>, and without <code dir="auto">tabs</code>. Every other context comes with <code dir="auto">id</code>, <code dir="auto">name</code>, <code dir="auto">note</code>, <code dir="auto">tabs</code>, <code dir="auto">windowId</code> and <code dir="auto">lastUsedAt</code> only, so nothing is worked out about its window but the number of its tabs</td>
 </tr>
 <tr>
 <td><code dir="auto">context.get</code></td>

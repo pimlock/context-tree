@@ -10,7 +10,8 @@ The table below describes a part of them in words. Every method is in `METHODS` 
 
 | Method | Parameters |
 | --- | --- |
-| `window.list`, `context.list` | None |
+| `window.list` | None |
+| `context.list` | Optional `windowId`, the window that asks, and optional `others: "brief"`, which the sidebar sends. With it, only the context of that window comes with `older`, `drops`, `newerPages`, `mayReplacePages` and `archive`, and without `tabs`. Every other context comes with `id`, `name`, `note`, `tabs`, `windowId` and `lastUsedAt` only, so nothing is worked out about its window but the number of its tabs |
 | `context.get` | `contextId` |
 | `context.import` | `name`, `tabs`, optional `containers` and `createContainers`. A tab with a `label` can carry its page's own title in `pageTitle` |
 | `contexts-file.create` | None. Returns the `text` and `name` of the [file with all contexts](https://pimlock.github.io/context-tree/reference/contexts-file.md), what is in it, and `problems`: entries that couldn't be loaded from it again |
