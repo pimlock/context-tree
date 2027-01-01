@@ -312,7 +312,10 @@ async function withoutUnusedBlank(result) {
   return result;
 }
 
-/** @param {MethodParams} params @param {boolean} [follow] */
+/**
+ * @param {MethodParams<"tab.move"> & {wholeGroup?: boolean, onlyListed?: boolean, savesPlaceholder?: boolean}} params
+ * @param {boolean} [follow]
+ */
 async function moveTabs(
   {
     windowId,

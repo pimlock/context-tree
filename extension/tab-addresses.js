@@ -88,7 +88,9 @@ async function waitForAddresses(windowId, tabIds, beforeWait) {
     if (!unknown.length && (waited >= ADDRESS_WAIT_MS || !loading.some(({url}) => url === ""))) return;
     invariant(waited < ADDRESS_WAIT_MS, "tabsNotLoaded", tabNames(unknown));
     if (!waited) {
-      browser.runtime.sendMessage({waitingForTabs: windowId}).catch(reportUnlessGone("waitForAddresses: tell pages"));
+      browser.runtime
+        .sendMessage(/** @satisfies {Broadcast} */ ({waitingForTabs: windowId}))
+        .catch(reportUnlessGone("waitForAddresses: tell pages"));
       await beforeWait?.();
     }
     await new Promise(resolve => setTimeout(resolve, ADDRESS_POLL_MS));
