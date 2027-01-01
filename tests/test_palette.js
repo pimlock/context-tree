@@ -5682,23 +5682,74 @@ test("while the tabs of parked contexts are on their way, the results end with a
   for (let i = 0; i < 60; i++) h.key("ArrowDown");
   assert.deepEqual([h.labels().length, h.highlighted()], [151, "Saved flight"]);
 
-  // In All, where a few tabs are among contexts and commands, the line is the last one too.
-  const all = await lateParked({scope: "all", stored: PARKED_ON});
-  assert.deepEqual(all.groups(), ["Contexts", "Tabs", "Commands"]);
-  assert.deepEqual(
-    [all.get("results").children.at(-1).textContent, emptyText(all)],
-    ["Loading tabs…", ["Loading tabs…"]],
-  );
-  await all.shown();
-  await all.load();
-  assert.deepEqual(emptyText(all), []);
-
   // A view that lists no tabs has no such line, and asks for nothing.
   for (const scope of ["", "commands"]) {
     const other = await lateParked({scope, stored: PARKED_ON});
     await other.shown();
     assert.deepEqual([emptyText(other), other.waiting()], [[], 0], scope);
   }
+});
+
+test("in All, the header of the Tabs group says that the tabs of parked contexts are on their way, and nothing moves when they are there", async () => {
+  // A line after the results would be under the commands, often out of view, and the commands would move when it goes.
+  const headers = h =>
+    h
+      .get("results")
+      .children.filter(row => row.className === "group")
+      .map(row => row.children.map(part => part.textContent));
+  const places = h => h.rows().map(row => [row.attributes["aria-posinset"], row.attributes["aria-setsize"]].join("/"));
+  const all = await lateParked({scope: "all", stored: PARKED_ON});
+  assert.deepEqual(headers(all).slice(0, 2), [
+    ["Contexts", ""],
+    ["Tabs", "Loading tabs…"],
+  ]);
+  assert.deepEqual(emptyText(all), []);
+  const before = [all.labels(), places(all), all.highlighted()];
+  await all.shown();
+  await all.load();
+  assert.deepEqual(headers(all)[1], ["Tabs", "5 · ⇥ all"], "the count has the parked tab");
+  assert.deepEqual([all.labels(), places(all), all.highlighted()], before, "the same rows in the same places");
+
+  // Without a tab so far, the header stands alone where the tabs will be listed: before the commands.
+  const contexts = [...defaultContexts(), {id: "ideas", name: "New ideas", windowId: null, tabs: 1, lastUsedAt: 0}];
+  const tabs = [
+    ...defaultTabs(),
+    {...defaultTabs()[4], tabId: "i1", title: "Idea one", contextId: "ideas", contextName: "New ideas"},
+  ];
+  const lone = await lateParked({scope: "all", stored: PARKED_ON, contexts, tabs});
+  lone.type("new");
+  assert.deepEqual(lone.groups(), ["Contexts", "Tabs", "Commands"]);
+  assert.deepEqual(headers(lone)[1], ["Tabs", "Loading tabs…"]);
+  assert.deepEqual(lone.kinds().slice(0, 2), ["context", "command"], "the header is no result");
+  assert.equal(places(lone)[1].split("/")[0], "2", "and results are counted without it");
+  lone.key("ArrowDown");
+  assert.equal(lone.run("matches[active].kind"), "command", "a key goes past it");
+  await lone.shown();
+  await lone.load();
+  assert.deepEqual([lone.kinds().slice(0, 3), lone.labels()[1]], [["context", "saved", "command"], "Idea one"]);
+  assert.equal(lone.run("matches[active].kind"), "command", "the highlight stays on the command that was chosen");
+
+  // With no command to follow, it is the last row. With nothing listed at all, the line says it, as in Tabs.
+  const last = await lateParked({scope: "all", stored: PARKED_ON});
+  last.type("trip");
+  assert.deepEqual(
+    [headers(last), last.labels(), emptyText(last)],
+    [
+      [
+        ["Contexts", ""],
+        ["Tabs", "Loading tabs…"],
+      ],
+      ["Trip"],
+      [],
+    ],
+  );
+  assert.equal(last.get("results").children.at(-1).className, "group");
+  last.type("flight");
+  assert.deepEqual([headers(last), emptyText(last)], [[], ["Loading tabs…"]]);
+
+  // Off, or once they are there, the header has the count and nothing else.
+  const off = await lateParked({scope: "all"});
+  assert.deepEqual(headers(off)[1], ["Tabs", "4 · ⇥ all"]);
 });
 
 test("when the tabs of parked contexts arrive, the highlight stays on the result the user chose, and the best match is first otherwise", async () => {
@@ -5978,6 +6029,158 @@ test("when the tabs of parked contexts are refused, the notice says so, and they
   await failed.load();
   assert.deepEqual(failed.labels(), ["Saved flight"]);
   assert.deepEqual(tabsAsked(failed), [OPEN_TABS, PARKED_TABS, PARKED_TABS]);
+
+  // So does the source, turned off and on, and the line about the failure goes as it does. Another message stays.
+  for (const [message, left] of [
+    [null, ""],
+    ["Copied 2 links.", "Copied 2 links."],
+  ]) {
+    broken.fails = true;
+    const again = await lateParked({
+      scope: "tabs",
+      stored: PARKED_ON,
+      typed: "flight",
+      refuse: params => (broken.fails && params.parked === "only" ? {ok: false, error: "Window not found."} : null),
+    });
+    await again.shown();
+    await again.load();
+    assert.equal(again.get("status").textContent, "Parked contexts: Window not found.");
+    if (message) again.get("status").textContent = message;
+    broken.fails = false;
+    await again.get("toggle-saved").onclick();
+    assert.equal(again.get("status").textContent, left, "gone with the source");
+    const on = again.get("toggle-saved").onclick();
+    await again.shown();
+    await again.load();
+    await on;
+    assert.deepEqual([again.labels(), again.get("status").textContent], [["Saved flight"], left]);
+  }
+});
+
+test("a parked context's preview and its copied links have one order, whichever answer its tabs come from", async () => {
+  const day = 86400000;
+  const now = Date.now();
+  // The order of the tab bar is not that of the last use, and there are more branches than a preview lists.
+  const uses = [5, 1, null, 9, 3, 7, 2, 8, 4, 6, 10].map(days => (days === null ? null : now - days * day));
+  const tabs = [
+    ...defaultTabs().slice(0, 4),
+    ...uses.map((lastUsedAt, index) => ({
+      ...defaultTabs()[4],
+      tabId: `t${index}`,
+      title: `Stop ${index}`,
+      url: `https://example.com/stop-${index}`,
+      parentId: index === 1 ? "t0" : null,
+      active: index === 4,
+      lastUsedAt,
+    })),
+  ];
+  const contexts = defaultContexts().map(context =>
+    context.id === "trip" ? {...context, tabs: uses.length} : context,
+  );
+  const whole = {"palette.tabs": params => ({ok: true, result: params.all ? tabs : tabs.slice(0, 2)})};
+  const seen = async (h, before = () => {}) => {
+    await before(h);
+    h.type("trip");
+    await settle();
+    const tree = h.get("preview").textContent;
+    chooseAction(h, "Copy all tabs as Markdown");
+    await settle();
+    // The rows themselves too, but for their place in the answer they came in.
+    const rows = h.run(
+      `JSON.stringify(contextTabs(contexts.find(({id}) => id === "trip")).map(({place, ...tab}) => tab))`,
+    );
+    return [tree, h.state.clipboard.split("\n").map(line => line.slice(1, line.indexOf("]"))), rows];
+  };
+  const options = {contexts, tabs};
+  // As one answer with all tabs gave them, which is by last use.
+  const [tree, links, rows] = await seen(await palette({...options, replies: whole}));
+  assert.deepEqual(
+    links,
+    [1, 6, 4, 8, 0, 9, 5, 7, 3, 10, 2].map(index => `Stop ${index}`),
+  );
+  assert.match(tree, /Stop 4Stop 6Stop 8Stop 0\+1Stop 9Stop 5Stop 7Stop 3\+ 2 tabs in 2 more branches/, tree);
+
+  const alone = await palette(options);
+  assert.deepEqual(await seen(alone), [tree, links, rows], "read for this context alone");
+  assert.deepEqual(tabsAsked(alone), [OPEN_TABS, {contextId: "trip", includeNotes: true}]);
+
+  const listed = await palette({...options, scope: "tabs", stored: PARKED_ON});
+  assert.deepEqual(await seen(listed, h => h.type("@")), [tree, links, rows], "after Tabs has listed the parked tabs");
+  assert.deepEqual(tabsAsked(listed), [OPEN_TABS, PARKED_TABS]);
+
+  // Read alone first, then listed: the preview stays as it is.
+  const both = await palette({...options, stored: PARKED_ON});
+  both.type("trip");
+  await settle();
+  assert.equal(both.get("preview").textContent, tree);
+  both.type("");
+  both.type("#");
+  await settle();
+  assert.deepEqual(await seen(both, h => (h.key("Backspace"), h.type("@"))), [tree, links, rows]);
+  assert.deepEqual(tabsAsked(both), [OPEN_TABS, {contextId: "trip", includeNotes: true}, PARKED_TABS]);
+});
+
+test("a parked context whose tabs can't be read keeps the clipboard and says why, and is asked for again", async () => {
+  const gone = {ok: false, error: "Context not found.", code: "contextNotFound"};
+  const store = {fails: true};
+  const h = await lateParked({refuse: params => (store.fails && params.contextId ? gone : null)});
+  await h.shown();
+  h.state.clipboard = "what was copied before";
+  h.type("trip");
+  await h.load();
+  assert.equal(h.get("status").textContent, "Tabs: Context not found.");
+  assert.doesNotMatch(
+    h.get("preview").textContent,
+    /Loading tabs…|Saved flight/,
+    "nothing is on its way, and nothing is known",
+  );
+  assert.match(h.get("preview").textContent, /Trip.*1 tab/);
+  assert.equal(tabsAsked(h).length, 2, "nothing asks again by itself");
+
+  chooseAction(h, "Copy all tabs as Markdown");
+  await h.load();
+  assert.equal(tabsAsked(h).length, 3, "the command asks again");
+  assert.deepEqual(
+    [h.state.clipboard, h.state.closed, h.get("status").textContent],
+    ["what was copied before", false, "Context not found."],
+    "not that there are no links",
+  );
+
+  // The next time it is highlighted, it is asked for again, and once it can be read, its links are copied.
+  h.key("Escape");
+  h.type("");
+  h.type("trip");
+  assert.match(h.get("preview").textContent, /Loading tabs…/);
+  await h.load();
+  assert.equal(tabsAsked(h).length, 4);
+  store.fails = false;
+  h.type("tri");
+  await h.load();
+  assert.match(h.get("preview").textContent, /Saved flight/);
+  chooseAction(h, "Copy all tabs as Markdown");
+  await settle();
+  assert.deepEqual([h.state.clipboard, h.state.closed], ["[Saved flight](<https://flights.example.com>)", true]);
+  assert.equal(tabsAsked(h).length, 5);
+});
+
+test("the room of a parked context's tree is kept while its tabs are asked for, so that the results don't move", async () => {
+  const line = h => h.get("preview").children.find(node => node.textContent === "Loading tabs…");
+  const h = await lateParked();
+  await h.shown();
+  h.type("trip");
+  assert.equal(line(h).className, "sub awaited");
+  await h.load();
+  assert.equal(line(h), undefined);
+  const css = source("contexts.css");
+  assert.match(css, /#preview:has\(\.tree\), #preview:has\(\.awaited\) \{ height: 180px; \}/, "one height for both");
+  assert.match(
+    css,
+    /\.awaited \{ animation: awaited 0s 200ms backwards; \}\n@keyframes awaited \{ from \{ visibility: hidden; \} \}/,
+  );
+
+  // While the tabs of the windows are read, a preview waits as it did, and no tree is promised.
+  const opening = await lateParked({openLate: true, contexts: defaultContexts().slice(0, 2)});
+  assert.equal(line(opening).className, "sub");
 });
 
 test("a context that is parked from the palette while the parked tabs are on their way is listed once", async () => {

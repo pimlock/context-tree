@@ -46,6 +46,14 @@ export default async function paletteParkedTabs(ctx) {
     tabs: [saved("t1", "Flight to Lisbon"), saved("t2", "Hotel in Baixa", "t1"), saved("t3", "Tram 28")],
   });
   await ctx.call(control, "context.import", {name: "Weekend", tabs: [saved("w1", "Long article")]});
+  for (let n = 1; n <= 6; n++) {
+    const tabs = [
+      saved(`z${n}1`, `Zoo ${n} gate`),
+      saved(`z${n}2`, `Zoo ${n} map`, `z${n}1`),
+      saved(`z${n}3`, `Zoo ${n} cafe`),
+    ];
+    await ctx.call(control, "context.import", {name: `Zoo ${n}`, tabs});
+  }
   const loadingText = await control.evaluate(() => browser.i18n.getMessage("paletteLoadingTabs"));
   const noMatches = await control.evaluate(() => browser.i18n.getMessage("paletteNoMatches"));
 
@@ -97,6 +105,37 @@ export default async function paletteParkedTabs(ctx) {
       };
     });
   const preview = page => ctx.text(page, "#preview");
+  // Notes each frame that the page draws: the height of the preview, where the results are, and whether the preview has
+  // its tree, or the line about it, which shows only after a moment.
+  const record = page =>
+    page.evaluate(() => {
+      window.drawn = [];
+      const note = () => {
+        const box = document.querySelector("#preview");
+        const line = box.querySelector(".awaited");
+        const list = document.querySelector("#results").getBoundingClientRect();
+        window.drawn.push({
+          at: Math.round(performance.now()),
+          preview: Math.round(box.getBoundingClientRect().height),
+          results: `${Math.round(list.top)} to ${Math.round(list.bottom)}`,
+          row: document.querySelector("#results [aria-selected=true] .label")?.textContent ?? null,
+          tree: Boolean(box.querySelector(".tree")),
+          line: line ? getComputedStyle(line).visibility : null,
+        });
+        window.recording = requestAnimationFrame(note);
+      };
+      note();
+    });
+  const frames = page =>
+    page.evaluate(() => {
+      cancelAnimationFrame(window.recording);
+      return window.drawn;
+    });
+  // What moved in the frames: every height of the preview, and how many places the results had.
+  const moved = drawn => ({
+    preview: [...new Set(drawn.map(frame => frame.preview))],
+    results: new Set(drawn.map(frame => frame.results)).size,
+  });
 
   // ---- The toolbar button: the list of contexts, and the preview of a parked one
   await hold(true);
@@ -108,14 +147,28 @@ export default async function paletteParkedTabs(ctx) {
   await page.evaluate(() => {
     window.rowsBefore = [...document.querySelectorAll("#results > li")];
   });
+  await record(page);
+  await ctx.settle(100);
   await page.keyboard.press("ArrowDown");
   await until("the context's tabs are asked for", async () => (await held()) === 1);
   check("a parked context is highlighted", (await state(page)).highlighted, "Trip");
-  assert.ok((await preview(page)).includes(loadingText), "its preview says that its tabs are loading");
+  await until("its preview says that its tabs are loading", async () => (await preview(page)).includes(loadingText));
   await ctx.shot(page, "preview-loading");
   await release();
   await until("the preview has the tabs", async () => !(await preview(page)).includes(loadingText));
   assert.match(await preview(page), /Flight to Lisbon[\s\S]*Tram 28/);
+  await ctx.settle(100);
+  let drawn = await frames(page);
+  check("the preview and the results keep their heights while a context's tabs are read", moved(drawn), {
+    preview: [180],
+    results: 1,
+  });
+  const waiting = drawn.filter(frame => frame.row === "Trip" && !frame.tree);
+  check(
+    "the line about loading shows only after a moment",
+    [waiting[0].line, waiting.at(-1).line, waiting.find(frame => frame.line === "visible")?.at - waiting[0].at >= 150],
+    ["hidden", "visible", true],
+  );
   check(
     "only the preview was drawn again",
     await page.evaluate(() =>
@@ -128,7 +181,53 @@ export default async function paletteParkedTabs(ctx) {
   ]);
   assert.match(await ctx.focused(page), /^input#search/);
   await ctx.shot(page, "preview-loaded");
+
+  // Down through the parked contexts as a held key goes, and up again: nothing but the preview's tree changes.
+  await hold(false);
+  await record(page);
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    for (let press = 0; press < 7; press++) {
+      await page.keyboard.press(key);
+      await ctx.settle(30);
+    }
+    await ctx.settle(300);
+  }
+  drawn = await frames(page);
+  log("frames while going through parked contexts", {
+    frames: drawn.length,
+    withoutTree: drawn.filter(frame => !frame.tree).length,
+    withLine: drawn.filter(frame => frame.line === "visible").length,
+  });
+  check("going through parked contexts moves nothing", moved(drawn), {preview: [180], results: 1});
+  check("each of them was asked for once", (await asked()).filter(params => params.contextId).length, 7);
   await page.close();
+
+  // A preview that the user made smaller, and a small window, in which the preview gives way to the results.
+  for (const [name, stored, size] of [
+    ["a resized preview", 120, SIZE],
+    ["a small window", null, {width: 420, height: 380}],
+  ]) {
+    await control.evaluate(height => browser.storage.local.set({"palettePreviewHeight.v1": height}), stored);
+    await hold(true);
+    page = await ctx.openExtensionPage("contexts.html", size);
+    await ctx.paletteLoaded(page);
+    await page.waitForSelector("#preview .tree");
+    await record(page);
+    await ctx.settle(100);
+    await page.keyboard.press("ArrowDown");
+    await until("the context's tabs are asked for", async () => (await held()) === 1);
+    await ctx.settle(300);
+    await release();
+    await page.waitForSelector("#preview .tree");
+    await ctx.settle(100);
+    drawn = await frames(page);
+    const {preview: heights, results: places} = moved(drawn);
+    log(name, {heights, frames: drawn.length, withoutTree: drawn.filter(frame => !frame.tree).length});
+    check(`${name} keeps its height too`, [heights.length, places], [1, 1]);
+    if (stored) check("which is the one that was chosen", heights, [stored]);
+    await page.close();
+  }
+  await control.evaluate(() => browser.storage.local.remove("palettePreviewHeight.v1"));
 
   // ---- Tabs, with Parked contexts on: the open tabs first, then the parked ones
   await parkedOn(true);
@@ -160,6 +259,40 @@ export default async function paletteParkedTabs(ctx) {
   check("the palette asked for the open tabs, then for the parked ones", await asked(), [OPEN, PARKED]);
   assert.match(await ctx.focused(page), /^input#search/);
   await ctx.shot(page, "highlight-after-parked");
+  await page.close();
+
+  // ---- All, with Parked contexts on: the header of the Tabs group says that tabs are loading, and nothing moves
+  await hold(true);
+  page = await open("contexts.html#all");
+  await until("the parked tabs are asked for", async () => (await held()) === 1);
+  const layout = () =>
+    page.evaluate(() => {
+      const list = document.querySelector("#results").getBoundingClientRect();
+      const [, header] = document.querySelectorAll("#results .group");
+      const box = header.getBoundingClientRect();
+      return {
+        tabs: header.querySelector(".group-more").textContent,
+        inView: box.top >= list.top && box.bottom <= list.bottom,
+        lines: document.querySelectorAll("#results .empty").length,
+        rows: [...document.querySelectorAll("#results > li")].map(row => Math.round(row.getBoundingClientRect().top)),
+        labels: [...document.querySelectorAll("#results [role=option] .label")].map(label => label.textContent),
+      };
+    });
+  const waitingAll = await layout();
+  check(
+    "All says it in the header of its Tabs group, in view, without a line",
+    [waitingAll.tabs, waitingAll.inView, waitingAll.lines],
+    [loadingText, true, 0],
+  );
+  await ctx.shot(page, "all-while-parked-load");
+  await release();
+  await until("the header has the count", async () => (await layout()).tabs !== loadingText);
+  const loadedAll = await layout();
+  check(
+    "when they are there, every row is where it was",
+    [loadedAll.rows, loadedAll.labels],
+    [waitingAll.rows, waitingAll.labels],
+  );
   await page.close();
 
   // ---- Parked contexts off: nothing of them is searched, and turning the source on asks for them once
