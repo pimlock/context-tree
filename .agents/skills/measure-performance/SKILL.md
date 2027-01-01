@@ -229,7 +229,7 @@ Tighten a threshold once more nights in `perf-data` show the same.
 ### The parked contexts
 
 The thresholds of `parked.*` come from the VM, on the last day of December 2026 with Firefox 163.0b2: two runs with
-`--reference` that had the same extension on both sides, at the nightly's sizes with 4 repeats, while four to seven
+`--reference` that had the same extension on both sides, at the nightly's sizes with 4 repeats, while three to seven
 containers of other agents were in the VM. Such a run has four sessions per size, and a night compares the median of two
 sessions with that of two others. "Gap" is the largest difference between any two of the eight sessions of a size and any
 two others, 210 ways for each size. "Before #552" is the commit before #552 against the one after it, in a run of their
