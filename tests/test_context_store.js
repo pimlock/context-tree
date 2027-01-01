@@ -2597,6 +2597,108 @@ test("the whole list of contexts goes through no saved tab of a parked context, 
   }
 });
 
+// What the palette asks for: the tabs of every window with their notes, and those of the parked contexts apart.
+const PALETTE = {all: true, includeNotes: true, includeUnnamed: true};
+
+test("the palette's tabs without the parked ones go through no saved tab of a parked context, and one context's through no other, however many are saved", async () => {
+  for (const tabs of [150, 5100, 12100]) {
+    const firefox = createFirefox({contexts: {...manyContexts(tabs), ...three()}, live: ["alpha", "beta"]});
+    const reads = countTabReads(firefox);
+    const h = loadBackground(firefox);
+    await h.idle();
+    assert.ok(reads["parked-0"] > 0, "the start went through them, and was counted");
+    const [windowId] = [...firefox.windows.keys()];
+    const forget = () => {
+      for (const id of Object.keys(reads)) delete reads[id];
+    };
+    await ok(h, "palette.tabs", {windowId, ...PALETTE, parked: false});
+    forget();
+    const open = await ok(h, "palette.tabs", {windowId, ...PALETTE, parked: false});
+    assert.deepEqual(
+      Object.keys(reads).filter(id => !["alpha", "beta"].includes(id)),
+      [],
+      `${tabs} saved tabs: only the saved tabs of the open contexts are looked at`,
+    );
+    assert.deepEqual(
+      open.map(row => row.tabId),
+      ["alpha-1", "alpha-2", "beta-1", "beta-2"],
+    );
+
+    forget();
+    const one = await ok(h, "palette.tabs", {windowId, contextId: "parked-1", includeNotes: true});
+    assert.deepEqual(Object.keys(reads), ["parked-1"], `${tabs} saved tabs: one context's tabs are its own`);
+    assert.equal(one.length, 50);
+
+    const parked = await ok(h, "palette.tabs", {windowId, ...PALETTE, parked: "only"});
+    assert.equal(parked.length, tabs + 2);
+    const whole = await ok(h, "palette.tabs", {windowId, ...PALETTE});
+    assert.deepEqual([...open, ...parked], whole, "the two answers are the one of before, in its order");
+    assert.deepEqual(
+      one,
+      whole.filter(row => row.contextId === "parked-1"),
+      "and a context's rows are the same in each",
+    );
+  }
+});
+
+test("palette.tabs answers for one context with its window's tabs or its saved ones, and the parts of the list keep their rules", async () => {
+  const uses = {alpha: [300, 100], beta: [null, 200], gamma: [400, null]};
+  const contexts = Object.fromEntries(
+    Object.entries(uses).map(([id, times]) => [
+      id,
+      context(
+        id,
+        id,
+        times.map((lastUsedAt, index) => tab(`${id}-${index + 1}`, null, {active: index === 0, lastUsedAt})),
+      ),
+    ]),
+  );
+  const h = await start({contexts, live: ["alpha", "beta"]});
+  const [windowId, other] = [...h.firefox.windows.keys()];
+  const ids = rows => rows.map(row => [row.tabId, row.windowId, row.contextName]);
+
+  assert.deepEqual(ids(await ok(h, "palette.tabs", {windowId, contextId: "gamma"})), [
+    ["gamma-1", null, "gamma"],
+    ["gamma-2", null, "gamma"],
+  ]);
+  assert.deepEqual(
+    ids(await ok(h, "palette.tabs", {windowId, contextId: "beta", all: true, parked: "only"})),
+    [
+      ["beta-1", other, "beta"],
+      ["beta-2", other, "beta"],
+    ],
+    "an open context's tabs are those of its window, whatever else is asked",
+  );
+  assert.equal((await h.request("palette.tabs", {windowId, contextId: "gone"})).code, "contextNotFound");
+  assert.equal((await h.request("palette.tabs", {windowId: 999, contextId: "gamma"})).code, "windowNotFound");
+
+  // Without `all`, the window's own tabs, as before.
+  assert.deepEqual(
+    (await ok(h, "palette.tabs", {windowId, parked: "only"})).map(row => row.tabId),
+    ["alpha-1", "alpha-2"],
+  );
+  const viewed = async params =>
+    (await ok(h, "palette.tabs", {windowId, recent: true, ...params})).map(row => row.tabId);
+  const whole = await viewed({});
+  assert.equal(whole.includes("gamma-1"), true);
+  assert.deepEqual(
+    await viewed({parked: false}),
+    whole.filter(id => !id.startsWith("gamma")),
+  );
+  assert.deepEqual(await viewed({parked: "only"}), ["gamma-1"]);
+});
+
+test("while the saved contexts can't be read, every part of the palette's tabs is refused as the whole list is", async () => {
+  const firefox = createFirefox({contexts: three(), live: ["alpha"], clock: createClock(START)});
+  firefox.fault.storageRemove = keys => keys.includes(OLD);
+  const h = loadBackground(firefox);
+  const [windowId] = [...firefox.windows.keys()];
+  for (const params of [PALETTE, {...PALETTE, parked: false}, {...PALETTE, parked: "only"}, {contextId: "gamma"}]) {
+    assertNotRead(await h.request("palette.tabs", {windowId, ...params}), JSON.stringify(params));
+  }
+  assertReported(h, [OLD_NOT_REMOVED]);
+});
+
 // When a context was last used, as the list says it for one that was never used as a whole: the latest use of a saved tab.
 const usesListed = async h =>
   Object.fromEntries((await ok(h, "context.list")).map(({id, lastUsedAt}) => [id, lastUsedAt]));

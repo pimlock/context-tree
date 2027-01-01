@@ -8,6 +8,7 @@ You don't have to do anything for this update, unless a tool still connects thro
 ## Faster
 - With many saved tabs, the sidebar and every save take less time, because each context is now stored on its own. A copy of your contexts from before this update stays in your profile. Context Tree removes it once it is 14 days old, the next time it saves a context or Firefox starts.
 - With several contexts open, the sidebar refreshes sooner. It no longer works out for every other window what parking it would lose.
+- With many parked tabs, the palette opens sooner. It reads the tabs of parked contexts only when it needs them: those of one context for its preview, and all of them when **Parked contexts** is on and you search tabs. The open tabs are then listed first, and the results end with "Loading tabs…" until the parked ones are there.
 
 ## Fixed
 - While a page asks whether to leave it as you park, switch or archive its window, the other windows keep working. Before, their sidebar and the palette answered nothing until you chose, or for five seconds.

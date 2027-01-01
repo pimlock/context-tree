@@ -171,6 +171,13 @@ const defaultTabs = () => [
   },
 ];
 
+// What the background answers to palette.tabs, from all tabs there are.
+function paletteTabs(tabs, {all, parked, contextId}) {
+  if (contextId) return tabs.filter(tab => tab.contextId === contextId);
+  if (!all) return tabs.filter(tab => tab.windowId === WINDOW);
+  return tabs.filter(tab => (tab.windowId === null ? parked !== false : parked !== "only"));
+}
+
 async function palette({
   scope = "",
   keys = [],
@@ -317,7 +324,7 @@ async function palette({
         const result = {
           "context.list": contexts,
           "palette.usage": {},
-          "palette.tabs": params.all ? tabs : tabs.filter(tab => tab.windowId === WINDOW),
+          "palette.tabs": paletteTabs(tabs, params),
           "tab.closed.list": closedTabs,
           "group.list": tabGroups,
           "palette.groups": allGroups,
@@ -5516,4 +5523,492 @@ test("when the notice goes under a step that is not drawn anew, a still mouse ru
   later.mouse.click();
   await settle();
   assert.deepEqual(later.sent("group.add"), [{windowId: WINDOW, tabIds: ["h1"], groupId: 8}], "or was seen");
+});
+
+// ---------- The tabs of parked contexts, which are read apart from those of the windows ----------
+const PARKED_ON = {"searchIncludeSavedContexts.v1": true};
+const OPEN_TABS = {all: true, includeNotes: true, includeUnnamed: true, parked: false};
+const PARKED_TABS = {all: true, includeNotes: true, parked: "only"};
+// What was asked for tabs, without the window that asked.
+const tabsAsked = h => h.sent("palette.tabs").map(({windowId, ...params}) => params);
+
+// A palette whose answers with the tabs of parked contexts arrive only when `load` is called, and whose frames are
+// drawn by `draw`. With `openLate`, the tabs of the windows wait too, for `loadOpen`.
+async function lateParked({tabs = defaultTabs(), openLate = false, refuse = () => null, ...options} = {}) {
+  const held = {open: [], parked: []};
+  const frames = [];
+  const h = await palette({
+    ...options,
+    tabs,
+    frames,
+    replies: {
+      "palette.notice": () => ({ok: true, result: null}),
+      ...options.replies,
+      "palette.tabs": params => {
+        const answer = () => refuse(params) ?? {ok: true, result: paletteTabs(tabs, params)};
+        const late = params.parked === "only" || params.contextId ? held.parked : openLate && params.all && held.open;
+        return late ? new Promise(resolve => late.push(() => resolve(answer()))) : answer();
+      },
+    },
+  });
+  const draw = () => {
+    for (const frame of frames.splice(0)) frame();
+  };
+  const release = async list => {
+    for (const reply of list.splice(0)) reply();
+    await settle();
+  };
+  return {
+    ...h,
+    tabs,
+    draw,
+    // The frame that shows what is there, after which the palette asks for the tabs of the parked contexts.
+    shown: async () => {
+      await settle();
+      draw();
+      await settle();
+    },
+    highlighted: () => h.rows()[h.run("active")]?.children[1].textContent ?? null,
+    loadOpen: () => release(held.open),
+    load: () => release(held.parked),
+    waiting: () => held.parked.length,
+  };
+}
+
+test("opening asks for the tabs of the windows alone, and for those of parked contexts only where the results list them", async () => {
+  const opening = [
+    "context.list",
+    "palette.usage",
+    "palette.notice",
+    "group.list",
+    "container.lost",
+    "palette.tabs",
+    "palette.groups",
+    "tab.copies",
+  ];
+  for (const scope of ["", "all", "commands", "tabs"]) {
+    for (const stored of [{}, PARKED_ON]) {
+      const name = `${scope || "the toolbar button"}, Parked contexts ${stored === PARKED_ON ? "on" : "off"}`;
+      const lists = stored === PARKED_ON && (scope === "all" || scope === "tabs");
+      const h = await palette({scope, stored});
+      assert.deepEqual(tabsAsked(h), [OPEN_TABS, ...(lists ? [PARKED_TABS] : [])], name);
+      assert.deepEqual(
+        h.messages.flatMap(({method}) => method ?? []),
+        [...opening, ...(lists ? ["palette.tabs"] : [])],
+        `${name}: each thing is asked for once`,
+      );
+    }
+  }
+
+  // Off, they are asked for when the source is turned on, and never again.
+  const h = await palette({scope: "tabs"});
+  h.type("flight");
+  assert.deepEqual(emptyText(h), ["No matches."], "parked contexts are left out of the search");
+  await h.get("toggle-saved").onclick();
+  assert.deepEqual(h.labels(), ["Saved flight"]);
+  await h.get("toggle-saved").onclick();
+  assert.deepEqual(emptyText(h), ["No matches."]);
+  await h.get("toggle-saved").onclick();
+  assert.deepEqual(h.labels(), ["Saved flight"]);
+  assert.deepEqual(tabsAsked(h), [OPEN_TABS, PARKED_TABS]);
+
+  // On, they are asked for when a view that lists tabs is chosen.
+  for (const go of [h => h.type("#"), h => h.type(">search tabs") ?? h.key("Enter"), h => h.key("Backspace")]) {
+    const later = await palette({scope: "commands", stored: PARKED_ON});
+    assert.deepEqual(tabsAsked(later), [OPEN_TABS]);
+    go(later);
+    await settle();
+    assert.ok(["tabs", "all"].includes(later.run("scope")));
+    assert.deepEqual(tabsAsked(later), [OPEN_TABS, PARKED_TABS]);
+    later.type("flight");
+    assert.equal(later.labels()[0], "Saved flight");
+  }
+});
+
+test("a query that only a parked tab matches finds it once its tabs arrive, and until then nothing says that nothing matches", async () => {
+  for (const scope of ["tabs", "all"]) {
+    // Typed before the palette's script has run, and before anything is read.
+    const h = await lateParked({scope, stored: PARKED_ON, typed: "flight", openLate: true});
+    assert.deepEqual([h.labels(), emptyText(h)], [[], ["Loading tabs…"]], `${scope}: from the first results on`);
+    await h.loadOpen();
+    assert.deepEqual([h.labels(), emptyText(h)], [[], ["Loading tabs…"]], scope);
+    assert.equal(h.waiting(), 0, "the parked tabs are asked for after the frame that shows the open ones");
+    await h.shown();
+    assert.equal(h.waiting(), 1);
+    h.type("flight s");
+    h.type("flight");
+    assert.deepEqual([h.labels(), emptyText(h)], [[], ["Loading tabs…"]], `${scope}: also for what is typed meanwhile`);
+    h.key("Enter", {timeStamp: 1});
+    h.state.now = 100;
+    await h.load();
+    assert.deepEqual([h.labels(), emptyText(h)], [["Saved flight"], []], scope);
+    assert.equal(h.highlighted(), "Saved flight");
+    h.key("Enter", {timeStamp: 101});
+    await settle();
+    assert.deepEqual(h.sent("tab.reveal"), [], "Enter waits until the result is drawn");
+    h.state.now = 110;
+    h.draw();
+    h.key("Enter", {timeStamp: 120});
+    await settle();
+    assert.deepEqual(h.sent("tab.reveal"), [{tabId: "t1", contextId: "trip", windowId: null}]);
+    assert.deepEqual(tabsAsked(h), [OPEN_TABS, PARKED_TABS]);
+  }
+
+  // With the source off, nothing of a parked context is searched, so nothing is on its way.
+  const off = await lateParked({scope: "tabs", typed: "flight"});
+  await off.shown();
+  assert.deepEqual([emptyText(off), off.waiting()], [["No matches."], 0]);
+});
+
+test("while the tabs of parked contexts are on their way, the results end with a line that says so, whatever is drawn after it", async () => {
+  const open = Array.from({length: 150}, (_, index) => ({
+    ...defaultTabs()[0],
+    tabId: `o${index}`,
+    title: `Open ${index}`,
+    active: index === 0,
+  }));
+  const h = await lateParked({scope: "tabs", stored: PARKED_ON, tabs: [...open, defaultTabs()[4]]});
+  const lines = () => h.get("results").children.map(row => (row.className === "empty" ? row.textContent : "row"));
+  assert.deepEqual([h.labels().length, lines().at(-1), emptyText(h)], [100, "Loading tabs…", ["Loading tabs…"]]);
+  await h.shown();
+  assert.equal(h.waiting(), 1);
+  for (let i = 0; i < 97; i++) h.key("ArrowDown");
+  assert.equal(h.labels().length, 150, "more rows are drawn as the highlight nears the end");
+  assert.deepEqual([lines().at(-1), emptyText(h)], ["Loading tabs…", ["Loading tabs…"]], "the line stays the last one");
+  assert.equal(h.highlighted(), "Open 97");
+  await h.load();
+  assert.equal(h.highlighted(), "Open 97", "the highlight stays where the user took it");
+  assert.deepEqual(emptyText(h), []);
+  for (let i = 0; i < 60; i++) h.key("ArrowDown");
+  assert.deepEqual([h.labels().length, h.highlighted()], [151, "Saved flight"]);
+
+  // In All, where a few tabs are among contexts and commands, the line is the last one too.
+  const all = await lateParked({scope: "all", stored: PARKED_ON});
+  assert.deepEqual(all.groups(), ["Contexts", "Tabs", "Commands"]);
+  assert.deepEqual(
+    [all.get("results").children.at(-1).textContent, emptyText(all)],
+    ["Loading tabs…", ["Loading tabs…"]],
+  );
+  await all.shown();
+  await all.load();
+  assert.deepEqual(emptyText(all), []);
+
+  // A view that lists no tabs has no such line, and asks for nothing.
+  for (const scope of ["", "commands"]) {
+    const other = await lateParked({scope, stored: PARKED_ON});
+    await other.shown();
+    assert.deepEqual([emptyText(other), other.waiting()], [[], 0], scope);
+  }
+});
+
+test("when the tabs of parked contexts arrive, the highlight stays on the result the user chose, and the best match is first otherwise", async () => {
+  // A query in plain letters lists the titles that have it as typed before those with Polish letters.
+  const row = (tabId, title, parked = false) => ({
+    ...defaultTabs()[parked ? 4 : 0],
+    tabId,
+    title,
+    url: `https://example.com/${tabId}`,
+    active: false,
+  });
+  const tabs = [row("one", "Żółw one"), row("two", "Żółw two"), row("saved", "Zolw saved", true)];
+  const open = async () => {
+    const h = await lateParked({scope: "tabs", stored: PARKED_ON, tabs});
+    h.type("zolw");
+    await h.shown();
+    assert.deepEqual([h.labels(), h.highlighted()], [["Żółw one", "Żółw two"], "Żółw one"]);
+    return h;
+  };
+
+  const chosen = await open();
+  chosen.key("ArrowDown");
+  await chosen.load();
+  assert.deepEqual(chosen.labels(), ["Zolw saved", "Żółw one", "Żółw two"], "the parked tab goes above them");
+  assert.equal(chosen.highlighted(), "Żółw two");
+  assert.equal(chosen.search.getAttribute("aria-activedescendant"), "result-2");
+  chosen.key("Enter", {timeStamp: 1});
+  await settle();
+  assert.deepEqual(
+    chosen.sent("tab.reveal").map(({tabId}) => tabId),
+    ["two"],
+    "Enter runs the chosen result at once",
+  );
+
+  const first = await open();
+  await first.load();
+  assert.equal(first.highlighted(), "Zolw saved", "the best match, as when all tabs arrive late");
+  first.key("Enter", {timeStamp: -1});
+  await settle();
+  assert.deepEqual(first.sent("tab.reveal"), [], "Enter waits until it is drawn");
+  first.draw();
+  first.key("Enter", {timeStamp: 1});
+  await settle();
+  assert.deepEqual(
+    first.sent("tab.reveal").map(({tabId}) => tabId),
+    ["saved"],
+  );
+
+  // A mouse at rest on the first row: the parked tab comes under it, and a click is still meant for the row before.
+  const still = await open();
+  still.mouse.at(0);
+  still.state.now = 1000;
+  await still.load();
+  still.draw();
+  still.mouse.stay();
+  still.mouse.click();
+  await settle();
+  assert.deepEqual(still.sent("tab.reveal"), []);
+  still.mouse.move();
+  still.mouse.click();
+  await settle();
+  assert.deepEqual(
+    still.sent("tab.reveal").map(({tabId}) => tabId),
+    ["saved"],
+    "once it moved",
+  );
+});
+
+test("results are in the order of one answer with all tabs, whenever the tabs of parked contexts arrive", async () => {
+  const day = 86400000;
+  const now = Date.now();
+  const row = (tabId, from, lastUsedAt, extra = {}) => ({
+    ...defaultTabs()[from],
+    tabId,
+    title: `Page ${tabId}`,
+    url: `https://example.com/${tabId}`,
+    active: false,
+    lastUsedAt,
+    ...extra,
+  });
+  const tabs = [
+    row("here old", 0, now - 3 * day),
+    row("here new", 0, now - 1000, {active: true}),
+    row("docs", 2, now - day),
+    row("docs never", 2, null),
+    row("trip mid", 4, now - 2 * day, {groupId: 7}),
+    row("trip new", 4, now - 500, {groupId: 7}),
+    row("trip never", 4, null),
+    row("trip ahead", 4, now + 400 * day),
+    row("Żółw saved", 4, now - 5 * day),
+  ];
+  const allGroups = [{...TRIP, windowId: null, contextId: "trip"}];
+  // A background that answers every question with all tabs, as the one before did.
+  const whole = {"palette.tabs": params => ({ok: true, result: params.all ? tabs : tabs.slice(0, 2)})};
+  for (const scope of ["tabs", "all"]) {
+    for (const query of ["", "page", "trip", "lisbon", "zolw", "never", "page docs"]) {
+      const listed = async h => {
+        h.type(query);
+        await (h.shown ?? settle)();
+        await h.load?.();
+        h.draw?.();
+        return [h.labels(), h.kinds(), h.groups(), h.get("preview").textContent];
+      };
+      const before = await listed(await palette({scope, stored: PARKED_ON, tabs, allGroups, replies: whole}));
+      const early = await lateParked({scope, stored: PARKED_ON, tabs, allGroups});
+      assert.deepEqual(await listed(early), before, `${scope}: "${query}"`);
+      assert.ok(before[0].length > 0, `"${query}" finds something`);
+    }
+  }
+});
+
+test("the preview of a parked context asks for that context's tabs alone, and draws only the preview again", async () => {
+  const h = await lateParked();
+  await h.shown();
+  assert.deepEqual([h.labels(), h.highlighted()], [["Here", "Docs", "Trip"], "Here"]);
+  h.key("ArrowDown");
+  assert.match(h.get("preview").textContent, /Docs index/, "an open context's tabs are there");
+  assert.deepEqual(tabsAsked(h), [OPEN_TABS]);
+  h.key("ArrowDown");
+  assert.match(h.get("preview").textContent, /Trip.*1 tab.*Loading tabs…/);
+  h.key("ArrowUp");
+  h.key("ArrowDown");
+  assert.deepEqual(tabsAsked(h), [OPEN_TABS, {contextId: "trip", includeNotes: true}], "asked for once");
+
+  // The mouse rests on the row above: the preview can grow and push another row under it.
+  h.mouse.at(1);
+  h.state.now = 1000;
+  const rows = h.get("results").children;
+  const scrolled = [];
+  h.rows()[2].scrollIntoView = () => scrolled.push(h.get("preview").textContent.includes("Saved flight"));
+  await h.load();
+  assert.match(h.get("preview").textContent, /Trip.*1 tab.*Saved flight/);
+  assert.doesNotMatch(h.get("preview").textContent, /Loading/);
+  assert.deepEqual(h.get("results").children, rows, "the results are not drawn anew");
+  assert.equal(h.highlighted(), "Trip");
+  assert.deepEqual(scrolled, [true], "the highlighted row is shown again under the preview that grew");
+  h.draw();
+  h.mouse.rest(2);
+  h.mouse.stay();
+  h.mouse.click();
+  await settle();
+  assert.deepEqual(h.sent("context.open"), [], "a click of the mouse at rest is meant for the row that was there");
+  h.key("Enter", {timeStamp: 1001});
+  await settle();
+  assert.deepEqual(h.sent("context.open"), [{contextId: "trip", windowId: WINDOW}], "Enter never waited");
+
+  // Going elsewhere before the answer leaves that preview alone, and coming back asks for nothing again.
+  const away = await lateParked();
+  await away.shown();
+  away.key("ArrowDown");
+  away.key("ArrowDown");
+  away.key("ArrowUp");
+  const docs = away.get("preview").textContent;
+  await away.load();
+  assert.equal(away.get("preview").textContent, docs);
+  away.key("ArrowDown");
+  assert.match(away.get("preview").textContent, /Saved flight/);
+  assert.equal(tabsAsked(away).length, 2);
+
+  // A step with a field of its own keeps what is in it.
+  const naming = await lateParked();
+  await naming.shown();
+  naming.key("ArrowDown");
+  naming.key("ArrowDown");
+  naming.windowKey({key: "e", code: "KeyE"});
+  assert.equal(naming.run("step.type"), "rename");
+  naming.type("Journey");
+  const named = naming.get("preview").textContent;
+  await naming.load();
+  assert.deepEqual([naming.get("preview").textContent, naming.search.value], [named, "Journey"]);
+
+  // Its links are copied from the same tabs, also before a preview has asked for them.
+  const copying = await lateParked();
+  await copying.shown();
+  copying.type("trip");
+  chooseAction(copying, "Copy all tabs as Markdown");
+  await settle();
+  assert.equal(copying.state.clipboard, null);
+  await copying.load();
+  assert.equal(copying.state.clipboard, "[Saved flight](<https://flights.example.com>)");
+  assert.equal(tabsAsked(copying).length, 2);
+
+  // Once the results list the parked tabs, a preview asks for none.
+  const listed = await palette({scope: "tabs", stored: PARKED_ON});
+  listed.type("@trip");
+  assert.match(listed.get("preview").textContent, /Saved flight/);
+  assert.deepEqual(tabsAsked(listed), [OPEN_TABS, PARKED_TABS]);
+});
+
+test("when the tabs of parked contexts are refused, the notice says so, and they are read once the contexts are", async () => {
+  const refusal = {ok: false, error: REFUSALS.en.contextsNotRead, code: "contextsNotRead"};
+  const notice = h => h.get("page-notice").children.map(line => line.textContent);
+  // Five seconds pass, after which the palette asks again by itself.
+  const elapse = async h => {
+    for (const [index, timer] of [...h.state.timers.entries()]) {
+      if (timer?.ms !== 5000) continue;
+      h.state.timers[index] = null;
+      timer.run();
+    }
+    await settle();
+  };
+
+  // As in the Chrome build, where the background can start again between two requests.
+  for (const [scope, query, found] of [
+    ["tabs", "flight", ["Saved flight"]],
+    ["all", "docs index", ["Docs index"]],
+  ]) {
+    const store = {refuses: true};
+    const h = await lateParked({
+      scope,
+      stored: PARKED_ON,
+      typed: query,
+      refuse: params => (store.refuses && params.parked === "only" ? refusal : null),
+    });
+    await h.shown();
+    await h.load();
+    assert.deepEqual(notice(h), [REFUSALS.en.contextsNotRead], scope);
+    assert.equal(h.get("status").textContent, "", "not in the status line as well");
+    assert.deepEqual(emptyText(h), [], "neither that nothing matches nor that tabs are loading");
+    assert.deepEqual(tabsAsked(h), [OPEN_TABS, PARKED_TABS], "nothing is asked for again at once");
+    h.draw();
+    await elapse(h);
+    await h.shown();
+    await h.load();
+    assert.deepEqual(notice(h), [REFUSALS.en.contextsNotRead], "still refused");
+
+    store.refuses = false;
+    await elapse(h);
+    await h.shown();
+    await h.load();
+    assert.deepEqual(notice(h), [], scope);
+    assert.equal(h.search.value, query);
+    assert.deepEqual(h.labels(), found);
+    assert.deepEqual(tabsAsked(h), [OPEN_TABS, PARKED_TABS, OPEN_TABS, PARKED_TABS, OPEN_TABS, PARKED_TABS]);
+  }
+
+  // The same for the one context of a preview.
+  const store = {refuses: true};
+  const previewed = await lateParked({refuse: params => (store.refuses && params.contextId ? refusal : null)});
+  await previewed.shown();
+  previewed.key("ArrowDown");
+  previewed.key("ArrowDown");
+  assert.match(previewed.get("preview").textContent, /Loading tabs…/);
+  await previewed.load();
+  assert.deepEqual(notice(previewed), [REFUSALS.en.contextsNotRead]);
+  assert.doesNotMatch(previewed.get("preview").textContent, /Loading tabs…/, "nothing is on its way any more");
+  assert.equal(tabsAsked(previewed).length, 2);
+  store.refuses = false;
+  await elapse(previewed);
+  await previewed.shown();
+  await previewed.load();
+  assert.deepEqual(notice(previewed), []);
+  assert.equal(previewed.highlighted(), "Trip");
+  assert.match(previewed.get("preview").textContent, /Saved flight/);
+
+  // Any other failure is said where a source that fails says it, and the results are those without parked tabs.
+  const broken = {fails: true};
+  const failed = await lateParked({
+    scope: "tabs",
+    stored: PARKED_ON,
+    refuse: params => (broken.fails && params.parked === "only" ? {ok: false, error: "Storage failed"} : null),
+  });
+  await failed.shown();
+  await failed.load();
+  assert.equal(failed.get("status").textContent, "Parked contexts: Storage failed");
+  assert.deepEqual(notice(failed), []);
+  assert.deepEqual([failed.labels().length, emptyText(failed)], [4, []]);
+  failed.type("flight");
+  assert.deepEqual(emptyText(failed), ["No matches."]);
+  assert.deepEqual(tabsAsked(failed), [OPEN_TABS, PARKED_TABS], "and nothing asks again by itself");
+  // The next view that the user chooses asks again.
+  broken.fails = false;
+  failed.key("Tab");
+  failed.key("Tab", {shiftKey: true});
+  assert.deepEqual([failed.run("scope"), emptyText(failed)], ["tabs", ["Loading tabs…"]]);
+  await failed.shown();
+  await failed.load();
+  assert.deepEqual(failed.labels(), ["Saved flight"]);
+  assert.deepEqual(tabsAsked(failed), [OPEN_TABS, PARKED_TABS, PARKED_TABS]);
+});
+
+test("a context that is parked from the palette while the parked tabs are on their way is listed once", async () => {
+  const tabs = defaultTabs();
+  const h = await lateParked({scope: "tabs", stored: PARKED_ON, tabs});
+  await h.shown();
+  assert.equal(h.waiting(), 1);
+  // Docs parks, and the answer that was on its way has its saved tabs.
+  h.run(`closeContext(contexts.find(context => context.id === "docs"), false)`);
+  await settle();
+  assert.equal(h.get("status").textContent, "Parked “Docs”.");
+  for (const tab of tabs) if (tab.contextId === "docs") tab.windowId = null;
+  await h.load();
+  assert.deepEqual(h.labels(), ["Home page", "Child page", "Docs index", "Docs child", "Saved flight"]);
+  assert.deepEqual(h.kinds(), ["tab", "tab", "saved", "saved", "saved"]);
+
+  // A later reading of all tabs, as after a group closed, keeps the parked ones, and asks for them in the same answer.
+  await h.run("loadTabs()");
+  h.run("render()");
+  assert.deepEqual(tabsAsked(h).at(-1), {all: true, includeNotes: true, includeUnnamed: true});
+  assert.deepEqual(h.labels(), ["Home page", "Child page", "Docs index", "Docs child", "Saved flight"]);
+
+  // One that starts while they are on their way waits for them, so that it does not take them away again.
+  const racing = await lateParked({scope: "tabs", stored: PARKED_ON});
+  await racing.shown();
+  const reading = racing.run("loadTabs()");
+  await settle();
+  assert.deepEqual(tabsAsked(racing), [OPEN_TABS, PARKED_TABS]);
+  await racing.load();
+  await reading;
+  assert.deepEqual(tabsAsked(racing).at(-1), {all: true, includeNotes: true, includeUnnamed: true});
+  racing.run("render()");
+  assert.equal(racing.labels().at(-1), "Saved flight");
 });

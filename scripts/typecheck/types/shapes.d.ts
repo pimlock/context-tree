@@ -831,9 +831,22 @@ interface Methods {
   "group.note.set": {params: {windowId: number; groupId: number; note: string}; result: {note: string}};
 
   // ---- The palette
-  /** `all`: also the other windows and the parked contexts. `recent`: all of those, only the viewed ones, latest first. */
+  /**
+   * `all`: also the other windows and the parked contexts. `recent`: all of those, only the viewed ones, latest first.
+   * `parked`, with either: `false` leaves the tabs of the parked contexts out, and `"only"` gives them alone, in the
+   * order in which they follow the others without it. `contextId`: of all those, only the tabs of that context, which
+   * are those of its window, or the saved ones when it is parked.
+   */
   "palette.tabs": {
-    params: {windowId: number; all?: boolean; recent?: boolean; includeNotes?: boolean; includeUnnamed?: boolean};
+    params: {
+      windowId: number;
+      all?: boolean;
+      recent?: boolean;
+      parked?: false | "only";
+      contextId?: string;
+      includeNotes?: boolean;
+      includeUnnamed?: boolean;
+    };
     result: PaletteTab[];
   };
   "palette.groups": {params: Empty; result: PaletteGroup[]};
