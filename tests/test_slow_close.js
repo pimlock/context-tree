@@ -833,7 +833,18 @@ test("only the job that has the queue's turn can wait outside the queue", async 
 // Stay the window is as on main, where all that is done for a reopened tab waited for the park: each one in its group
 // and at its place. `strip` and `parents` are what main ends with.
 for (const [name, {tabs, group, closes, strip, parents = {}}] of Object.entries({
-  "a tab of the group": {
+  "the last tab of the group": {
+    tabs: [tab("a", null, {active: true}), tab("b"), tab("c"), tab("d")],
+    group: ["b", "c"],
+    closes: async h => {
+      await h.firefox.browser.tabs.remove(h.native("c").id);
+      h.firefox.finishClosing();
+      await pass(h, 20000);
+      assert.equal(h.strip(), "a b* d");
+    },
+    strip: "a b* c* d",
+  },
+  "a tab in the middle of the group": {
     tabs: [tab("a", null, {active: true}), tab("b"), tab("c"), tab("d"), tab("e")],
     group: ["b", "c", "d"],
     closes: async h => {
