@@ -72,6 +72,9 @@ A scenario is an ES module whose default export receives `ctx` (see `tests/e2e/f
 | `openedPage(url, {ready, timeout})` | Waits for an extension page that a command, link or `browser.tabs.create` opened. Returns its `Page`. |
 | `paletteLoaded(page)` | Waits until the palette in `page` has loaded, in any language. Use it before you type into it; text such as "Loading…" is translated. With `{popup: true}` it waits for the real toolbar popup, from another extension page. |
 | `call(page, method, params)` | Calls the background API the same way the UI does (`{v: 1, method, params}`). Use for **setup** only. |
+| `savedContexts(page)` | The saved contexts as they are stored, ID -> context. Each has a key of its own, so don't look for one value with all of them. |
+| `changeSaved(page, change)` | Saves contexts as no request does, for **setup**: `change` gets a copy of the saved contexts and changes, adds or deletes in it. |
+| `recordSaves(page)` | From now on, `window.contextSaves` in the page has all saved contexts after each write of one. |
 | `shot(page, name)` | Saves `NN-name.png` in the out dir; returns the path. |
 | `text(page, selector)` | `innerText`, for assertions. |
 | `focused(page)` | One-line description of `document.activeElement` (`button#save "Save"`, or `body`). |
@@ -160,6 +163,8 @@ git ignores. Commit a scenario under
 
 ## Gotchas
 
+- The background keeps the saved contexts in memory (`extension/context-store.js`). It does not see what a page writes to
+  `storage.local`, and its next save replaces it: use `ctx.changeSaved`, which goes through the background's store.
 - `page.goto()` to `moz-extension://` never resolves under Firefox BiDi; `openExtensionPage` works
   around it. Don't call `goto` on extension URLs yourself.
 - `ctx.browser.pages()` can miss an extension page that the extension opened itself: Firefox sometimes sends no

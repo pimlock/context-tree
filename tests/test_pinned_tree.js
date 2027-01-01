@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 const PIN = {pinned: true};
 
@@ -131,7 +131,7 @@ test("a saved context with a pinned tab in an unpinned branch opens without it t
   const [pin] = await page.request("tree.get", {windowId});
   assert.deepEqual([pin.note, pin.label, pin.folded], ["Keep", "Mine", true]);
   assert.equal((await page.background.request("context.park", {windowId})).ok, true);
-  const {old} = page.firefox.storage["contexts.v1"];
+  const {old} = savedContexts(page.firefox.storage);
   assert.deepEqual(
     old.tabs.map(({id, parentId}) => [id, parentId]),
     [

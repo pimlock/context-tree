@@ -4,7 +4,16 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createClock, createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {
+  createClock,
+  createFirefox,
+  loadBackground,
+  tab,
+  savedContexts,
+  contextsAfter,
+  contextsIn,
+  storesContexts,
+} = require("./helpers/firefox");
 const {connectHost} = require("./helpers/native");
 
 const page = id => `https://example.com/${id}`;
@@ -37,7 +46,7 @@ function setup({tabs = tree(), contexts = {work: {id: "work", name: "Work", tabs
   };
   const writes = [];
   firefox.fault.storageSet = values => {
-    if (values["contexts.v1"]) writes.push(structuredClone(values["contexts.v1"]));
+    if (storesContexts(values)) writes.push(contextsAfter(firefox.storage, values));
     return false;
   };
   const h = {firefox, timers, writes, globals, ...loadBackground(firefox, {globals})};
@@ -45,7 +54,9 @@ function setup({tabs = tree(), contexts = {work: {id: "work", name: "Work", tabs
 }
 
 const windowOf = (h, id = "work") => [...h.firefox.windows.values()].find(win => win.contextId === id)?.id;
-const stored = (h, id = "work") => h.firefox.storage["contexts.v1"][id];
+const stored = (h, id = "work") => savedContexts(h.firefox.storage)[id];
+// Changes what a context has saved, as no request does: to what an earlier version, a crash or a tool left there.
+const changeStored = (h, change, id = "work") => h.changeSaved(saved => change(saved[id]));
 const ids = (h, id) => stored(h, id).tabs.map(node => node.id);
 const urls = (h, id) => stored(h, id).tabs.map(node => node.url.replace("https://example.com/", ""));
 const shape = context =>
@@ -445,7 +456,7 @@ test("the mark survives a stopped background; a tab closed just before it stoppe
 test("a failed save does not forget that the user closed a tab", async () => {
   const {h, opened, remove} = await withAutoSaved(["one"]);
   const {storageSet} = h.firefox.fault;
-  h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+  h.firefox.fault.storageSet = storesContexts;
   h.expectReports("saveChangedWindows: Error: Simulated storageSet failure");
   await remove(opened[0]);
   await pass(h, 1000);
@@ -818,10 +829,11 @@ test("an older window that comes back changes nothing of what the context has, i
   h.run("tabNodeCache.clear()");
   await run("context.park");
   // A field that some later version adds.
-  const saved = h.firefox.storage["contexts.v1"].work;
-  saved.later = {kept: true};
-  for (const node of saved.tabs) node.later = node.id;
-  const after = structuredClone(saved);
+  await changeStored(h, saved => {
+    saved.later = {kept: true};
+    for (const node of saved.tabs) node.later = node.id;
+  });
+  const after = structuredClone(stored(h));
   const fields = new Set(after.tabs.flatMap(node => Object.keys(node)));
   const older = new Map(before.tabs.map(node => [node.id, node]));
   for (const field of fields) {
@@ -862,13 +874,15 @@ test("a tree that a tool changed while the context was parked stays when its win
   const windowId = windowOf(h);
   await ask(h, "context.park", {windowId});
   h.firefox.clock.advance(1000);
-  const items = structuredClone(h.firefox.storage["contexts.v1"]);
-  items.work.tabs[4].parentId = "b";
-  items.work.savedAt = new Date(h.firefox.clock.now()).toISOString();
-  await h.firefox.browser.storage.local.set({"contexts.v1": items});
+  let work;
+  await h.changeSaved(saved => {
+    saved.work.tabs[4].parentId = "b";
+    saved.work.savedAt = new Date(h.firefox.clock.now()).toISOString();
+    work = structuredClone(saved.work);
+  });
   await reopenWindow(h, windowId);
   await pass(h, 20000);
-  assert.deepEqual(stored(h), items.work);
+  assert.deepEqual(stored(h), work);
 });
 
 test("a parked note stays when another window of the context has an earlier one", async () => {
@@ -1060,7 +1074,7 @@ async function crashBehindMove(change = async () => {}, {isLoading = false, twic
   if (twice) await ask(h, "tab.move", {windowId: work, contextId: "home", tabIds: ["a1"]});
   await change(h, work);
   await pass(h, 700);
-  const before = structuredClone(h.firefox.storage["contexts.v1"]);
+  const before = structuredClone(savedContexts(h.firefox.storage));
   file();
   // Firefox shows the page of a selected tab only once it has loaded.
   const selected = h.firefox.windowTabs(work).find(item => item.active);
@@ -1238,10 +1252,12 @@ test("a clock that was changed does not bring back an older note after a crash, 
 });
 
 // 0.33.0 knows no times: it drops them from each tab that it writes, and keeps them in a parked context.
-function forgetTimes(h, {inContext = true} = {}) {
+async function forgetTimes(h, {inContext = true} = {}) {
   for (const item of h.firefox.tabs.values()) if (item.metadata) item.metadata = withoutTimes(item.metadata);
   if (!inContext) return;
-  for (const context of Object.values(h.firefox.storage["contexts.v1"])) context.tabs = context.tabs.map(withoutTimes);
+  await h.changeSaved(saved => {
+    for (const context of Object.values(saved)) context.tabs = context.tabs.map(withoutTimes);
+  });
 }
 
 test("data without times: a saved text is not replaced by nothing after a crash, and otherwise the window counts (#488)", async () => {
@@ -1252,9 +1268,11 @@ test("data without times: a saved text is not replaced by nothing after a crash,
   ]) {
     const h = await settled(setup());
     const windowId = windowOf(h);
-    forgetTimes(h);
+    await forgetTimes(h);
     native(h, "b").metadata.note = shown;
-    stored(h).tabs.find(node => node.id === "b").note = saved;
+    await changeStored(h, work => {
+      work.tabs.find(node => node.id === "b").note = saved;
+    });
     const again = await restart(h);
     await pass(again, 20000);
     assert.equal(texts(stored(again).tabs).b[1], expected);
@@ -1262,10 +1280,12 @@ test("data without times: a saved text is not replaced by nothing after a crash,
   }
   // Before 0.31.0, a context was not saved by itself, so it can be the older one.
   const h = await settled(setup());
-  forgetTimes(h);
+  await forgetTimes(h);
   native(h, "b").metadata.note = "";
-  stored(h).tabs.find(node => node.id === "b").note = "Saved long ago";
-  delete stored(h).window;
+  await changeStored(h, work => {
+    work.tabs.find(node => node.id === "b").note = "Saved long ago";
+    delete work.window;
+  });
   delete h.firefox.windows.get(windowOf(h)).values.contextWindow;
   const again = await restart(h);
   await pass(again, 20000);
@@ -1282,11 +1302,13 @@ test("going back to 0.33.0, and forward again, loses no text (#488)", async () =
     await pass(h, 700);
     await ask(h, "context.park", {windowId: older});
     // As 0.33.0 does it: an open tab and what is saved of it lose the time, a parked context keeps it as it was.
-    const b = stored(h).tabs.find(node => node.id === "b");
-    if (!isParked) delete b.editedAt;
-    b.note = "From 0.33.0";
     h.firefox.clock.advance(60000);
-    Object.assign(stored(h), {savedAt: new Date(h.firefox.clock.now()).toISOString()});
+    await changeStored(h, work => {
+      const b = work.tabs.find(node => node.id === "b");
+      if (!isParked) delete b.editedAt;
+      b.note = "From 0.33.0";
+      work.savedAt = new Date(h.firefox.clock.now()).toISOString();
+    });
     const before = structuredClone(stored(h));
     await reopenWindow(h, older);
     const again = await restart(h);
@@ -1322,7 +1344,8 @@ test("saving, parking or archiving an older window keeps the names and notes tha
     await setNote("other", "Newest, in the older window")(h, reopened);
     await pass(h, 700);
     await ask(h, method, {windowId: reopened, ...params});
-    const {[method.endsWith("archive") ? "archivedContexts.v1" : "contexts.v1"]: items} = h.firefox.storage;
+    const {storage} = h.firefox;
+    const items = method.endsWith("archive") ? storage["archivedContexts.v1"] : savedContexts(storage);
     const kept = texts(items.work.tabs);
     assert.deepEqual([kept.b[1], kept.a[1], kept.a1[0]], ["Newer", "", "Newer name"], method);
     assert.equal(kept.other[1], "Newest, in the older window", method);
@@ -1397,7 +1420,7 @@ test("a note keeps its time when its tab closes and comes back, moves to another
   let windowId = windowOf(h);
   await setNote("a1", "Honey")(h, windowId);
   await pass(h, 700);
-  const nodeIn = contextId => h.firefox.storage["contexts.v1"][contextId].tabs.find(({note}) => note === "Honey");
+  const nodeIn = contextId => savedContexts(h.firefox.storage)[contextId].tabs.find(({note}) => note === "Honey");
   const {editedAt} = nodeIn("work");
   assert.ok(editedAt.note);
   await pass(h, 20000);
@@ -1621,7 +1644,7 @@ test("saved trees that already have a loop stop nothing, lose no tab, and are st
     const h = await setUp();
     await ask(h, method, params);
     await pass(h, 20000);
-    const items = {...h.firefox.storage["contexts.v1"], ...h.firefox.storage["archivedContexts.v1"]};
+    const items = {...savedContexts(h.firefox.storage), ...h.firefox.storage["archivedContexts.v1"]};
     const saved = items.work.tabs;
     const wanted = method === "tab.close" ? all.filter(id => id !== "other") : all;
     assert.deepEqual(
@@ -1755,7 +1778,9 @@ test("a window that comes back after an update from a version without window nam
   const windowId = windowOf(before);
   await ask(before, "context.park", {windowId});
   // As 0.30.0 leaves it: neither the context nor its window has a name.
-  delete stored(before).window;
+  await changeStored(before, work => {
+    delete work.window;
+  });
   const {sessions} = before.firefox.browser;
   const {restore} = sessions;
   sessions.restore = async id => {
@@ -1806,14 +1831,14 @@ for (const [method, params] of Object.entries(PARKINGS)) {
       await pass(h, wait);
       const {drops} = (await ask(h, "context.list", {windowId: older})).find(context => context.id === "work");
       assert.deepEqual(drops, [{id: later, title: "Later"}], "the blank tab is no loss");
-      const before = structuredClone(h.firefox.storage["contexts.v1"]);
+      const before = structuredClone(savedContexts(h.firefox.storage));
       const windows = h.firefox.windows.size;
       for (const agreed of [undefined, [], ["b"]]) {
         const reply = await h.request(method, {...params(older), ...(agreed && {drops: agreed})});
         assert.equal(reply.code, "savedTabsNotOpen");
         assert.deepEqual(reply.params, ["1"]);
       }
-      assert.deepEqual(h.firefox.storage["contexts.v1"], before, "nothing changed");
+      assert.deepEqual(savedContexts(h.firefox.storage), before, "nothing changed");
       assert.equal(h.firefox.windows.size, windows);
       assert.ok(h.firefox.windows.has(older));
       // And the window is still an older one.
@@ -1900,7 +1925,9 @@ test("parking asks about a saved tab that Firefox did not bring back after a cra
   for (const [method, params] of Object.entries(PARKINGS)) {
     const {h, id, windowId} = await currentWithout(crash);
     if (method === "context.switch")
-      h.firefox.storage["contexts.v1"].home = {id: "home", name: "Home", tabs: [tab("h")]};
+      await h.changeSaved(saved => {
+        saved.home = {id: "home", name: "Home", tabs: [tab("h")]};
+      });
     assert.ok(!h.firefox.windowTabs(windowId).some(({url}) => url === page("later")));
     assert.deepEqual(await dropsOf(h, windowId), [id]);
     const before = structuredClone(stored(h));
@@ -2099,7 +2126,7 @@ for (const from of ["older", "newer"]) {
     assert.deepEqual(listed.archive, {windows: 2, windowId: newer, drops: [], newerPages: [], mayReplacePages: false});
     await ask(h, "context.archive", {windowId, contextId: "work", note: "Done"});
     assert.deepEqual([firefox.windows.has(older), firefox.windows.has(newer)], [false, false]);
-    assert.equal(firefox.storage["contexts.v1"].work, undefined);
+    assert.equal(savedContexts(firefox.storage).work, undefined);
     const {tabs, note} = archivedWork(h);
     assert.equal(note, "Done");
     assert.deepEqual(
@@ -2615,7 +2642,7 @@ test("a tab moved out of an older window keeps the name, note and folding that i
   // After a move that fails, the context still has them.
   const failed = await start();
   const {storageSet} = failed.h.firefox.fault;
-  failed.h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+  failed.h.firefox.fault.storageSet = storesContexts;
   failed.h.expectReports("request tab.move: Error: Simulated storageSet failure");
   const params = {windowId: failed.older, contextId: "home", tabIds: ["b"]};
   assert.equal((await failed.h.request("tab.move", params)).ok, false);
@@ -2640,7 +2667,7 @@ test("saves that fail in an older window do not make it the current one after a 
     const older = await reopenWindow(h, first);
     await pass(h, 700);
     const {storageSet} = h.firefox.fault;
-    h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+    h.firefox.fault.storageSet = storesContexts;
     h.expectReports(FAILED_SAVE);
     for (let i = 0; i < failures; i++) {
       assert.equal((await h.request("context.save", {windowId: older})).ok, false);
@@ -2658,7 +2685,7 @@ test("a window stays current after several saves by the user that failed, and a 
   for (const failures of [1, 2, 3]) {
     let h = await settled(setup());
     const {storageSet} = h.firefox.fault;
-    h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+    h.firefox.fault.storageSet = storesContexts;
     h.expectReports(FAILED_SAVE);
     for (let i = 0; i < failures; i++) {
       assert.equal((await h.request("context.save", {windowId: windowOf(h)})).ok, false);
@@ -2723,7 +2750,9 @@ test("a context saved before windows had names takes the window that is open at 
   for (let count = 1; count < 6; count++) {
     let h = await settled(setup());
     const windowId = windowOf(h);
-    delete stored(h).window;
+    await changeStored(h, work => {
+      delete work.window;
+    });
     h.firefox.windows.get(windowId).values = {};
     h = await restart(h, count);
     await Promise.race([pass(h, 700), h.control.stopped]);
@@ -2775,11 +2804,12 @@ async function reopenOld(h, closedId) {
 }
 // The new version starts, with the windows that are open.
 async function updated(old) {
-  const items = old.firefox.storage["contexts.v1"];
-  for (const context of Object.values(items)) {
-    delete context.window;
-    for (const node of context.tabs) delete node.autoSaved;
-  }
+  await old.changeSaved(items => {
+    for (const context of Object.values(items)) {
+      delete context.window;
+      for (const node of context.tabs) delete node.autoSaved;
+    }
+  });
   const {restore} = old.firefox.browser.sessions;
   const forget = () => {
     for (const win of old.firefox.windows.values()) if (win.values && !win.isNew) delete win.values.contextWindow;
@@ -2839,9 +2869,10 @@ async function goBack(h) {
       if (before.has(sessionId) && !closed.has(sessionId)) setNames(result.window.id, names.get(from));
       return result;
     };
-    const context = stored(old);
-    if (window) context.window = window;
-    else delete context.window;
+    await changeStored(old, context => {
+      if (window) context.window = window;
+      else delete context.window;
+    });
     const {timers, globals} = h;
     return await restart({firefox, timers, globals});
   };
@@ -2979,7 +3010,7 @@ test("after an update from 0.30.0, a window that comes back does not change its 
   await update(h, native(h, "b").id, {url: page("later"), title: "Later"});
   await pass(h, 20000);
   assert.deepEqual(h.firefox.storage["archivedContexts.v1"], before);
-  assert.equal(h.firefox.storage["contexts.v1"].work, undefined);
+  assert.equal(savedContexts(h.firefox.storage).work, undefined);
   assert.ok(h.firefox.windows.has(back));
 });
 
@@ -2995,7 +3026,9 @@ test("a window that 0.30.0 opened, after going back to it, is saved like any oth
   const windowId = await openOld(old);
   await update(old, native(old, "b").id, {url: page("visited"), title: "Visited"});
   const again = await updated(old);
-  stored(again).window = window;
+  await changeStored(again, work => {
+    work.window = window;
+  });
   for (const time of [0, 20000]) {
     await pass(again, time);
     const [{older}] = await ask(again, "context.list", {windowId});
@@ -3064,7 +3097,7 @@ test("a window that 0.30.0 opened and did not save, after going back to it, is n
     let windowId = await openOld(old);
     if (isRestored) await closeWindow(old, windowId);
     const again = await updated(old);
-    Object.assign(stored(again), {window, savedAt});
+    await changeStored(again, work => Object.assign(work, {window, savedAt}));
     if (isRestored) {
       await pass(again, 700);
       windowId = await reopenOld(again, windowId);
@@ -3193,7 +3226,7 @@ async function randomUpdate(seed, count = {}) {
   atStart = new Set(own());
   let last = structuredClone(stored(h).tabs);
   firefox.fault.storageSet = values => {
-    const tabs = values["contexts.v1"]?.work.tabs;
+    const tabs = contextsIn(values).work?.tabs;
     if (tabs) {
       check(last, tabs);
       last = structuredClone(tabs);
@@ -3655,7 +3688,7 @@ async function randomWork(seed, steps = 25) {
     return problems;
   };
   h.firefox.fault.storageSet = values => {
-    const context = values["contexts.v1"]?.work;
+    const context = contextsIn(values).work;
     if (!context) return false;
     const next = context.tabs.map(comparable);
     if (!explicit) compare(next);
@@ -3931,7 +3964,7 @@ async function randomTiming(seed) {
   });
   const {storageSet} = fault;
   fault.storageSet = values => {
-    isWritten ||= Boolean(values["contexts.v1"]);
+    isWritten ||= storesContexts(values);
     return storageSet(values);
   };
   const passTo = async end => {
@@ -4056,7 +4089,7 @@ for (const target of ["another context", "an empty context", "a new context", "a
       );
       await pass(h, 40000);
       const inWork = h.firefox.windowTabs(windowId).map(item => item.metadata.id);
-      const places = Object.values(h.firefox.storage["contexts.v1"]).flatMap(({tabs}) => tabs.map(({id}) => id));
+      const places = Object.values(savedContexts(h.firefox.storage)).flatMap(({tabs}) => tabs.map(({id}) => id));
       for (const id of before) {
         const isHere = inWork.includes(id);
         const isKept = isHere || !["another context", "an empty context"].includes(target);
@@ -4156,7 +4189,7 @@ test("a tab that goes to a window without a name and from there to a context lea
     else await dragTo(h, "other", windowOf(h, "trip"));
     await pass(h, 20000);
     assert.ok(!ids(h).includes("other"));
-    const places = Object.values(h.firefox.storage["contexts.v1"]).flatMap(({tabs}) => tabs.map(({id}) => id));
+    const places = Object.values(savedContexts(h.firefox.storage)).flatMap(({tabs}) => tabs.map(({id}) => id));
     assert.equal(places.filter(id => id === "other").length, 1);
   }
 });
@@ -4272,23 +4305,21 @@ for (const what of ["a note", "a newer page"]) {
 }
 
 async function changeSaved(h, change, order = tabs => tabs) {
-  const items = structuredClone(h.firefox.storage["contexts.v1"]);
-  const {tabs} = items.work;
-  items.work.tabs = order(tabs.map(node => ({...node, ...(change?.(node) || {})})));
-  await h.firefox.browser.storage.local.set({"contexts.v1": items});
+  await h.changeSaved(({work}) => {
+    work.tabs = order(work.tabs.map(node => ({...node, ...(change?.(node) || {})})));
+  });
 }
 
 test("a saved tab that left its context's closed window costs later saves nothing (#481)", async () => {
   const h = await settled(setup({contexts: twoContexts(), live: ["work", "trip"]}));
   const windowId = windowOf(h);
   const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
-  const {local} = h.firefox.browser.storage;
-  const {get} = local;
+  const {contexts} = h.sandbox;
   const {query} = h.firefox.browser.tabs;
   let reads = 0;
-  local.get = (...args) => {
-    if ([args[0]].flat().includes("contexts.v1")) reads++;
-    return get(...args);
+  h.sandbox.contexts = () => {
+    reads++;
+    return contexts();
   };
   h.firefox.browser.tabs.query = info => {
     if (!Object.keys(info).length) reads++;
@@ -4424,7 +4455,7 @@ test("a tab that shows under another parent without moving is saved there", asyn
 
 test("unnamed, private and archived windows save nothing", async () => {
   const h = await settled(setup({live: []}));
-  const before = structuredClone(h.firefox.storage["contexts.v1"]);
+  const before = structuredClone(savedContexts(h.firefox.storage));
   const [unnamed] = [...h.firefox.windows.values()];
   const secret = h.firefox.openWindow([{url: page("secret"), active: true}], {contextId: "work", incognito: true});
   const archived = h.firefox.openWindow([{url: page("old"), active: true}], {contextId: "gone"});
@@ -4442,7 +4473,7 @@ test("unnamed, private and archived windows save nothing", async () => {
   }
   await pass(h, 20000);
   assert.equal(h.writes.length, 0);
-  assert.deepEqual(h.firefox.storage["contexts.v1"], before);
+  assert.deepEqual(savedContexts(h.firefox.storage), before);
   assert.deepEqual(h.firefox.storage["archivedContexts.v1"], archive);
 });
 
@@ -4462,7 +4493,7 @@ test("changes that a stopped background did not save are saved when it starts ag
 test("a save that fails is tried again", async () => {
   const h = await settled(setup());
   const {storageSet} = h.firefox.fault;
-  h.firefox.fault.storageSet = values => Boolean(values["contexts.v1"]);
+  h.firefox.fault.storageSet = storesContexts;
   h.expectReports("saveChangedWindows: Error: Simulated storageSet failure");
   await open(h, page("new"));
   await pass(h, 1000);
@@ -4826,13 +4857,13 @@ for (const [method, params] of Object.entries(PARKINGS)) {
         ],
         `${wait} ms`,
       );
-      const before = structuredClone(h.firefox.storage["contexts.v1"]);
+      const before = structuredClone(savedContexts(h.firefox.storage));
       for (const agreed of [undefined, [], ["b"]]) {
         const reply = await h.request(method, {...params(older), ...(agreed && {replaces: agreed})});
         assert.equal(reply.code, "savedPagesNewer");
         assert.deepEqual(reply.params, [agreed?.length ? "1" : "2"]);
       }
-      assert.deepEqual(h.firefox.storage["contexts.v1"], before, "nothing changed");
+      assert.deepEqual(savedContexts(h.firefox.storage), before, "nothing changed");
       assert.ok(h.firefox.windows.has(older));
       const pagesOf = saved => Object.fromEntries(saved.tabs.map(({id, url}) => [id, url]));
       const savedIn = at =>
@@ -5021,7 +5052,9 @@ test("pages saved by an earlier version may be newer, so a question about lost t
   const {h, older} = await olderPages(change);
   await pass(h, 700);
   assert.equal((await listedOf(h, older)).mayReplacePages, false, "it is known");
-  for (const node of stored(h).tabs) delete node.pageFrom;
+  await changeStored(h, work => {
+    for (const node of work.tabs) delete node.pageFrom;
+  });
   const {drops, newerPages, mayReplacePages} = await listedOf(h, older);
   assert.deepEqual([drops.length, newerPages, mayReplacePages], [1, [], true]);
   // In the current window, and when the pages are the same, there is nothing to say.
@@ -5305,7 +5338,7 @@ test("a window that closes after an auto-save has read them all is no error eith
 test("an auto-save that fails with Firefox's message for a broken storage is reported", async () => {
   const h = await settled(setup());
   h.firefox.fault.storageSet = values => {
-    if (values["contexts.v1"]) throw new Error("An unexpected error occurred");
+    if (storesContexts(values)) throw new Error("An unexpected error occurred");
   };
   h.expectReports("saveChangedWindows: Error: An unexpected error occurred");
   await open(h, page("new"));

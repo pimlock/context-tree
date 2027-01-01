@@ -2939,8 +2939,10 @@ function scheduleOthersRender() {
   if (focusedWindowId === undefined || focusedWindowId === windowId) scheduleRender();
 }
 
-// What the background stores when tabs close or come back, a context is saved or a window gets the focus.
-const CONTEXT_KEYS = ["contexts.v1", "contextUsage.v1"];
+// What the background stores when tabs close or come back, a context is saved or a window gets the focus. Each saved
+// context has a key of its own, which starts with SAVED_CONTEXT_PREFIX, and "contextIndex.v1" lists them all.
+const SAVED_CONTEXT_PREFIX = "context.v1.";
+const CONTEXT_KEYS = ["contextIndex.v1", "contextUsage.v1"];
 const OTHERS_KEYS = new Set([
   ...CONTEXT_KEYS,
   "actionAnalytics.v1",
@@ -2952,10 +2954,11 @@ const OTHERS_KEYS = new Set([
 
 // Whether what was stored is about this window. A window without a context can have got one of those that changed.
 function isAboutThisWindow(changes) {
-  if (Object.keys(changes).some(key => !OTHERS_KEYS.has(key))) return true;
-  if (!savedContextId) return CONTEXT_KEYS.some(key => changes[key]);
-  const {oldValue, newValue} = changes["contexts.v1"] ?? {};
-  return JSON.stringify(oldValue?.[savedContextId]) !== JSON.stringify(newValue?.[savedContextId]);
+  const keys = Object.keys(changes);
+  if (keys.some(key => !OTHERS_KEYS.has(key) && !key.startsWith(SAVED_CONTEXT_PREFIX))) return true;
+  if (!savedContextId) return keys.some(key => CONTEXT_KEYS.includes(key) || key.startsWith(SAVED_CONTEXT_PREFIX));
+  const {oldValue, newValue} = changes[SAVED_CONTEXT_PREFIX + savedContextId] ?? {};
+  return JSON.stringify(oldValue) !== JSON.stringify(newValue);
 }
 
 let shownContextNote = "";

@@ -16,6 +16,10 @@ const ERROR_MESSAGES = Object.freeze({
   invalidCommandId: "Invalid command ID.",
   privateWindow: "Private windows are unavailable.",
   contextNotFound: "Context not found.",
+  contextsNotRead:
+    "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again.",
+  contextsNewer:
+    "Your saved contexts were stored by a newer version of Context Tree. They are still stored. Update Context Tree to use them.",
   contextOrWindowId: "Expected a context ID or a window ID.",
   contextOrWindow: "Specify a context or window.",
   windowNotFound: "Window not found.",
@@ -268,9 +272,15 @@ const REPORTED_ERROR_LIMIT = 50;
 const reportedErrors = [];
 let reportedErrorCount = 0;
 
+// What everything that needs the saved contexts fails with while the context store can't give them. The store has
+// reported why, once (contextsLoaded in context-store.js), so the jobs that fail for it say nothing more.
+/** @param {Thrown} error */
+const isContextsRefusal = error => error?.code === "contextsNotRead" || error?.code === "contextsNewer";
+
 // `where` says in a few words what failed.
 /** @param {string} where @param {Thrown} error */
 function reportFailure(where, error) {
+  if (isContextsRefusal(error)) return;
   console.error(`Context Tree: ${where}:`, error);
   // An object without a prototype has no text of its own.
   const text = typeof error?.toString === "function" || error == null ? String(error) : "[object Object]";

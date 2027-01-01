@@ -187,15 +187,12 @@ export default async function (ctx) {
   assert.deepEqual([moved.note, moved.cookieStoreId], ["Read this", "firefox-container-1"]);
   assert.deepEqual(await theirs("group.list"), []);
   assert.deepEqual(await call("group.list"), []);
-  const saved = await sidebar.evaluate(async () => {
-    const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-    return Object.fromEntries(
-      Object.values(contexts).map(({name, tabs, groups}) => [
-        name,
-        {groups: groups?.length ?? 0, goes: tabs.filter(tab => tab.label === "Leaves").map(tab => tab.note)},
-      ]),
-    );
-  });
+  const saved = Object.fromEntries(
+    Object.values(await ctx.savedContexts(sidebar)).map(({name, tabs, groups}) => [
+      name,
+      {groups: groups?.length ?? 0, goes: tabs.filter(tab => tab.label === "Leaves").map(tab => tab.note)},
+    ]),
+  );
   assert.deepEqual(saved, {"Home base": {groups: 0, goes: ["Read this"]}, Trips: {groups: 0, goes: []}});
 
   // #337: a group made between the children of two pinned tabs moves as one, so it stays the group it was made as.

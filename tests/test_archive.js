@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
 const {connectHost} = require("./helpers/native");
 
 const contexts = () => ({
@@ -35,7 +35,7 @@ async function setup(live = ["work"]) {
 
 test("a parked context leaves every list and comes back whole", async () => {
   const {firefox, ok, names} = await setup();
-  const before = structuredClone(firefox.storage["contexts.v1"].trip);
+  const before = structuredClone(savedContexts(firefox.storage).trip);
   await ok("context.archive", {contextId: "trip", note: "Spain in May"});
   assert.deepEqual(await names(), ["Work"]);
   const windowId = [...firefox.windows.keys()][0];
@@ -57,7 +57,7 @@ test("a parked context leaves every list and comes back whole", async () => {
   );
 
   assert.deepEqual(await ok("archive.restore", {contextId: "trip"}), {id: "trip", name: "Trip"});
-  assert.deepEqual(structuredClone(firefox.storage["contexts.v1"].trip), {...before, note: "Spain in May"});
+  assert.deepEqual(structuredClone(savedContexts(firefox.storage).trip), {...before, note: "Spain in May"});
   assert.deepEqual(await ok("archive.list"), []);
 });
 
@@ -156,35 +156,36 @@ test("archiving with a note also needs the note permission, and waits for the us
 
 test("a client cannot archive a context whose older window lacks saved tabs, only the user can (#423)", async () => {
   // The window is older than what is saved: another one saved the context since, with one more tab.
-  const age = ({firefox, h}) => {
-    const {work} = firefox.storage["contexts.v1"];
-    work.savedAt = "2030-01-01T00:00:00.000Z";
-    work.window = {name: "another window", savedAt: work.savedAt};
-    work.tabs.push(tab("w2", null, {title: "Later", url: "https://example.com/later"}));
+  const age = async ({firefox, h}) => {
+    await h.changeSaved(({work}) => {
+      work.savedAt = "2030-01-01T00:00:00.000Z";
+      work.window = {name: "another window", savedAt: work.savedAt};
+      work.tabs.push(tab("w2", null, {title: "Later", url: "https://example.com/later"}));
+    });
     [...firefox.windows.values()].find(win => win.contextId === "work").values.contextWindow = ["this window"];
     h.run("savedWindows.clear()");
   };
   const asked = await withClient(["close"]);
-  age(asked);
-  const before = structuredClone(asked.firefox.storage["contexts.v1"]);
+  await age(asked);
+  const before = structuredClone(savedContexts(asked.firefox.storage));
   const refused = await asked.submit([
     {type: "archive", context: "Trip"},
     {type: "archive", context: "Work"},
   ]);
   assert.equal(refused.error.code, "conflict");
   assert.match(refused.error.message, /would be removed from the context: 1\./);
-  assert.deepEqual(asked.firefox.storage["contexts.v1"], before, "nothing in the batch ran");
+  assert.deepEqual(savedContexts(asked.firefox.storage), before, "nothing in the batch ran");
 
   // The same when the window became an older one after the user was asked.
   const waits = await withClient([]);
   const {result} = await waits.submit([{type: "archive", context: "Work", note: "Done"}]);
   assert.equal(result.state, "pending");
-  age(waits);
+  await age(waits);
   const reply = await waits.settings("approve-action", {actionId: result.actionId});
   assert.notEqual(reply.result?.state, "succeeded");
   assert.deepEqual(await waits.ok("archive.list"), []);
   assert.deepEqual(
-    waits.firefox.storage["contexts.v1"].work.tabs.map(({id}) => id),
+    savedContexts(waits.firefox.storage).work.tabs.map(({id}) => id),
     ["w1", "w2"],
   );
 });

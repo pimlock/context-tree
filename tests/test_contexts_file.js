@@ -7,11 +7,12 @@ const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts, storesContexts} = require("./helpers/firefox");
 const {connectHost} = require("./helpers/native");
 
 const FIXTURE = readFileSync(join(__dirname, "fixtures", "contexts-file-v1.json"), "utf8");
-const DATA = "contexts.v1";
+const INDEX = "contextIndex.v1";
+const isContextKey = key => key.startsWith("context.v1.");
 const ARCHIVE = "archivedContexts.v1";
 const USAGE = "contextUsage.v1";
 
@@ -32,10 +33,12 @@ async function setup({contexts = {}, archive = {}, usage = {}, live = [], contai
     return reply.result;
   };
   const stored = key => Object.values(structuredClone(firefox.storage[key] ?? {}));
+  const saved = () => structuredClone(savedContexts(firefox.storage));
   return {
     firefox,
     h,
     ok,
+    saved,
     save: () => ok("contexts-file.create"),
     read: text => ok("contexts-file.read", {text}),
     // Loads what is ticked at first, or everything.
@@ -44,9 +47,9 @@ async function setup({contexts = {}, archive = {}, usage = {}, live = [], contai
       const ticked = list => list.flatMap(({here}, index) => (here && !all ? [] : [index]));
       return ok("contexts-file.load", {text, contexts: ticked(rows), archive: ticked(archived), ...params});
     },
-    contexts: () => stored(DATA),
+    contexts: () => Object.values(saved()),
     archive: () => stored(ARCHIVE),
-    context: name => stored(DATA).find(context => context.name === name),
+    context: name => Object.values(saved()).find(context => context.name === name),
   };
 }
 
@@ -247,8 +250,9 @@ test("fields that this version doesn't know are ignored", async () => {
   await s.load(text, {createContainers: true});
   assert.doesNotMatch(JSON.stringify(s.firefox.storage), /later|density|Agent/);
   assert.deepEqual(
-    Object.keys(s.firefox.storage).filter(key => !before.includes(key)),
+    Object.keys(s.firefox.storage).filter(key => !before.includes(key) && !isContextKey(key)),
     [],
+    "nothing but the loaded contexts, each under its key",
   );
 });
 
@@ -258,20 +262,24 @@ test("what is here unchanged is told, and loading it all the same adds a second 
   let file = await s.read(text);
   assert.deepEqual([file.contexts[0].here, file.archive[0].here], ["contexts", "archive"]);
   // Only viewed since, and the palette opened Settings there.
-  s.firefox.storage[DATA].trip.tabs[3].lastUsedAt = 1780000000000;
-  s.firefox.storage[DATA].trip.tabs.push(tab("set", null, {url: "moz-extension://test/options.html#save-contexts"}));
+  await s.h.changeSaved(({trip}) => {
+    trip.tabs[3].lastUsedAt = 1780000000000;
+    trip.tabs.push(tab("set", null, {url: "moz-extension://test/options.html#save-contexts"}));
+  });
   assert.equal((await s.read(text)).contexts[0].here, "contexts");
-  s.firefox.storage[DATA].trip.tabs[3].note = "changed";
+  await s.h.changeSaved(({trip}) => {
+    trip.tabs[3].note = "changed";
+  });
   file = await s.read(text);
   assert.deepEqual([file.contexts[0].here, file.contexts[0].newName], [undefined, "Trip (2)"]);
 
-  const before = structuredClone(s.firefox.storage[DATA].trip);
+  const before = s.saved().trip;
   await s.load(text);
   assert.deepEqual(
     s.contexts().map(({name}) => name),
     ["Trip", "Trip (2)"],
   );
-  assert.deepEqual(structuredClone(s.firefox.storage[DATA].trip), before);
+  assert.deepEqual(s.saved().trip, before);
   assert.equal(s.archive().length, 1, "it was here already");
   assert.equal((await s.read(text)).contexts[0].here, "contexts", "as Trip (2)");
   await s.load(text, {all: true});
@@ -351,12 +359,14 @@ test("loading is one write: if it fails, nothing changed", async () => {
   const writes = [];
   s.firefox.fault.storageSet = values => {
     writes.push(Object.keys(values));
-    if (values[DATA]) throw new Error("The disk is full");
+    if (storesContexts(values)) throw new Error("The disk is full");
   };
   const params = {text: FIXTURE, contexts: [0, 1], archive: [0], createContainers: true};
   const reply = await s.h.request("contexts-file.load", params);
   assert.match(reply.error, /disk is full/);
-  assert.deepEqual(writes, [[DATA, ARCHIVE, USAGE]]);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].filter(isContextKey).length, 2, "each loaded context has its key");
+  assert.deepEqual(writes[0].filter(key => !isContextKey(key)).sort(), [ARCHIVE, USAGE, INDEX].sort());
   assert.deepEqual(structuredClone(s.firefox.storage), before);
   assert.equal(s.firefox.identities.length, 0);
 });
@@ -374,10 +384,13 @@ test("only what is ticked is loaded, and nothing at all is an error", async () =
 test("undo takes away exactly what was loaded", async () => {
   const s = await setup({contexts: {trip: TRIP}, archive: {old: OLD}, usage: {trip: 5}, containers: WORK});
   const before = structuredClone(s.firefox.storage);
+  const savedBefore = s.saved();
   const {undo} = await s.load(FIXTURE, {createContainers: true});
   assert.equal(s.firefox.identities.length, 2);
   assert.deepEqual(await s.ok("contexts-file.undo", undo), {containersKept: 0});
-  for (const key of [DATA, ARCHIVE, USAGE]) assert.deepEqual(structuredClone(s.firefox.storage[key]), before[key]);
+  assert.deepEqual(s.saved(), savedBefore);
+  assert.deepEqual(Object.keys(s.firefox.storage).filter(isContextKey), Object.keys(before).filter(isContextKey));
+  for (const key of [ARCHIVE, USAGE]) assert.deepEqual(structuredClone(s.firefox.storage[key]), before[key]);
   assert.deepEqual(
     s.firefox.identities.map(({name}) => name),
     ["Work"],
@@ -399,10 +412,10 @@ test("undo is refused once something of it was changed, opened or moved, and cha
     const {undo} = await s.load(FIXTURE);
     await apply(s, s.context("Lisbon in May ✈️").id);
     await s.h.idle();
-    const before = structuredClone(s.firefox.storage[DATA]);
+    const before = s.saved();
     const reply = await s.h.request("contexts-file.undo", undo);
     assert.match(reply.code ?? "", /^fileUndo(Changed|Gone)$/, change);
-    assert.deepEqual(structuredClone(s.firefox.storage[DATA]), before, change);
+    assert.deepEqual(s.saved(), before, change);
   }
 });
 
@@ -808,7 +821,10 @@ test("a file that was loaded without its missing containers is recognized", asyn
   const {contexts, archive} = await s.read(FIXTURE);
   assert.ok([...contexts, ...archive].every(({here}) => here));
   assert.deepEqual(contexts[1].missing, {0: 1}, "the user can still load it with its container");
-  s.firefox.storage[DATA][s.context("Lisbon in May ✈️").id].tabs[1].note = "changed";
+  const {id: lisbon} = s.context("Lisbon in May ✈️");
+  await s.h.changeSaved(saved => {
+    saved[lisbon].tabs[1].note = "changed";
+  });
   assert.equal((await s.read(FIXTURE)).contexts[1].here, undefined);
 });
 
@@ -1158,6 +1174,7 @@ test("a file with random damage loads what is right, or says what is wrong, and 
   const {text} = await base.save();
   const s = await setup({contexts: {trip: TRIP}, archive: {old: OLD}, containers: CONTAINERS});
   const before = structuredClone(s.firefox.storage);
+  const savedBefore = s.saved();
   const outcomes = {};
   for (let round = 0; round < 600; round++) {
     let changed;
@@ -1182,11 +1199,11 @@ test("a file with random damage loads what is right, or says what is wrong, and 
     if (reply.ok) {
       for (const context of [...s.contexts(), ...s.archive()])
         if (!["trip", "old"].includes(context.id)) checkStored(context, label);
-      const {trip} = s.firefox.storage[DATA];
-      assert.deepEqual(structuredClone(trip), before[DATA].trip, label);
+      assert.deepEqual(s.saved().trip, savedBefore.trip, label);
       await s.ok("contexts-file.undo", reply.result.undo);
     }
-    for (const key of [DATA, ARCHIVE]) assert.deepEqual(structuredClone(s.firefox.storage[key]), before[key], label);
+    assert.deepEqual(s.saved(), savedBefore, label);
+    assert.deepEqual(structuredClone(s.firefox.storage[ARCHIVE]), before[ARCHIVE], label);
   }
   assert.ok(outcomes.loaded > 200 && outcomes.fileDamaged > 50, JSON.stringify(outcomes));
   assert.equal(s.firefox.windows.size, 0);

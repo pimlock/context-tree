@@ -651,7 +651,7 @@ async function removeUnusedContexts(record) {
     .map(id => items[id])
     .filter(item => item && !item.tabs.length && !windows.some(win => win.contextId === item.id));
   if (!removed.length) return;
-  await forgetContexts(items, removed);
+  await forgetContexts(removed);
   record.removedContexts = removed.map(({id, name}) => ({id, name}));
   const {message} = contextTreeError("createdRemoved", removed.map(({name}) => name).join(", "));
   record.error = `${record.error} ${message}`;

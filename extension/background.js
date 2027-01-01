@@ -1,7 +1,6 @@
 "use strict";
 
 const WINDOW_KEY = "context";
-const DATA_KEY = "contexts.v1";
 const COMMAND_USAGE_KEY = "paletteCommandUsage.v1";
 const CONTEXT_USAGE_KEY = "contextUsage.v1";
 const HOST = "context_tree";
@@ -54,23 +53,6 @@ function serialize(action) {
   const work = pending.then(action);
   pending = work.catch(() => {});
   return work;
-}
-
-/** @returns {Promise<Record<string, SavedContext>>} */
-async function contexts() {
-  const values = await browser.storage.local.get(DATA_KEY);
-  return withSettledTrees(values[DATA_KEY] ?? {});
-}
-
-// An earlier version could save a loop of parents, or a pinned tab under an unpinned one. The next save of the context
-// stores it without.
-function withSettledTrees(items) {
-  for (const context of Object.values(items)) if (context.tabs) context.tabs = settlePinned(context.tabs);
-  return items;
-}
-
-async function save(items, context) {
-  await browser.storage.local.set({[DATA_KEY]: withSettledTrees({...items, [context.id]: withWindow(context)})});
 }
 
 async function usageFor(key) {
@@ -799,9 +781,8 @@ async function openContext(context, windows, focus = true, keepFocus = false) {
       await browser.sessions.setWindowValue(created.id, WINDOW_KEY, context.id);
       const items = await contexts();
       if (Object.hasOwn(items, context.id)) {
-        // If this fails, the next auto-save does it. A caller can save what it read before, so it gets the name too.
-        await save(items, items[context.id]).catch(reportUnlessGone("openContext: save the window's name"));
-        context.window = withWindow(items[context.id]).window;
+        // If this fails, the next auto-save does it.
+        await saveContext(items[context.id]).catch(reportUnlessGone("openContext: save the window's name"));
       }
     }
     if (!context.tabs.length) {
@@ -864,13 +845,10 @@ async function closeUnusedSpare(windowId) {
   if (await closeOwnBlank(tab.id)) await closeEmptiedWindow(windowId, new Set([tab.id]), true);
 }
 
-async function forgetContexts(items, removed) {
+async function forgetContexts(removed) {
   const usage = await usageFor(CONTEXT_USAGE_KEY);
-  for (const {id} of removed) {
-    delete items[id];
-    delete usage[id];
-  }
-  await browser.storage.local.set({[DATA_KEY]: items, [CONTEXT_USAGE_KEY]: usage});
+  for (const {id} of removed) delete usage[id];
+  await storeContexts({removed: removed.map(({id}) => id), others: {[CONTEXT_USAGE_KEY]: usage}});
   for (const context of removed) Drafts.forgetContext(context);
   await forgetEmptiedContexts(item => removed.some(({id}) => id === item.contextId));
 }
@@ -923,7 +901,7 @@ async function park(named, window, before, agreed) {
   const context = {...named, ...items[named.id], name: named.name};
   const keep = await checkParkingLoss(window.id, context, agreed);
   const {snapshot, browserTabs, summary} = await capture(context, window.id, {keep});
-  await save(items, snapshot);
+  await saveContext(snapshot);
   if (window.contextId !== context.id) {
     await browser.sessions.setWindowValue(window.id, WINDOW_KEY, context.id);
   }
@@ -1099,7 +1077,7 @@ async function placeSplitPartner(windowId, tree, node, parentId) {
 async function closeTabs(params) {
   invariant(Array.isArray(params.tabIds) && params.tabIds.every(id => typeof id === "string"), "tabIdList");
   const ids = new Set(params.tabIds);
-  const {items, context, windowId: liveId, tabs} = await contextTabTree(params);
+  const {context, windowId: liveId, tabs} = await contextTabTree(params);
   const parked = liveId === null;
   const contextId = parked
     ? context.id
@@ -1122,7 +1100,7 @@ async function closeTabs(params) {
     const activeId = remaining.find(tab => tab.active)?.id ?? remaining[0]?.id;
     const {groups: saved, ...rest} = context;
     const groups = groupsOf(remaining, saved);
-    await save(items, {
+    await saveContext({
       ...rest,
       ...(groups.length && {groups}),
       tabs: remaining.map(tab => ({...tab, active: tab.id === activeId})),
@@ -1421,7 +1399,7 @@ async function revealTab({windowId, contextId, tabId}) {
 
 // Reads one tab of an open or parked context and, if `changes` is given, stores its fields changed by it.
 async function editTabNode({windowId, contextId, tabId}, changes) {
-  const {items, context, windowId: liveId, tabs} = await contextTabTree({contextId, windowId});
+  const {context, windowId: liveId, tabs} = await contextTabTree({contextId, windowId});
   const tab = tabs.find(node => node.id === tabId);
   invariant(tab, "tabMissing");
   if (!changes) return tab;
@@ -1430,7 +1408,7 @@ async function editTabNode({windowId, contextId, tabId}, changes) {
   if (parked) {
     const withTimes = node => ({...node, editedAt: editTimes(tab, node)});
     const edited = tabs.map(node => (node === tab ? withTimes({...node, ...changed}) : node));
-    await save(items, {...context, tabs: edited, savedAt: new Date().toISOString()});
+    await saveContext({...context, tabs: edited, savedAt: new Date().toISOString()});
   } else {
     await writeTabNode(tab.tabId, {...(await withStoredParent(tab, liveId)), ...changed});
     checkReturnedContexts();
@@ -1456,7 +1434,7 @@ async function contextNote(params, writing) {
   const context = contextById(items, params.contextId);
   if (!writing) return {note: context.note ?? ""};
   const {note: _, ...rest} = context;
-  await save(items, note ? {...rest, note} : rest);
+  await saveContext(note ? {...rest, note} : rest);
   return {note};
 }
 
@@ -1606,7 +1584,7 @@ async function dispatch({v, method, params = {}} = {}) {
       const items = await contexts();
       const context = contextById(items, params.contextId);
       const {name} = namedContext(items, {contextId: context.id}, params.name);
-      await save(items, {...context, name});
+      await saveContext({...context, name});
       return {id: context.id, name};
     }
     case "context.import":
@@ -1624,7 +1602,7 @@ async function dispatch({v, method, params = {}} = {}) {
       const context = contextById(items, params.contextId);
       invariant(!windows.some(win => win.contextId === context.id), "deleteOpenContext");
       invariant(context.tabs.length === params.expectedTabs, "savedTabCountChanged");
-      await forgetContexts(items, [context]);
+      await forgetContexts([context]);
       return {id: context.id};
     }
     case "context.archive":
@@ -1645,11 +1623,11 @@ async function dispatch({v, method, params = {}} = {}) {
       const context = namedContext(items, win, params.name);
       // Saving an older window would replace what its context has. It only gets the name.
       if (context.tabs?.length && !(await isCurrentWindow(win.id, context))) {
-        await save(items, context);
+        await saveContext(context);
         return {id: context.id, name: context.name, saved: true, tabs: context.tabs.length};
       }
       const {snapshot, summary} = await capture(context, win.id);
-      await save(items, snapshot);
+      await saveContext(snapshot);
       await browser.sessions.setWindowValue(win.id, WINDOW_KEY, snapshot.id);
       if (win.focused) await rememberContextUse(snapshot.id, Date.now());
       return {id: snapshot.id, name: snapshot.name, ...summary};
@@ -1666,7 +1644,7 @@ async function dispatch({v, method, params = {}} = {}) {
           await browser.sessions.setWindowValue(created.id, BLANK_TAB_KEY, start.id);
         }
         const {snapshot} = await capture(context, created.id);
-        await save(items, snapshot);
+        await saveContext(snapshot);
       } catch (error) {
         await closeOwnWindow(created.id, {blankId: first?.id}).catch(reportUnlessGone("context.create: close it"));
         throw error;
@@ -1709,12 +1687,12 @@ async function dispatch({v, method, params = {}} = {}) {
       // The window can close while the other context opens. The context is saved with its name all the same.
       const snapshot = withWindow(captured);
       if (method === "context.save") {
-        await save(items, snapshot);
+        await saveContext(snapshot);
         return {id: context.id, ...summary};
       }
       const target = contextById(items, params.contextId);
       const targetWindowId = await openContext(target, windows);
-      await save(items, snapshot);
+      await saveContext(snapshot);
       if (targetWindowId !== win.id) {
         // The target window is in front, so the leave prompt that kept this window open could go unseen. A window
         // that had focus during the wait was seen, and the user may have moved on, so it stays where it is.

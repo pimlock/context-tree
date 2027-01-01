@@ -163,7 +163,11 @@ export default async function contextsFile(ctx) {
   await ctx.call(page, "context.note.set", {contextId: (await byName("Lisbon in May")).id, note: "Nine days"});
   const [archived] = await ctx.call(page, "archive.list");
   await ctx.call(page, "archive.delete", {contextId: archived.id});
-  const before = await page.evaluate(() => browser.storage.local.get(["contexts.v1", "archivedContexts.v1"]));
+  const stored = async () => ({
+    contexts: await ctx.savedContexts(page),
+    archive: (await page.evaluate(() => browser.storage.local.get("archivedContexts.v1")))["archivedContexts.v1"],
+  });
+  const before = await stored();
   await choose("context-tree-2026-08-01.json", text);
   await until("the new rows", async () => (await rows())[1]?.[2]);
   assert.deepEqual(
@@ -200,9 +204,9 @@ export default async function contextsFile(ctx) {
   await page.keyboard.press("Enter");
   const undone = await message("fileUndone");
   await until("undo", async () => (await statusText()) === undone);
-  const after = await page.evaluate(() => browser.storage.local.get(["contexts.v1", "archivedContexts.v1"]));
-  assert.deepEqual(after["archivedContexts.v1"], before["archivedContexts.v1"]);
-  assert.deepEqual(Object.keys(after["contexts.v1"]).sort(), Object.keys(before["contexts.v1"]).sort());
+  const after = await stored();
+  assert.deepEqual(after.archive, before.archive);
+  assert.deepEqual(Object.keys(after.contexts).sort(), Object.keys(before.contexts).sort());
 
   // ---- Undo is refused once one of them was opened
   await choose("context-tree-2026-08-01.json", text);
@@ -363,10 +367,10 @@ export default async function contextsFile(ctx) {
   site.close();
 
   // ---- Files that can't be loaded at all
-  const stored = () => page.evaluate(async () => JSON.stringify(await browser.storage.local.get("contexts.v1")));
+  const saved = async () => JSON.stringify(await ctx.savedContexts(page));
   // The window that was opened above is still being saved.
   await ctx.settle(2000);
-  const unchanged = await stored();
+  const unchanged = await saved();
   for (const [name, content, code] of [
     ["holiday.jpg", "\u00ff\u00d8\u00ff\u00e0 JFIF", "fileNotContexts"],
     ["cut-off.json", text.slice(0, 700), "fileDamaged"],
@@ -379,7 +383,7 @@ export default async function contextsFile(ctx) {
     assert.equal(await page.$eval("#contexts-file-panel", panel => panel.hidden), true);
     if (code === "fileDamaged") await looks("not-loaded");
   }
-  assert.equal(await stored(), unchanged);
+  assert.equal(await saved(), unchanged);
 
   // ---- 200 contexts with 12,000 tabs: the page goes on drawing
   const many = {

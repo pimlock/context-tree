@@ -30,11 +30,69 @@ function source(file) {
   return readFileSync(join(EXTENSION, file), "utf8");
 }
 
+// The keys of the context store (extension/context-store.js): the index, one key for each context, the key of the
+// layout before, and its backup.
+const CONTEXT_INDEX = "contextIndex.v1";
+const CONTEXT_PREFIX = "context.v1.";
+const OLD_CONTEXTS = "contexts.v1";
+const CONTEXTS_BACKUP = "contextsBackup.v1";
+const isContextStoreKey = key =>
+  [CONTEXT_INDEX, OLD_CONTEXTS, CONTEXTS_BACKUP].includes(key) || String(key).startsWith(CONTEXT_PREFIX);
+
+function frozenDeep(value) {
+  if (value && typeof value === "object") for (const item of Object.values(value)) frozenDeep(item);
+  return Object.freeze(value);
+}
+
+// The saved contexts as they are stored, ID -> context, in their order. `storage` is createFirefox().storage. A frozen
+// copy: the background would not see a change here, so a test changes them with changeSaved(). Before the background
+// has moved them, they are still under the old key, where a test can prepare them.
+function savedContexts(storage) {
+  const index = storage[CONTEXT_INDEX];
+  if (!index) return storage[OLD_CONTEXTS];
+  return frozenDeep(clone(Object.fromEntries(index.ids.map(id => [id, storage[CONTEXT_PREFIX + id]]))));
+}
+
+// All saved contexts as they are once a storage.local.set call with these values is stored, ID -> context.
+function contextsAfter(storage, values) {
+  const index = values[CONTEXT_INDEX] ?? storage[CONTEXT_INDEX];
+  const stored = id => values[CONTEXT_PREFIX + id] ?? storage[CONTEXT_PREFIX + id];
+  return frozenDeep(clone(Object.fromEntries((index?.ids ?? []).map(id => [id, stored(id)]))));
+}
+
+// The contexts that one storage.local.set call stores, ID -> context. Empty when it stores none.
+function contextsIn(values) {
+  return Object.fromEntries(
+    Object.entries(values)
+      .filter(([key]) => key.startsWith(CONTEXT_PREFIX))
+      .map(([key, context]) => [key.slice(CONTEXT_PREFIX.length), context]),
+  );
+}
+
+// Whether a storage.local.set call changes the saved contexts: it stores one, or the index after one was added or removed.
+const storesContexts = values =>
+  Object.keys(values).some(key => key === CONTEXT_INDEX || key.startsWith(CONTEXT_PREFIX));
+
+// Only the context store may read or write its keys. The scripts of the extension have no path in a stack, and a test
+// may do what it likes.
+function checkContextStoreOwner(keys) {
+  const touched = keys.filter(isContextStoreKey);
+  if (!touched.length) return;
+  const caller = new Error().stack
+    .split("\n")
+    .slice(1)
+    .find(line => !line.includes(__filename));
+  const script = /[( ]([a-z0-9-]+\.js):\d+:\d+\)?$/.exec(caller ?? "")?.[1];
+  if (script && script !== "context-store.js") {
+    throw new Error(`${script} uses ${touched[0]} in storage.local, which only context-store.js may`);
+  }
+}
+
 function backgroundScripts() {
   return JSON.parse(source("manifest.json")).background.scripts;
 }
 
-// A saved-tab record in the shape stored in contexts.v1.
+// A saved-tab record in the shape that a saved context has.
 function tab(id, parentId = null, extra = {}) {
   return {
     id,
@@ -99,7 +157,8 @@ function createClock(initialTime = Date.now()) {
   };
 }
 
-// Creates a simulated browser. `contexts` seeds storage["contexts.v1"]; each
+// Creates a simulated browser. `contexts` seeds storage["contexts.v1"], where an earlier version stored them, so the
+// background moves them to the context store's layout when it starts; read them with savedContexts(). Each
 // id in `live` opens a window bound to that saved context with its tabs. `restoreTabsLazily` is Firefox's
 // browser.sessionstore.restore_tabs_lazily: a reopened window's inactive tabs come back discarded. With
 // `reopenedPagesLoad`, a reopened window's loaded tabs show about:blank, as in Firefox, until `finishLoading()`.
@@ -120,7 +179,7 @@ function createFirefox({
   // The data permissions the user granted, or null for a browser that has none: Chrome, and Firefox before 140.
   dataPermissions = ["browsingActivity", "websiteContent"],
 } = {}) {
-  const storage = {"contexts.v1": contexts, ...seed};
+  const storage = {[OLD_CONTEXTS]: contexts, ...seed};
   const windows = new Map();
   const tabs = new Map();
   const recentlyClosed = [];
@@ -135,7 +194,7 @@ function createFirefox({
   // Group ID -> its details. Tabs carry `groupId`, and a group without tabs is gone, as in Firefox.
   const groups = new Map();
   const granted = {data: dataPermissions};
-  const fault = {setTabValue: null, setWindowValue: null, tabsMove: null, storageSet: null};
+  const fault = {setTabValue: null, setWindowValue: null, tabsMove: null, storageSet: null, storageRemove: null};
   let sequence = 0;
   let splitSequence = 0;
   let closedSequence = 0;
@@ -443,6 +502,7 @@ function createFirefox({
     storage: {
       local: {
         get: async key => {
+          checkContextStoreOwner(key === null || key === undefined ? Object.keys(storage) : [key].flat());
           if (key === null || key === undefined) return clone(storage);
           return Object.fromEntries(
             (Array.isArray(key) ? key : [key])
@@ -450,14 +510,27 @@ function createFirefox({
               .map(name => [name, clone(storage[name])]),
           );
         },
+        // All keys of a call are stored, or none, and the listeners get what each key held before.
         set: async values => {
+          checkContextStoreOwner(Object.keys(values));
           failIf("storageSet", values);
-          Object.assign(storage, sortsStoredKeys ? sortedKeys(clone(values)) : clone(values));
-          const changes = Object.entries(values).map(([key, newValue]) => [key, {newValue: clone(newValue)}]);
+          const stored = sortsStoredKeys ? sortedKeys(clone(values)) : clone(values);
+          const changes = Object.keys(values).map(key => [
+            key,
+            {...(storage[key] !== undefined && {oldValue: clone(storage[key])}), newValue: clone(stored[key])},
+          ]);
+          Object.assign(storage, stored);
           events.storage.onChanged.fire(Object.fromEntries(changes), "local");
         },
         remove: async key => {
-          for (const name of Array.isArray(key) ? key : [key]) delete storage[name];
+          const names = [key].flat();
+          checkContextStoreOwner(names);
+          failIf("storageRemove", names);
+          const changes = names
+            .filter(name => storage[name] !== undefined)
+            .map(name => [name, {oldValue: clone(storage[name])}]);
+          for (const name of names) delete storage[name];
+          if (changes.length) events.storage.onChanged.fire(Object.fromEntries(changes), "local");
         },
       },
       onChanged: events.storage.onChanged,
@@ -795,7 +868,7 @@ function createFirefox({
   for (const contextId of live) {
     const win = {id: ++sequence, incognito: false, type: "normal", focused: false, contextId, values: {}};
     windows.set(win.id, win);
-    for (const item of storage["contexts.v1"][contextId].tabs) {
+    for (const item of storage[OLD_CONTEXTS][contextId].tabs) {
       const native = insert(win.id, item);
       tabs.get(native.id).metadata = clone(item);
     }
@@ -959,8 +1032,24 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
       const [reply] = firefox.events.runtime.onMessage.fire(run("__message"), sender);
       return plain(await reply);
     },
-    // Waits until the background mutation queue is idle, including jobs that queued jobs queue.
+    // Saves contexts as no request does, such as with what an earlier version or a crash left in them: `change` gets a
+    // copy of the saved contexts, ID -> context, and changes, adds or deletes in it. The context store stores the result.
+    changeSaved: async change => {
+      await call("contexts");
+      const before = savedContexts(firefox.storage);
+      const after = structuredClone(before);
+      await change(after);
+      const isChanged = id => JSON.stringify(after[id]) !== JSON.stringify(before[id]);
+      const saved = Object.keys(after)
+        .filter(isChanged)
+        .map(id => after[id]);
+      const removed = Object.keys(before).filter(id => !Object.hasOwn(after, id));
+      await call("storeContexts", {saved, removed});
+    },
+    // Waits until the background has its saved contexts and its mutation queue is idle, including jobs that queued
+    // jobs queue.
     idle: async () => {
+      await run("typeof contextsLoaded === 'function' ? contextsLoaded().catch(() => {}) : undefined");
       let last;
       do {
         const done = run("serialize(() => {})");
@@ -990,4 +1079,8 @@ module.exports = {
   backgroundScripts,
   tab,
   settle,
+  savedContexts,
+  contextsAfter,
+  contextsIn,
+  storesContexts,
 };

@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createClock, createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createClock, createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
 const {connectHost, ticketId} = require("./helpers/native");
 
 const NONE = {allContexts: false, contextIds: [], notes: false, parked: false, write: false};
@@ -222,6 +222,7 @@ test("a client finds closed PRs in a parked context and closes only those, leavi
   const h = await setupSaved();
   const client = await h.paired({...PRS, write: true});
   const windowsBefore = [...h.firefox.windows.keys()];
+  await h.idle();
   const storedBefore = structuredClone(h.firefox.storage);
   const [context, ...others] = await client.read();
   assert.deepEqual(others, []);
@@ -245,7 +246,7 @@ test("a client finds closed PRs in a parked context and closes only those, leavi
   const proposal = (await client.call("action.submit", {operations, idempotencyKey: "1".repeat(32)})).result;
   assert.equal(proposal.state, "pending");
   assert.equal(proposal.executed, false);
-  assert.equal(h.firefox.storage["contexts.v1"].prs.tabs.length, 3, "nothing closes before the approval");
+  assert.equal(savedContexts(h.firefox.storage).prs.tabs.length, 3, "nothing closes before the approval");
   const receipt = (await h.settings("approve-action", {actionId: proposal.actionId})).result;
   assert.equal(receipt.state, "succeeded", receipt.error);
 
@@ -266,9 +267,11 @@ test("a batch against a parked context is refused once its saved tabs change", a
   const client = await h.paired({...PRS, write: true});
   const operations = [{type: "close", context: "prs", tabIds: ["pr-1"], includeDescendants: true}];
   const {actionId} = (await client.call("action.submit", {operations, idempotencyKey: "1".repeat(32)})).result;
-  h.firefox.storage["contexts.v1"].prs.tabs[2].url = "https://github.example/acme/app/pull/3";
+  await h.changeSaved(({prs}) => {
+    prs.tabs[2].url = "https://github.example/acme/app/pull/3";
+  });
   assert.match((await h.settings("approve-action", {actionId})).error, /changed/);
-  assert.equal(h.firefox.storage["contexts.v1"].prs.tabs.length, 3);
+  assert.equal(savedContexts(h.firefox.storage).prs.tabs.length, 3);
 });
 
 test("access without the parked contexts never exposes one", async () => {

@@ -138,8 +138,10 @@ test("a report goes to the console with its place, and the list keeps only the n
 });
 
 test("nothing of a report is stored, and tools cannot ask for the list", async () => {
-  const {firefox, run, request, expectReports} = background();
+  const {firefox, run, request, expectReports, idle} = background();
   expectReports("save: Error: https://example.com/secret");
+  // The start has stored the contexts under their own keys by then.
+  await idle();
   const before = JSON.stringify(firefox.storage);
   run(`reportFailure("save", new Error("https://example.com/secret"))`);
   assert.equal((await request("error.list")).result.total, 1);
@@ -431,6 +433,10 @@ const SWALLOWS = {
   "api-v3.js": [
     [".catch(() => removeUnusedContexts(current))", "tries once more, and the second failure is reported"],
     ["work.catch(() => {});", "marks the promise as handled; its result is awaited below"],
+  ],
+  "context-store.js": [
+    ["contextWrites = work.catch(() => {});", "the next write goes on; whoever asked for the write gets its failure"],
+    ["void contextsLoaded().catch(() => {});", "the start reports its own failure, and every read gets it"],
   ],
   "contexts-file.js": [
     ["const isOurs = text.slice(0, 1000).includes(", "the caller gets fileDamaged or fileNotContexts"],
