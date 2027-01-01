@@ -31,6 +31,7 @@ from bridge_fixture import (
     BIN,
     CHROME_ORIGIN,
     CHROME_STORE_ORIGIN,
+    CONNECT_AGAIN,
     CONNECT_PLACE,
     CONNECT_SWITCH,
     EXTENSION,
@@ -911,11 +912,13 @@ class SetupTests(BridgeTestCase):
         self.assertTrue(self.manifest_path().exists())
         self.assertIn("then run `context-tree setup` again", result.stderr)
 
-    def test_setup_and_doctor_name_the_switch_in_settings(self):
+    def test_setup_and_doctor_name_the_switch_and_the_button_in_settings(self):
         turn_on = f"turn on {CONNECT_SWITCH}"
         doctor = self.cli("doctor").stdout
-        self.assertIn(f"No host is running. Start Firefox with Context Tree, or {turn_on}.", doctor)
-        reconnect = f"{turn_on} in Firefox, or reload the extension if it is on"
+        self.assertIn(
+            f"No host is running. Start Firefox with Context Tree. If it runs, {turn_on}, or {CONNECT_AGAIN}.", doctor
+        )
+        reconnect = f"{turn_on} in Firefox, or {CONNECT_AGAIN}"
         self.assertIn(f"Next, {reconnect}. Then run", self.cli("setup", "--no-pair").stdout)
         self.assertIn(f"To finish, {reconnect}, then run", self.cli("setup", "--no-wait").stderr)
         waited = self.cli("setup", "--wait", "0")
@@ -927,6 +930,34 @@ class SetupTests(BridgeTestCase):
             waited.stdout,
         ):
             self.assertEqual(text.count(CONNECT_PLACE), 1, text)
+
+    def test_setup_that_replaced_an_old_host_says_how_to_connect_the_new_one(self):
+        """The extension that refused the old host starts none by itself; `setup` cannot ask it."""
+        launcher = self.root / "home/.context-tree/launch"
+        launcher.parent.mkdir(mode=0o700)
+        launcher.write_text("the Python bridge")
+        self.manifest_path().parent.mkdir(parents=True)
+        self.manifest_path().write_text(json.dumps({"name": "context_tree", "path": str(launcher)}))
+        result = self.cli("setup", "--wait", "0")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("Replaced an outdated registration", result.stdout)
+        self.assertIn("Removed 1 files left by the Python bridge", result.stdout)
+        for text in (result.stdout, result.stderr, self.cli("doctor").stdout):
+            self.assertIn(f", or {CONNECT_AGAIN}", text)
+            self.assertNotIn("reload the extension", text)
+
+    def test_doctor_says_how_to_reconnect_after_the_last_host_stopped(self):
+        """After the extension refused a host as too old, it waits for the button, also once the host is updated."""
+        self.cli("setup", "--no-pair")
+        refused = self.firefox(connect=False)
+        refused.hello()
+        refused.send({"type": "incompatible", "protocols": [4]})
+        self.assertNotEqual(refused.process.wait(WAIT), 0)
+        doctor = self.cli("doctor").stdout
+        self.assertIn("The last one stopped: Context Tree in Firefox speaks protocol 4, newer than this host", doctor)
+        reconnect = f"To reconnect, turn on {CONNECT_SWITCH}, or {CONNECT_AGAIN}. {CONNECT_PLACE}"
+        self.assertIn(f"then reconnect. {reconnect}", doctor)
+        self.assertEqual(doctor.count(CONNECT_PLACE), 1, doctor)
 
     def test_pair_suggests_alfred_only_on_macos(self):
         text = self.cli("pair", "--help").stdout
@@ -1110,7 +1141,7 @@ class ChromeSetupTests(BridgeTestCase):
                     },
                 )
                 self.assertIn(f"{name} will start {BIN.resolve()}", result.stdout)
-                self.assertIn(f"Next, turn on {CONNECT_SWITCH} in {name}, or reload the extension", result.stdout)
+                self.assertIn(f"Next, turn on {CONNECT_SWITCH} in {name}, or {CONNECT_AGAIN}.", result.stdout)
                 self.assertIn(f"Then run `context-tree setup --browser {browser}` to pair", result.stdout)
                 self.assertNotIn("Firefox", result.stdout)
                 self.assertEqual(self.manifest(browser).parent.stat().st_mode & 0o077, 0, "as Chrome creates it")
@@ -1128,6 +1159,20 @@ class ChromeSetupTests(BridgeTestCase):
         self.cli("setup", "--remove")
         self.assertEqual(self.manifests(), sorted([self.manifest("chrome"), self.manifest("chromium")]))
         self.assertEqual(len(firefox), 1)
+
+    def test_setup_and_doctor_name_the_switch_and_the_button_for_chrome_too(self):
+        for browser, name in self.NAMES.items():
+            with self.subTest(browser):
+                connect = f"turn on {CONNECT_SWITCH} in {name}, or {CONNECT_AGAIN}"
+                waited = self.cli("setup", "--browser", browser, "--wait", "0")
+                self.assertEqual(waited.returncode, 3, waited.stdout + waited.stderr)
+                self.assertIn(f"Waiting for {name} to connect: {connect}. {CONNECT_PLACE}", waited.stdout)
+                again = f"then run `context-tree setup --browser {browser}` again"
+                self.assertIn(f"{name} is not connected yet. To finish, {connect}, {again}.", waited.stderr)
+                doctor = self.cli("doctor", "--browser", browser).stdout
+                advice = f"If it runs, turn on {CONNECT_SWITCH}, or {CONNECT_AGAIN}. {CONNECT_PLACE}"
+                self.assertIn(f"No host is running. Start {name} with Context Tree. {advice}", doctor)
+                self.assertNotIn("Firefox", waited.stdout + waited.stderr + doctor)
 
     def test_setup_for_chrome_leaves_what_firefox_may_still_start(self):
         launcher = self.root / "home/.context-tree/launch"
