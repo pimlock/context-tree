@@ -15,6 +15,9 @@ const OPENED_TAB_URLS = new Set(["about:newtab", "about:blank"]);
 // Pages that hold nothing of the user's: those of a new tab, and Firefox's start page, also when the homepage is blank.
 const NEW_TAB_URLS = new Set([...OPENED_TAB_URLS, "about:home", "chrome://browser/content/blanktab.html"]);
 const WINDOW_CLOSE_WAIT_MS = 5000;
+// How much of that a close spends in the queue. A window without a leave prompt is gone by then, so nothing comes between
+// its save and its close: in Firefox 163, one with 400 tabs took 90 ms.
+const WINDOW_CLOSE_QUEUE_MS = 250;
 const GROUP_RENAME_WAIT_MS = 2000;
 const GROUP_RENAME_POLL_MS = 20;
 /** @type {Promise<unknown>} */
@@ -47,11 +50,148 @@ const SHORTCUT_SCOPES = new Map([
   ["search-tabs", "tabs"],
 ]);
 
-/** @template Result @param {() => Result | Promise<Result>} action @returns {Promise<Result>} */
+// Takes the place at the end of the queue for the job with the turn `own`, and runs `action` when that turn comes.
+/**
+ * @template Result @param {QueueTurn} own @param {(turn: QueueTurn) => Result | Promise<Result>} action
+ * @returns {Promise<Result>}
+ */
+function queueTurn(own, action) {
+  const before = pending;
+  pending = new Promise(resolve => {
+    own.end = () => {
+      own.hasTurn = false;
+      resolve(undefined);
+    };
+  });
+  return before.then(() => {
+    own.hasTurn = true;
+    return action(own);
+  });
+}
+
+// Runs the jobs one at a time, in the order in which they come. A job gets its turn, which only it can hand to
+// `outsideQueue`.
+/** @template Result @param {(turn: QueueTurn) => Result | Promise<Result>} action @returns {Promise<Result>} */
 function serialize(action) {
-  const work = pending.then(action);
-  pending = work.catch(() => {});
+  /** @type {QueueTurn} */
+  const own = {};
+  const work = queueTurn(own, action);
+  const end = () => {
+    own.isDone = true;
+    // A turn that the job has given away, or that waits to come back, is ended by `outsideQueue`.
+    if (own.hasTurn) own.end();
+  };
+  work.then(end, end);
   return work;
+}
+
+// For the job that has the queue's turn: lets the jobs behind it run until `wait` settles, and then takes a turn again,
+// behind those that have come meanwhile. Anything can have changed by then, so only a job that has done nothing yet, or
+// one that keeps others away from what it is in the middle of (waitForClose), may wait like this. It gives its own turn,
+// so it cannot end another job's.
+/** @template Result @param {QueueTurn} turn @param {Promise<Result>} wait @returns {Promise<Result>} */
+async function outsideQueue(turn, wait) {
+  if (!turn?.hasTurn) throw new Error("Only the job that has the queue's turn can wait outside the queue.");
+  turn.end();
+  try {
+    return await wait;
+  } finally {
+    await queueTurn(turn, () => {});
+    // The job has ended without waiting for this, so nothing else gives the turn back.
+    if (turn.isDone) turn.end();
+  }
+}
+
+// What a page sent -> the turn of the job that answers it: the `params` of a request for a method, and the message of
+// one that Settings sends about tools. So what closes a window, or runs a batch, far down from there has the turn of its
+// own job, and of no other.
+/** @type {WeakMap<object, QueueTurn>} */
+const turns = new WeakMap();
+
+// Windows that a page's request is closing and that a page keeps open, while the request waits outside the queue for the
+// answer to the leave prompt (waitForClose): window ID -> {contextId, going, ended, putOff}. `going` has the windows
+// that the request closes: this one, and for an archive the context's other ones. `ended` resolves when the request has
+// the queue's turn again, and `putOff` has the windows whose save waits for that. Not in the windows' records
+// (window-records.js): an entry also stands for the window's context, and has to last until the request goes on, which
+// is after the window has gone.
+/** @type {Map<number, {contextId: string, going: number[], ended: Promise<void>, putOff: Set<number>}>} */
+const slowCloses = new Map();
+
+// Whether the window is one that such a request closes, so that it can be gone once the user answers. Whoever counts
+// the windows that Firefox has left must not count it.
+/** @param {number} windowId */
+function isGoing(windowId) {
+  for (const {going} of slowCloses.values()) if (going.includes(windowId)) return true;
+  return false;
+}
+
+// Waits for a window that is asked to close and is still open, until `wait` settles. A page's request gives its `turn`
+// and lets the jobs behind it run meanwhile, so the other windows go on working while this one asks whether to leave
+// its page. Until the request has the queue's turn again, the window is as the close left it, with its tabs out of their
+// groups: nothing saves it or another window of its context (putsOffSave in auto-save.js), no request that is about them
+// starts, nor does a tool's batch or an update (afterSlowCloses), and what is done for reopened tabs leaves the window
+// out (placeReopened). Without a turn the caller keeps the queue while it waits, as before: a tool's batch does, as
+// nothing may come between its steps. `going`: see `slowCloses`.
+/**
+ * @param {QueueTurn | undefined} turn @param {number} windowId @param {string} contextId @param {number[]} going
+ * @param {Promise<boolean>} wait resolves with whether the window has closed
+ */
+async function waitForClose(turn, windowId, contextId, going, wait) {
+  if (!turn) return wait;
+  let end;
+  const ended = new Promise(resolve => {
+    end = resolve;
+  });
+  const close = {contextId, going, ended, putOff: new Set()};
+  slowCloses.set(windowId, close);
+  try {
+    return await outsideQueue(turn, wait);
+  } finally {
+    slowCloses.delete(windowId);
+    // What was left out for the window meanwhile: a tab that was reopened in it gets its group and its place, and a
+    // window that waits for its pages is saved. Queued before the requests that waited go on, which so find the window
+    // as it will stay.
+    placeReopened({parents: true});
+    end();
+    // A window that has closed meanwhile has nothing to save.
+    const open = await browser.windows.getAll().catch(reportUnlessGone("waitForClose: look for the windows", []));
+    for (const {id} of open) if (close.putOff.has(id)) noteWindowChange(id);
+  }
+}
+
+// The windows and contexts that a page's request is about, as {windowIds, contextIds}, or null for a request that can
+// act on any window: Firefox reopens a closed tab in the window that it closed in, Undo close branch brings the latest
+// branch back where it was, and a switch without a window is for the one in front. A request that names neither a
+// closing window nor its context runs, also when the same page sent one before it that waits: the two then run in the
+// other order.
+/** @param {{method?: string, params?: any}} message */
+function namedByRequest({method, params}) {
+  const {windowId, contextId, targetWindowId, copy, record, latest} = params ?? {};
+  const isAnywhere =
+    (method === "tab.closed.restore" && latest !== true) ||
+    (method === "branch.undo" && !record) ||
+    (method === "context.switch" && windowId === undefined);
+  if (isAnywhere) return null;
+  return {
+    windowIds: [windowId, targetWindowId, copy?.windowId, record?.windowId].filter(Number.isInteger),
+    contextIds: [contextId, copy?.contextId, record?.contextId].filter(id => typeof id === "string"),
+  };
+}
+
+// For a job of the queue that has done nothing yet, with its `turn`: waits, outside the queue, for the windows that
+// close slowly and that it is about, by what `named` has (namedByRequest), also as another window of their context.
+// Without `named`, for all of them. So it starts once the request that closes them has gone on, as it did when that
+// request kept the turn. The requests that wait run in the order in which they came.
+/** @param {QueueTurn} turn @param {{windowIds: number[], contextIds: string[]} | null} [named] */
+async function afterSlowCloses(turn, named) {
+  while (slowCloses.size) {
+    const contextIds = new Set(named?.contextIds);
+    for (const id of named?.windowIds ?? []) contextIds.add(await contextIdOf(id));
+    const isNamed = ([windowId, {contextId}]) => named.windowIds.includes(windowId) || contextIds.has(contextId);
+    const waits = named ? [...slowCloses].filter(isNamed) : [...slowCloses];
+    if (!waits.length) return;
+    await outsideQueue(turn, Promise.all(waits.map(([, {ended}]) => ended)));
+  }
 }
 
 async function usageFor(key) {
@@ -157,7 +297,10 @@ async function placeReopenedParents() {
   if (!closedParents.size) return;
   const tabs = (await browser.tabs.query({})).filter(tab => !tab.incognito && !removedTabIds.has(tab.id));
   const nodes = await readTabNodes(tabs);
-  const back = tabs.filter((tab, i) => closedParents.has(nodes[i]?.id) && !placedTabs.has(tab.id));
+  // In a window that a page keeps from closing, they are placed once it has its groups back (waitForClose).
+  const isBack = (tab, i) =>
+    closedParents.has(nodes[i]?.id) && !placedTabs.has(tab.id) && !slowCloses.has(tab.windowId);
+  const back = tabs.filter(isBack);
   if (!back.length) return;
   const needed = closedParentsNeeded(tabs, nodes);
   for (const windowId of new Set(back.map(tab => tab.windowId))) {
@@ -715,7 +858,18 @@ async function capture(context, windowId, {isAuto = false, keep = null} = {}) {
   return {snapshot, browserTabs: tree, summary: {saved: true, tabs: snapshot.tabs.length}};
 }
 
-async function closeCapturedWindow(windowId, original, {name}, {isArchive = false} = {}) {
+// `turn`: that of a page's request, which lets other jobs run while a page keeps the window open (waitForClose).
+// `going`: the windows that the request closes, when there are more than this one.
+/**
+ * @param {number} windowId @param {any[]} original @param {{id: string, name: string}} context
+ * @param {{isArchive?: boolean, turn?: QueueTurn, going?: number[]}} [how]
+ */
+async function closeCapturedWindow(
+  windowId,
+  original,
+  {id: contextId, name},
+  {isArchive = false, turn, going = [windowId]} = {},
+) {
   // Firefox still lists a tab that was already closing when the tabs were saved.
   const openTabs = async () => (await browser.tabs.query({windowId})).filter(tab => !removedTabIds.has(tab.id));
   const current = await openTabs();
@@ -752,22 +906,30 @@ async function closeCapturedWindow(windowId, original, {name}, {isArchive = fals
     throw contextTreeError("tabsChangedWhileSaving");
   }
   // While a page's leave prompt is open, windows.remove waits for the answer, and after "Stay on page" it never
-  // settles. Requests run one at a time, so the wait is bounded. A later "Leave" still closes the window, and the
-  // context, already saved, is then parked.
-  let timer;
-  const closed = await Promise.race([
-    browser.windows.remove(windowId).then(
-      () => true,
-      async error => {
-        await regroup();
-        throw error;
-      },
-    ),
-    new Promise(resolve => {
-      timer = setTimeout(() => resolve(false), WINDOW_CLOSE_WAIT_MS);
-    }),
-  ]);
-  clearTimeout(timer);
+  // settles, so the wait is bounded. A later "Leave" still closes the window, and the context, already saved, is then
+  // parked. Only the start of the wait holds the queue up (waitForClose).
+  const timers = [];
+  const after = ms => new Promise(resolve => timers.push(setTimeout(() => resolve(false), ms)));
+  let isRemoved = false;
+  const removed = browser.windows.remove(windowId).then(() => {
+    isRemoved = true;
+    return true;
+  });
+  const [early, late] = [after(WINDOW_CLOSE_QUEUE_MS), after(WINDOW_CLOSE_WAIT_MS)];
+  let closed;
+  try {
+    closed =
+      (await Promise.race([removed, early])) ||
+      (await waitForClose(turn, windowId, contextId, going, Promise.race([removed, late]))) ||
+      // The user can have chosen to leave after the wait ended, while the request waited for the queue's turn again.
+      isRemoved ||
+      hasClosed(windowId);
+  } catch (error) {
+    await regroup();
+    throw error;
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
+  }
   if (!closed) {
     await regroup();
     const notice = {name, ...(isArchive && {isArchive})};
@@ -992,13 +1154,17 @@ async function contextsAfterWait(windowId, items) {
 
 // Firefox quits without any window, so a blank one opens when the last `count` are about to close.
 async function openSpareWindow(count) {
-  if ((await openWindows()).length > count) return null;
+  // A window that a page keeps from closing goes when its user chooses to leave the page, so it does not count. If the
+  // user stays on the page after all, the blank window is left next to that one, as it is after any park that a page
+  // stopped.
+  if ((await openWindows()).filter(win => !isGoing(win.id)).length > count) return null;
   const blank = await browser.windows.create({url: "about:blank"});
   await markSpareWindow(blank.id).catch(reportUnlessGone("openSpareWindow"));
   return blank;
 }
 
-async function park(named, window, before, agreed) {
+/** @param {ParkingAgreement} [agreed] @param {QueueTurn} [turn] */
+async function park(named, window, before, agreed, turn) {
   const items = await contextsAfterWait(window.id, before);
   const context = {...named, ...items[named.id], name: named.name};
   const keep = await checkParkingLoss(window.id, context, agreed);
@@ -1009,7 +1175,7 @@ async function park(named, window, before, agreed) {
   }
   const blank = await openSpareWindow(1);
   try {
-    await closeCapturedWindow(window.id, browserTabs, context);
+    await closeCapturedWindow(window.id, browserTabs, context, {turn});
   } catch (error) {
     // The window may still close when the user answers its page's prompt, so keep Firefox's spare window then.
     if (blank && error.code !== "windowNotClosed")
@@ -1062,8 +1228,8 @@ async function createContext(params) {
   return {id: context.id, name: context.name, windowId: created.id};
 }
 
-/** @param {MethodParams<"context.park">} params */
-async function parkContext(params) {
+/** @param {MethodParams<"context.park">} params @param {QueueTurn} [turn] */
+async function parkContext(params, turn) {
   const items = await contexts();
   const windows = await openWindows();
   const win = windows.find(item => item.id === params.windowId);
@@ -1073,7 +1239,7 @@ async function parkContext(params) {
   }
   if (params.name === undefined) boundWindow(windows, win.id);
   const context = params.name === undefined ? contextById(items, win.contextId) : namedContext(items, win, params.name);
-  return await park(context, win, items, params);
+  return await park(context, win, items, params, turn);
 }
 
 // Saves the window's context. "context.switch" then opens another context and closes this window.
@@ -1084,14 +1250,14 @@ async function parkContext(params) {
  */
 /**
  * @overload
- * @param {MethodParams<"context.switch">} params @param {"context.switch"} method
+ * @param {MethodParams<"context.switch">} params @param {"context.switch"} method @param {QueueTurn} [turn]
  * @returns {Promise<MethodResult<"context.switch">>}
  */
 /**
  * @param {{windowId?: number, contextId?: string} & ParkingAgreement} params
- * @param {"context.save" | "context.switch"} method
+ * @param {"context.save" | "context.switch"} method @param {QueueTurn} [turn]
  */
-async function saveOrSwitchContext(params, method) {
+async function saveOrSwitchContext(params, method, turn) {
   let items = await contexts();
   const windows = await openWindows();
   const windowId =
@@ -1123,7 +1289,7 @@ async function saveOrSwitchContext(params, method) {
     };
     browser.windows.onFocusChanged.addListener(watch);
     try {
-      await closeCapturedWindow(win.id, browserTabs, context);
+      await closeCapturedWindow(win.id, browserTabs, context, {turn});
     } catch (error) {
       if (error.code === "windowNotClosed" && !seen) {
         await browser.windows.update(win.id, {focused: true}).catch(reportUnlessGone("context.switch: show it"));
@@ -1863,12 +2029,12 @@ const METHODS = {
   "context.note.get": params => contextNote(params, false),
   "context.note.set": params => contextNote(params, true),
   "context.save": params => saveOrSwitchContext(params, "context.save"),
-  "context.switch": params => saveOrSwitchContext(params, "context.switch"),
-  "context.park": params => parkContext(params),
+  "context.switch": params => saveOrSwitchContext(params, "context.switch", turns.get(params)),
+  "context.park": params => parkContext(params, turns.get(params)),
   "context.open": params => reopenSavedContext(params),
   "context.open-missing": params => openMissingTabs(params.windowId),
   "context.delete": params => deleteContext(params),
-  "context.archive": params => archiveContext(params),
+  "context.archive": params => archiveContext(params, turns.get(params)),
   "context.import": params => importContext(params),
   "contexts-file.create": () => createContextsFile(),
   "contexts-file.read": params => previewContextsFile(params),
@@ -1936,8 +2102,10 @@ async function dispatch({v, method, params = {}} = {}) {
 // Answers a request for a method, one at a time, with the envelope that every page gets: the result, or the error.
 /** @param {PageMessage} message @returns {Promise<Reply>} */
 function request(message) {
-  return serialize(async () => {
+  return serialize(async turn => {
     try {
+      await afterSlowCloses(turn, namedByRequest(message ?? {}));
+      if (message?.params && typeof message.params === "object") turns.set(message.params, turn);
       const result = await dispatch(message);
       await recordAnalytics(message.method);
       await noteFirstRunRequest(message.method, message.params ?? {}, result).catch(
@@ -2508,7 +2676,10 @@ browser.tabs.onDetached.addListener((tabId, info) => {
   startTabNodeMove(tabId, info.oldWindowId);
 });
 
-// At most one check for reopened tabs waits in the queue, however many tabs open or close at once.
+// At most one check for reopened tabs waits in the queue, however many tabs open or close at once. A window that a page
+// keeps from closing is left out of its steps that group or move tabs, as its tabs are out of their groups then, and the
+// check runs again for it when that is over (waitForClose). So a tab that was reopened there ends where it would have
+// if the check had waited for the close.
 let reopenCheck = null;
 
 /** @param {{parents?: boolean, created?: browser.tabs.Tab}} reopened */
@@ -2609,7 +2780,13 @@ const PAGE_MESSAGES = [
   {
     is: message => message?.apiSettings,
     from: SENDERS.settings,
-    run: message => changeApiSettings(message, () => reviewResult(() => apiSettings(message))),
+    run: message =>
+      changeApiSettings(message, () =>
+        reviewResult(turn => {
+          turns.set(message, turn);
+          return apiSettings(message);
+        }),
+      ),
   },
   {is: message => message?.bridge === "connect", from: SENDERS.anyoneButEventLog, run: () => enableBridge()},
   {is: message => message?.bridge === "disconnect", from: SENDERS.anyoneButEventLog, run: () => disableBridge()},
@@ -2691,8 +2868,9 @@ void browser.tabs
 // When Firefox replaces the running extension, it closes the tabs that show the extension's pages, such as group pages
 // and Settings, and clears storage.session. So an update waits while one is open, or while a name or note is typed but not
 // saved, which is no draft any more after a day. The next start of Firefox installs it too, and brings the pages back. Any
-// other update is installed at once, but not in the middle of a request or a save, which wait in the same queue. Firefox
-// offers a version only once, so this looks again by itself.
+// other update is installed at once, but not in the middle of a request or a save, which wait in the same queue, nor
+// while a request waits outside of it for a window to close. Firefox offers a version only once, so this looks again by
+// itself.
 const UPDATE_INSTALL_MS = 2000;
 const UPDATE_RETRY_MS = 60000;
 let updateRetry;
@@ -2707,7 +2885,9 @@ async function mustUpdateWait() {
   return (await browser.tabs.query({})).some(({url}) => url?.startsWith(own)) || (await Drafts.exist());
 }
 
-async function installUpdate() {
+/** @param {QueueTurn} turn */
+async function installUpdate(turn) {
+  await afterSlowCloses(turn);
   if (await mustUpdateWait().catch(reportUnlessGone("installUpdate", true))) {
     updateRetry = setTimeout(offerUpdate, UPDATE_RETRY_MS);
     return;

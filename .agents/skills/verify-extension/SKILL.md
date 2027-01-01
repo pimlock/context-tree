@@ -187,6 +187,8 @@ git ignores. Commit a scenario under
 - A page's leave prompt (`beforeunload`) on a web page can be answered: `tab.on("dialog", d => d.dismiss())` is Stay
   on page, `accept()` is Leave page. Firefox asks only after the page had user input, so click and type into it first.
   See `park-without-asking.mjs` and `park-leave-prompt.mjs`, which also drives the real toolbar popup during the prompt.
+  To do something while the prompt is open, keep the `dialog` and answer it later, within the five seconds that a park
+  waits: see `park-leave-prompt-other-window.mjs`.
 - The harness cannot send input to the real sidebar panel, press `manifest.json` shortcuts, or use Firefox's own
   menus. Test the same page in a tab, and the rest in `explore-in-desktop`. Say in the report what you did not check.
   A scenario can run the code behind a Firefox command from Firefox's chrome scope instead, e.g. Reopen Closed Tab

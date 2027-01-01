@@ -10,6 +10,7 @@ You don't have to do anything for this update, unless a tool still connects thro
 - With several contexts open, the sidebar refreshes sooner. It no longer works out for every other window what parking it would lose.
 
 ## Fixed
+- While a page asks whether to leave it as you park, switch or archive its window, the other windows keep working. Before, their sidebar and the palette answered nothing until you chose, or for five seconds.
 - When Context Tree can't read your saved contexts, for example because the disk is full, the sidebar and the palette now say so where you look first, and the sidebar still lists the tabs that are open. Before, the window looked unnamed and empty, and the palette said "No matches.". Your contexts stay stored, and both are back by themselves once they can be read.
 - When a window closes at the very moment you park, save, archive or move tabs in it, Context Tree says "Window not found." and no longer shows a technical error text.
 - When Firefox starts, Context Tree notes the order of the tabs in each window at once. It needs that order to put a reopened tab back in its place, and noted it only later before.

@@ -13,11 +13,21 @@ function keptFor(id) {
   const fields = Object.entries(record ?? {}).flatMap(([name, value]) =>
     value === undefined || value === false ? [] : [`record.${name}`],
   );
-  const others = {changedWindows, movedTabIds, movedTabsRead, closedPlaces, passedWindows, strays, stillOpenNotices};
+  const others = {
+    changedWindows,
+    movedTabIds,
+    movedTabsRead,
+    closedPlaces,
+    passedWindows,
+    strays,
+    stillOpenNotices,
+    slowCloses,
+  };
   return [
     ...(record ? ["record"] : []),
     ...fields,
     ...Object.entries(others).flatMap(([name, kept]) => (kept.has(id) ? [name] : [])),
+    ...(isGoing(id) ? ["going"] : []),
   ];
 }
 

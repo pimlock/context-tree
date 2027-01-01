@@ -161,6 +161,8 @@ const knownOf = ({background}, windowId) =>
       strays: strays.has(${windowId}),
       stillOpenNotices: stillOpenNotices.has(${windowId}),
       passedWindows: passedWindows.has(${windowId}),
+      slowCloses: slowCloses.has(${windowId}),
+      going: isGoing(${windowId}),
     })`),
   );
 const NOTHING = {
@@ -172,6 +174,8 @@ const NOTHING = {
   strays: false,
   stillOpenNotices: false,
   passedWindows: false,
+  slowCloses: false,
+  going: false,
 };
 
 test("what is noted about a window goes with its record when the window closes", async () => {

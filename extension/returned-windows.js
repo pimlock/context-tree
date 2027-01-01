@@ -429,6 +429,7 @@ async function saveReturnedContexts() {
   const empty = Object.values(await contexts()).some(context => !context.tabs.length);
   if (!empty && !hasReturningWindows()) return;
   for (const {id, contextId} of await openWindows()) {
+    if (putsOffSave(id, contextId)) continue;
     // A window can close at any moment. The others are still saved.
     await saveReturnedWindow(id, contextId).catch(reportUnlessGone("saveReturnedContexts: a window"));
   }

@@ -54,9 +54,9 @@ function issueTags(note) {
 
 /** @returns {Promise<Reply>} */
 function reviewResult(callback) {
-  return serialize(async () => {
+  return serialize(async turn => {
     try {
-      return {ok: true, result: await callback()};
+      return {ok: true, result: await callback(turn)};
     } catch (error) {
       return errorReply(error);
     }

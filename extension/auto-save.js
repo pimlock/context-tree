@@ -18,7 +18,8 @@
 // that tab open too. The rest waits until the user saves or parks that window.
 //
 // A window whose context has no saved tabs is saved by returned-windows.js. Requests, parking and moving run in the
-// background's queue, and so does an auto-save, which therefore never sees one of them half-way.
+// background's queue, and so does an auto-save, which therefore never sees one of them half-way. A park that waits for the
+// answer to a page's leave prompt lets the queue go on, and puts off the saves of its window and context (`putsOffSave`).
 
 // A burst of changes is saved once, when it has been quiet for this long, or has lasted for AUTO_SAVE_BURST_MS.
 const AUTO_SAVE_QUIET_MS = 500;
@@ -100,6 +101,20 @@ let autoSaveTimerAt = Infinity;
 // What a save decided about the window (`saved` of its record), or undefined before one has looked at it.
 function savedWindow(windowId) {
   return knownWindow(windowId)?.saved;
+}
+
+// For a save that nobody asked for, here or in returned-windows.js: whether the window must stay as it is saved, because
+// a page keeps it, or another window of its context, from closing (`waitForClose` in background.js). It is saved once that
+// is over.
+/** @param {number} windowId @param {string | null} contextId */
+function putsOffSave(windowId, contextId) {
+  let isPutOff = false;
+  for (const [id, close] of slowCloses) {
+    if (id !== windowId && close.contextId !== contextId) continue;
+    close.putOff.add(windowId);
+    isPutOff = true;
+  }
+  return isPutOff;
 }
 
 // A minor change is saved after `wait` at the latest.
@@ -373,7 +388,7 @@ async function saveOpenContexts(windowIds) {
   for (const {id, incognito} of await browser.windows.getAll({windowTypes: ["normal"]})) {
     if (incognito || !windowIds.includes(id)) continue;
     const contextId = await contextIdOf(id);
-    if (contextId) bound.push({windowId: id, contextId});
+    if (contextId && !putsOffSave(id, contextId)) bound.push({windowId: id, contextId});
   }
   if (!bound.length) return false;
   const stored = await contexts();
