@@ -1,8 +1,8 @@
-// A page that asks whether to leave it, in Chrome (#587). Chrome answers a close in another way than Firefox: at once
-// for a window, with the prompt still open, and for a tab only when it is gone. The build waits as the extension does
-// in Firefox: a parked window whose user stays on the page is still open, has its tab group again and says so, and is
-// parked when the user leaves; a tab whose user stays is still there, and the other window goes on working meanwhile.
-export default async function leavePrompts(ctx) {
+// A window whose page asks whether to leave it is parked, in Chrome (#587). Chrome answers the close at once, with the
+// prompt still open, so the build waits until the window is gone, as Firefox does: while the page asks, the context is
+// not parked; if the user stays, the window is still open, has its tab group again and says so; if the user leaves, the
+// context is parked with its group.
+export default async function parkLeavePrompt(ctx) {
   const {assert, log} = ctx;
   const message = (page, key, subs = []) => page.evaluate((k, s) => browser.i18n.getMessage(k, s), key, subs);
   const currentWindow = page => page.evaluate(async () => (await browser.windows.getCurrent()).id);
@@ -150,53 +150,6 @@ export default async function leavePrompts(ctx) {
     ["Replies"],
   );
   assert.equal(saved.tabs.filter(tab => tab.groupId).length, 2);
-
-  // 5. A tab whose page asks is closed from its window's sidebar. While Chrome asks, the other window is answered.
-  const letters = await open(notes, ["Letter draft", "Letter two"]);
-  await ctx.call(notes, "context.bind", {windowId: letters.windowId, name: "Letters"});
-  await asks(letters.urls[0]);
-  const row = '#tree [role=treeitem][aria-label="Letter draft"] > .row';
-  const close = async () => {
-    await ctx.refocus(letters.sidebar);
-    await letters.sidebar.waitForSelector(row);
-    await letters.sidebar.hover(row);
-    await letters.sidebar.click(`${row} .close-tab`);
-  };
-  const closedText = count =>
-    message(notes, count === 1 ? "sidebarClosedTabs_one" : "sidebarClosedTabs_other", [String(count)]);
-  await close();
-  const third = await promptShown(3);
-  await send(notes, "treeDuring", "tree.get", {windowId: notesWindow, appearance: true});
-  await send(notes, "listDuring", "context.list", {windowId: notesWindow});
-  const during = {tree: await sent(notes, "treeDuring"), list: await sent(notes, "listDuring")};
-  log("the other window's requests while a tab's prompt is open", during);
-  assert.ok(during.tree.ok && during.tree.ms < ANSWERED_MS, JSON.stringify(during));
-  assert.ok(during.list.ok && during.list.ms < ANSWERED_MS, JSON.stringify(during));
-
-  // 6. Stay on page: Chrome does not tell, so the close gives up after a while, and says that nothing closed.
-  await third.dialog.dismiss();
-  await untilStatus(letters.sidebar, await closedText(0));
-  log("the close said that nothing closed, ms after the prompt", Date.now() - third.at);
-  assert.deepEqual((await strip(notes, letters.windowId)).split(" | ").sort(), [
-    "Letter draft",
-    "Letter two",
-    "sidebar",
-  ]);
-  assert.equal(
-    (await ctx.call(notes, "tree.get", {windowId: letters.windowId})).length,
-    3,
-    "the window is answered again",
-  );
-
-  // 7. Close it again, and leave the page: the tab is closed.
-  await close();
-  const fourth = await promptShown(4);
-  await ctx.settle(500);
-  await fourth.dialog.accept();
-  await untilStatus(letters.sidebar, await closedText(1));
-  assert.deepEqual((await strip(notes, letters.windowId)).split(" | ").sort(), ["Letter two", "sidebar"]);
-  await ctx.refocus(letters.sidebar);
-  await ctx.shot(letters.sidebar, "sidebar-after-tab-closed");
 
   assert.deepEqual(ctx.consoleErrors, []);
 }

@@ -114,10 +114,12 @@ function started(promise) {
 function promptOnTabs(h, ...ids) {
   const {remove} = h.firefox.browser.tabs;
   const asking = new Set(ids.map(id => h.native(id).id));
-  // Firefox tells that its list of closed tabs changed, and that a window closed with its last tab.
+  // Firefox tells that its list of closed tabs changed, and that a window closed with its last tab. A tab that an
+  // extension closes is gone at once, without the closing animation.
   const closes = async closing => {
     const open = new Set(h.firefox.windows.keys());
     await remove(closing);
+    h.firefox.finishClosing();
     for (const id of open) if (!h.firefox.windows.has(id)) h.firefox.events.windows.onRemoved.fire(id);
     h.firefox.events.sessions.onChanged.fire();
   };
@@ -698,9 +700,13 @@ test("a tab of the closing group that is reopened while another one asks is in t
 // A close without a prompt that takes `ms`.
 function closesAfter(h, ms) {
   const {remove} = h.firefox.browser.tabs;
+  const closes = async ids => {
+    await remove(ids);
+    h.firefox.finishClosing();
+  };
   h.firefox.browser.tabs.remove = ids =>
     new Promise(resolve => {
-      h.timers.push({ms, at: h.firefox.clock.now() + ms, run: () => resolve(remove(ids))});
+      h.timers.push({ms, at: h.firefox.clock.now() + ms, run: () => resolve(closes(ids))});
     });
 }
 

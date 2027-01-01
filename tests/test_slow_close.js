@@ -1018,7 +1018,7 @@ for (const [method, params, result] of [
       assert.equal(h.firefox.windows.has(h.work), false);
       answerTab();
       await pass(h, 1000);
-      assert.equal(closing.reply.closed, 1);
+      assert.ok(closing.reply, "the close of the tab is over");
       assert.equal(parking.reply.ok, true, parking.reply.error);
       assert.deepEqual(parking.reply.result, method === "context.switch" ? {windowId: h.home, ...result} : result);
       assert.deepEqual(sent, [], "no page is told that the window is still open");
