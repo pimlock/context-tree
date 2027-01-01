@@ -795,10 +795,11 @@ async function followWindow(windowId, context, tabs, {isOpened = false, isAuto =
     // the window doesn't, so that the window would count as older when it comes back.
     await browser.sessions.setWindowValue(windowId, NAMES_KEY, names);
   }
-  for (const {saved} of windowRecords.values()) if (saved?.contextId === context.id) saved.isCurrent = false;
-  // Unless it has closed meanwhile: then the context has no current window, as after a close a moment later.
+  // It has closed meanwhile, also when its name could still be stored: nothing is saved then either, for the same reason.
   const record = windowRecord(windowId);
-  if (record) record.saved = {contextId: context.id, isCurrent: true, name, names, earlier};
+  invariant(record, "windowNotFound");
+  for (const {saved} of windowRecords.values()) if (saved?.contextId === context.id) saved.isCurrent = false;
+  record.saved = {contextId: context.id, isCurrent: true, name, names, earlier};
   for (const {id, tabId} of tabs) sourcesOf(context.id).set(id, tabId);
   keepLeftTabs(context.id, tabs);
   if (!returningWindow(windowId)) noteWindowChange(windowId);

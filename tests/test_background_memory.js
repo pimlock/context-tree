@@ -4,7 +4,16 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {backgroundScripts, createFirefox, loadBackground, settle, source, tab} = require("./helpers/firefox");
+const {
+  backgroundScripts,
+  createClock,
+  createFirefox,
+  loadBackground,
+  savedContexts,
+  settle,
+  source,
+  tab,
+} = require("./helpers/firefox");
 
 const LEAVING_CHECK_MS = 10000;
 
@@ -513,10 +522,13 @@ const EMPTY = {work: {id: "work", name: "Work", tabs: []}, trip: {id: "trip", na
 
 // Does `act` while the window of the context "work" closes at call number `moment`: before Firefox answers it, or right
 // `after` the answer, so that what follows meets the closed window first, as it does after a wait that is no call to
-// Firefox. Returns what is left by the window's ID once the timers have run, or null when `act` made fewer calls.
+// Firefox. Returns what is left by the window's ID once the timers have run, and what is wrong with what is stored then
+// and after the window came back. Null when `act` made fewer calls.
 async function leftAfterClose(act, moment, after) {
   const contexts = structuredClone(act.isEmpty ? EMPTY : SAVED);
-  const firefox = createFirefox({contexts, live: act.isEmpty ? [] : ["work", "trip"]});
+  // On a clock that the test moves, so that a save has another time than the one before it.
+  const clock = createClock(Date.UTC(2026, 0, 1));
+  const firefox = createFirefox({contexts, live: act.isEmpty ? [] : ["work", "trip"], clock});
   if (act.isEmpty) {
     for (const contextId of ["work", "trip"]) {
       firefox.openWindow([{url: `https://example.com/${contextId}`, active: true}], {contextId});
@@ -544,6 +556,11 @@ async function leftAfterClose(act, moment, after) {
   let calls = 0;
   let at = null;
   let isActing = true;
+  let isClosed = false;
+  const close = async () => {
+    isClosed = firefox.windows.has(h.windowId);
+    await closeWindow(h, h.windowId);
+  };
   for (const [name, methods] of Object.entries(ASKED)) {
     const area = name === "storage" ? firefox.browser.storage.local : firefox.browser[name];
     for (const asked of methods) {
@@ -551,28 +568,62 @@ async function leftAfterClose(act, moment, after) {
       area[asked] = async (...args) => {
         const isNow = isActing && !at && calls++ === moment;
         if (isNow) at = `${name}.${asked}`;
-        if (isNow && !after) await closeWindow(h, h.windowId);
+        if (isNow && !after) await close();
+        // The simulated browser reports no window that the background closes: a real one does.
+        const closing = name === "windows" && asked === "remove" ? firefox.windowTabs(args[0]) : [];
         try {
           return await call.apply(area, args);
         } finally {
-          if (isNow && after) await closeWindow(h, h.windowId);
+          for (const {id} of closing)
+            firefox.events.tabs.onRemoved.fire(id, {windowId: args[0], isWindowClosing: true});
+          if (closing.length) firefox.events.windows.onRemoved.fire(args[0]);
+          if (isNow && after) await close();
         }
       };
     }
   }
+  clock.advance(3600000);
   await act.run(h, prepared);
   await background.idle();
   isActing = false;
   if (!at) return null;
   // The auto-save that takes the window out of those with a change, and the waits of the windows of empty contexts.
+  clock.advance(3600000);
   await runLater();
+  const left = [
+    ...notedIn(h, h.windowId).map(field => `record.${field}`),
+    ...Object.entries(knownOf(h, h.windowId)).flatMap(([name, isKept]) => (isKept ? [name] : [])),
+    ...(background.run("hasReturningWindows()") ? ["a window waits"] : []),
+  ];
+  // What is stored. A save gives a context the name of its current window with the time of that save, so that the name
+  // counts. A save that went on without the window would keep the name with the time from before.
+  const stale = () =>
+    Object.values(savedContexts(firefox.storage)).flatMap(({id, savedAt, window}) =>
+      window && window.savedAt !== savedAt ? [`${id} has a window name that no longer counts`] : [],
+    );
+  const stored = stale();
+  // The window comes back, as with Reopen Closed Window, and everything is saved again. It is its context's current window
+  // when the context has one of its names: the act was refused, or it saved the context with the window.
+  if (isClosed) {
+    clock.advance(3600000);
+    await firefox.browser.sessions.restore(`closed-window-${h.windowId}`);
+    await settle();
+    await runLater();
+    clock.advance(3600000);
+    background.run(`for (const id of [${[...firefox.windows.keys()]}]) noteWindowChange(id)`);
+    await background.run(`serialize(() => saveChangedWindows(Infinity)).catch(reportUnlessGone("the test"))`);
+    await runLater();
+    const back = [...firefox.windows.values()].at(-1);
+    const {window} = savedContexts(firefox.storage)[back.contextId];
+    const hasItsName = Boolean(window) && back.values.contextWindow?.includes(window.name) === true;
+    const isCurrent = background.run(`savedWindow(${back.id})?.isCurrent`) === true;
+    stored.push(...stale().map(problem => `${problem}, after the window came back`));
+    if (hasItsName && !isCurrent) stored.push("the window came back as an older one, though its context has its name");
+  }
   return {
     at,
-    left: [
-      ...notedIn(h, h.windowId).map(field => `record.${field}`),
-      ...Object.entries(knownOf(h, h.windowId)).flatMap(([name, isKept]) => (isKept ? [name] : [])),
-      ...(background.run("hasReturningWindows()") ? ["a window waits"] : []),
-    ],
+    left,
+    stored,
     reported: [...background.run("reportedErrors.map(({where, error}) => where + ': ' + error)")],
   };
 }
@@ -621,7 +672,7 @@ const CLOSINGS = {
   },
 };
 for (const [name, act] of Object.entries(CLOSINGS)) {
-  test(`a window that closes at any moment of ${name} leaves nothing behind, and no report`, async () => {
+  test(`a window that closes at any moment of ${name} leaves nothing behind, no report, and no context whose window name no longer counts`, async () => {
     for (const after of [false, true]) {
       let moments = 0;
       for (let moment = 0; ; moment++) {
@@ -631,6 +682,7 @@ for (const [name, act] of Object.entries(CLOSINGS)) {
         const when = `${after ? "after" : "at"} call ${moment}, ${closed.at}`;
         assert.deepEqual(closed.left, [], when);
         assert.deepEqual(closed.reported, [], when);
+        assert.deepEqual(closed.stored, [], when);
         assert.ok(moment < 300);
       }
       assert.ok(moments >= 3, `${moments} moments`);
