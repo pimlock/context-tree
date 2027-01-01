@@ -1175,6 +1175,10 @@ test("a value that is no context in a contexts.v1 next to the store is kept in t
   await assertContextsWork(after, ["Alpha", "Beta", "Gamma", "Alpha (2)"]);
 });
 
+// The report of a start that took these IDs out of the index.
+const TAKEN_OUT = ids => `start: read the saved contexts: Error: The index listed values that are no context: ${ids}`;
+const TIDY_KEYS_LEFT = "start: tidy the index of the saved contexts: Error: Simulated storageRemove failure";
+
 test("a value that is no context and that an earlier version of the store listed is taken out at the next start", async () => {
   const values = noContexts();
   // What that version left: each value under a key of a context, and its ID in the index.
@@ -1186,8 +1190,11 @@ test("a value that is no context and that an earlier version of the store listed
   const seed = three();
   let h = await start({contexts: structuredClone(seed)});
   listedThere(h);
+  h.firefox.clock.advance(DAY);
   h = await restart(h);
-  assert.deepEqual(h.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START});
+  assertReported(h, [TAKEN_OUT(Object.keys(values))], "it says so, once");
+  // The backup's 14 days count from this start.
+  assert.deepEqual(h.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START + DAY});
   for (const id of Object.keys(values)) assert.equal(keyOf(id) in h.storage, false, `the key of ${id} is gone`);
   assert.deepEqual(h.storage[BACKUP], {contexts: seed, later: keptLater()});
   await assertContextsWork(h, ["Alpha", "Beta", "Gamma"]);
@@ -1198,14 +1205,16 @@ test("a value that is no context and that an earlier version of the store listed
     [],
     "and the start after it writes nothing",
   );
+  assertReported(h, [], "and reports nothing");
 
-  // Without a backup, as 14 days after the move: it gets one, for 14 days.
+  // Without a backup, as 14 days after it was last added to: it gets one, for 14 days.
   h.firefox.clock.advance(20 * DAY);
   h = await restart(h);
   assert.equal(BACKUP in h.storage, false);
   listedThere(h);
   h = await restart(h);
-  const now = START + 20 * DAY;
+  assertReported(h, [TAKEN_OUT(Object.keys(values))]);
+  const now = START + 21 * DAY;
   assert.deepEqual(h.storage[BACKUP], {later: keptLater()});
   assert.equal(h.storage[INDEX].backupAt, now);
   assert.equal((await listed(h)).length, 4);
@@ -1217,34 +1226,111 @@ test("a value that is no context and that an earlier version of the store listed
   h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "n"]};
   h.storage[keyOf("n")] = null;
   h = await restart(h);
+  assertReported(h, [TAKEN_OUT("n")]);
   assert.equal(BACKUP in h.storage, false);
   assert.equal(keyOf("n") in h.storage, false);
   assert.equal("backupAt" in h.storage[INDEX] || "removed" in h.storage[INDEX], false);
   assert.equal((await listed(h)).length, 4);
 
-  // Listed without a value, as after a write that the browser did not store, and no context in the old value either:
-  // the start does not wait for a value that will not come.
-  h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "lost"]};
-  h.storage[OLD] = {lost: "text"};
-  h = await restart(h);
-  assert.equal(OLD in h.storage, false);
-  assert.equal(h.storage[INDEX].ids.includes("lost"), false);
-  assert.deepEqual(h.storage[BACKUP], {contexts: {lost: "text"}});
-  assert.equal((await listed(h)).length, 4);
+  // Listed without a value, as after a write that the browser did not store, and no context in the old value either,
+  // also not an object: the start does not wait for a value that will not come.
+  for (const value of ["text", {id: "lost", name: "No tabs"}]) {
+    h.firefox.clock.advance(15 * DAY);
+    h = await restart(h);
+    assert.equal(BACKUP in h.storage, false);
+    h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "lost"]};
+    h.storage[OLD] = {lost: value};
+    h = await restart(h);
+    assert.equal(OLD in h.storage, false);
+    assert.equal(h.storage[INDEX].ids.includes("lost"), false);
+    assert.deepEqual(h.storage[BACKUP], {contexts: {lost: value}});
+    assert.equal((await listed(h)).length, 4);
+  }
+});
 
-  // Listed while the old key could not be removed, and the older version archived a context under that ID since.
-  const stuck = await wentBack(seed, () => {});
-  const index = stuck.firefox.storage[INDEX];
-  stuck.firefox.storage[INDEX] = {...index, ids: [...index.ids, "s"]};
-  stuck.firefox.storage[keyOf("s")] = "text";
-  stuck.firefox.storage[OLD] = {...stuck.old, k: 7};
-  stuck.firefox.storage[ARCHIVE] = {s: {...context("s", "Archived there"), archivedAt: START}};
-  stuck.firefox.fault.storageRemove = null;
-  h = await restart(stuck);
+test("an ID that the index lists without a value is not taken out of it", async () => {
+  const firefox = createFirefox({clock: createClock(START)});
+  delete firefox.storage[OLD];
+  const index = {schema: 1, ids: ["alpha", "lost"]};
+  Object.assign(firefox.storage, {[INDEX]: structuredClone(index), [keyOf("alpha")]: context("alpha", "Alpha")});
+  const calls = watchStorage(firefox);
+  const h = loadBackground(firefox);
+  assert.equal((await listed(h)).length, 1);
+  assertReported(h, ["start: read the saved contexts: Error: The index lists contexts without a value: lost"]);
+  assert.deepEqual(firefox.storage[INDEX], index);
+  assert.deepEqual(
+    calls.filter(({name}) => name !== "get"),
+    [],
+  );
+});
+
+test("a value that is taken out of the index leaves the keys of removed contexts listed, each once, until they are gone", async () => {
+  const seed = three();
+  let h = await start({contexts: structuredClone(seed)});
+  // A crash left the key of a removed context. "s" was removed too, and came back under its ID as what is no context.
+  h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "s"], removed: ["gone", "s"]};
+  h.storage[keyOf("gone")] = context("gone", "Gone");
+  h.storage[keyOf("s")] = "text";
+  // The tidying that follows can't remove the keys.
+  h.firefox.fault.storageRemove = keys => keys.includes(keyOf("s"));
+  h = await restart(h);
+  assertReported(h, [TAKEN_OUT("s"), TIDY_KEYS_LEFT]);
+  assert.deepEqual(
+    h.storage[INDEX],
+    {schema: 1, ids: ["alpha", "beta", "gamma"], removed: ["gone", "s"], backupAt: START},
+    "the write that took it out has the index too",
+  );
+  assert.deepEqual(h.storage[BACKUP], {contexts: seed, later: [{s: "text"}]});
+  assert.ok(keyOf("gone") in h.storage && keyOf("s") in h.storage);
+  assert.equal((await listed(h)).length, 3, "the contexts are there all the same");
+
+  h.firefox.fault.storageRemove = null;
+  h = await restart(h);
+  assertReported(h, []);
   assert.deepEqual(h.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START});
-  assert.deepEqual(h.storage[BACKUP], {contexts: seed, later: [{k: 7}, {s: "text"}]});
-  assert.equal(keyOf("s") in h.storage, false);
-  assert.deepEqual(Object.keys(h.storage[ARCHIVE]), ["s"]);
+  assert.equal(keyOf("gone") in h.storage || keyOf("s") in h.storage, false);
+  assert.deepEqual(h.storage[BACKUP], {contexts: seed, later: [{s: "text"}]});
+});
+
+test("a value that an earlier version of the store listed stays listed while the old key can't be removed, and is kept once", async () => {
+  const seed = three();
+  // The store of that version moved an old value with "s" in it, and listed it.
+  const listedThere = async archive => {
+    const stuck = await wentBack(seed, () => {});
+    const index = stuck.firefox.storage[INDEX];
+    stuck.firefox.storage[INDEX] = {...index, ids: [...index.ids, "s"]};
+    stuck.firefox.storage[keyOf("s")] = {name: "No tabs"};
+    stuck.firefox.storage[OLD] = {...stuck.old, s: {name: "No tabs"}, k: 7};
+    if (archive) stuck.firefox.storage[ARCHIVE] = archive;
+    return stuck.firefox;
+  };
+  let firefox = await listedThere();
+  for (let round = 0; round < 2; round++) {
+    const h = await stuckStart(firefox);
+    assert.deepEqual(firefox.storage[INDEX].ids, ["alpha", "beta", "gamma", "s"], "not before the move is done");
+    assert.deepEqual(firefox.storage[BACKUP], {contexts: seed, later: [{k: 7}]});
+    assertReported(h, [OLD_NOT_REMOVED]);
+  }
+  firefox.fault.storageRemove = null;
+  let h = await restart({firefox});
+  assertReported(h, [TAKEN_OUT("s")]);
+  assert.deepEqual(firefox.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START + DAY});
+  assert.deepEqual(firefox.storage[BACKUP], {contexts: seed, later: [{k: 7}, {s: {name: "No tabs"}}]});
+  assert.equal(keyOf("s") in firefox.storage, false);
+  assert.equal((await listed(h)).length, 3);
+
+  // The older version archived a context under that ID since, and no longer has "s" in the old value.
+  const archive = {s: {...context("s", "Archived there"), archivedAt: START}};
+  firefox = await listedThere(archive);
+  firefox.storage[OLD] = {...three(), k: 7};
+  firefox.fault.storageRemove = null;
+  h = await restart({firefox});
+  assertReported(h, [TAKEN_OUT("s")]);
+  // One day after the move, which is when the values went into the backup.
+  assert.deepEqual(firefox.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START + DAY});
+  assert.deepEqual(firefox.storage[BACKUP], {contexts: seed, later: [{k: 7}, {s: {name: "No tabs"}}]});
+  assert.equal(keyOf("s") in firefox.storage, false);
+  assert.deepEqual(firefox.storage[ARCHIVE], archive);
   assert.equal((await listed(h)).length, 3);
 });
 
@@ -1262,10 +1348,107 @@ test("when the write that takes such a value out of the index fails, the start f
 
   h.firefox.fault.storageSet = null;
   const again = await restart(h);
+  assertReported(again, [TAKEN_OUT("s")]);
   assert.deepEqual(again.storage[INDEX], {schema: 1, ids: ["alpha", "beta", "gamma"], backupAt: START});
   assert.deepEqual(again.storage[BACKUP], {contexts: seed, later: [{s: "text"}]});
   assert.equal(keyOf("s") in again.storage, false);
   assert.equal((await listed(again)).length, 3);
+});
+
+test("a value that goes into the backup is kept for 14 days from then, also when the backup is due at that start", async () => {
+  const odd = {id: "odd", name: "Named", note: "Written by the user"};
+  const holders = storage =>
+    Object.keys(storage).filter(key => JSON.stringify(storage[key]).includes("Written by the user"));
+  // How a value gets there: listed by an earlier version of the store, or in a later contexts.v1, under a new ID and
+  // under the ID of a stored context.
+  const ways = {
+    listed: h => {
+      h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "odd"]};
+      h.storage[keyOf("odd")] = structuredClone(odd);
+    },
+    "in a later contexts.v1": h => {
+      h.storage[OLD] = {odd: structuredClone(odd)};
+    },
+    "under a stored ID": h => {
+      h.storage[OLD] = {alpha: structuredClone(odd)};
+    },
+  };
+  for (const [way, put] of Object.entries(ways)) {
+    const id = way === "under a stored ID" ? "alpha" : "odd";
+    // The age of the backup at the start that puts the value into it; without one, 20 days after the move.
+    for (const days of [0, 13, 14, 20]) {
+      const what = `${way}, ${days} days`;
+      let h = await start({contexts: {alpha: context("alpha", "Alpha")}});
+      if (days === 20) {
+        h.firefox.clock.advance(20 * DAY);
+        h = await restart(h);
+        assert.equal(BACKUP in h.storage, false, what);
+      }
+      put(h);
+      if (days < 20) h.firefox.clock.advance(days * DAY);
+      h = await restart(h);
+      assertReported(h, way === "listed" ? [TAKEN_OUT("odd")] : [], what);
+      const at = START + days * DAY;
+      assert.deepEqual(h.storage[INDEX], {schema: 1, ids: ["alpha"], backupAt: at}, what);
+      assert.deepEqual(holders(h.storage), [BACKUP], what);
+      // A backup that a later contexts.v1 makes is that value whole.
+      const made = way === "listed" ? {later: [{odd}]} : {contexts: {[id]: odd}};
+      const kept = days === 20 ? made : {contexts: {alpha: context("alpha", "Alpha")}, later: [{[id]: odd}]};
+      assert.deepEqual(h.storage[BACKUP], kept, what);
+      assert.equal((await listed(h)).length, 1, what);
+      // 14 days from then, and not a day less.
+      h.firefox.clock.advance(14 * DAY - 1);
+      h = await restart(h);
+      await ok(h, "context.rename", {contextId: "alpha", name: "Saved"});
+      assert.deepEqual(holders(h.storage), [BACKUP], what);
+      h.firefox.clock.advance(1);
+      h = await restart(h);
+      assert.deepEqual(holders(h.storage), [], what);
+      assert.deepEqual(h.storage[INDEX], {schema: 1, ids: ["alpha"]}, what);
+    }
+  }
+});
+
+test("a value from the backup's later that is given a list of tabs and put back under contexts.v1 is a context again", async () => {
+  let h = await start({contexts: {alpha: context("alpha", "Alpha")}});
+  h.storage[OLD] = {odd: {name: "Alpha", note: "Written by the user"}};
+  h = await restart(h);
+  const [entry] = h.storage[BACKUP].later;
+  assert.deepEqual(entry, {odd: {name: "Alpha", note: "Written by the user"}});
+  // What CONTRIBUTING.md tells a maintainer to do, and the restart after it.
+  const [[id, value]] = Object.entries(entry);
+  h.storage[OLD] = {[id]: {...value, id, tabs: []}};
+  h = await restart(h);
+  assert.deepEqual(savedContexts(h.storage).odd, {name: "Alpha (2)", note: "Written by the user", id: "odd", tabs: []});
+  assert.deepEqual(
+    (await listed(h)).map(([, name]) => name),
+    ["Alpha", "Alpha (2)"],
+  );
+});
+
+test("the store refuses to save what is no context", async () => {
+  const h = await start();
+  const before = structuredClone(h.storage);
+  for (const value of [
+    `{id: "made", name: "Made here", note: "Mine"}`,
+    `{id: "made", name: "Made here", tabs: "none"}`,
+  ]) {
+    await assert.rejects(h.run(`storeContexts({saved: [${value}]})`), {
+      name: "TypeError",
+      message: "A saved context needs a list of tabs.",
+    });
+    await assert.rejects(h.run(`saveContext(${value})`), {message: "A saved context needs a list of tabs."});
+  }
+  assert.deepEqual(structuredClone(h.storage), before);
+  // An entry of the archive without tabs is not restored as a context, and stays in the archive.
+  const archive = {made: {id: "made", name: "Made here", note: "Mine", archivedAt: START}};
+  h.storage[ARCHIVE] = structuredClone(archive);
+  h.expectReports("request archive.restore: TypeError: A saved context needs a list of tabs.");
+  const reply = await h.request("archive.restore", {contextId: "made"});
+  assert.deepEqual([reply.ok, reply.error], [false, "A saved context needs a list of tabs."]);
+  assert.deepEqual(h.storage[ARCHIVE], archive);
+  assert.deepEqual(h.storage[INDEX], before[INDEX]);
+  assert.equal((await listed(await restart(h))).length, 3);
 });
 
 test("what is no context under the ID of a stored one is kept in the backup once, whatever else changes", async () => {

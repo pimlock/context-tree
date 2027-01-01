@@ -36,7 +36,7 @@ const OLD_CONTEXTS_KEY = "contexts.v1";
 // {contexts?, archived?, later?}: what OLD_CONTEXTS_KEY held when it was first moved, the archive if the move repaired a
 // tree in it, and whatever OLD_CONTEXTS_KEY held later that is no context: such a whole value, or {ID: value} for one
 // under an ID. `later` also has, in the same form, what the index listed that is no context. Nothing reads it. It is
-// removed once it is 14 days old, at a start or with a write.
+// removed 14 days after it was made or last got a value under `later`, at a start or with a write.
 const CONTEXTS_BACKUP_KEY = "contextsBackup.v1";
 const CONTEXTS_BACKUP_MS = 14 * 24 * 60 * 60 * 1000;
 // 1: one key for each context, and no tree with a loop of parents or a pinned tab under an unpinned one. A version that
@@ -66,9 +66,10 @@ const isPlainObject = value => Boolean(value) && typeof value === "object" && !A
 /**
  * Whether the store lists the value as a context: an object with a list of tabs. With anything else in their place, the
  * requests that go through all contexts fail, and so every page that lists them.
- * @param {any} value
+ * @param {unknown} value
+ * @returns {value is SavedContext}
  */
-const isContext = value => isPlainObject(value) && Array.isArray(value.tabs);
+const isContext = value => isPlainObject(value) && Array.isArray(/** @type {{tabs?: unknown}} */ (value).tabs);
 
 /** @template Value @param {Value} value @returns {Value} */
 function frozenDeep(value) {
@@ -235,11 +236,13 @@ async function moveOldContexts(index, old) {
   // Whatever the old key held is kept, also what is no context: only nothing at all, or an empty list, is not.
   const isWorthKeeping = old !== undefined && old !== null && !(isPlainObject(old) && !entries.length);
   const backsUp = index?.backupAt === undefined && (isWorthKeeping || archiveChanged);
+  // Into a backup that is there already, whose 14 days then count from now: it may be due at this very start.
+  const keepsLater = !backsUp && !isMoved && later.length > 0;
   if (backsUp) {
     /** @type {ContextsBackup} */
     const backup = {contexts: old, ...(archiveChanged && {archived})};
     values[CONTEXTS_BACKUP_KEY] = backup;
-  } else if (later.length && !isMoved) {
+  } else if (keepsLater) {
     /** @type {ContextsBackup | undefined} */
     const backup = (await browser.storage.local.get(CONTEXTS_BACKUP_KEY))[CONTEXTS_BACKUP_KEY];
     /** @type {ContextsBackup} */
@@ -256,7 +259,7 @@ async function moveOldContexts(index, old) {
     schema: CONTEXT_SCHEMA,
     ids,
     ...(left.size && {removed: [...left]}),
-    ...(backsUp && {backupAt: Date.now()}),
+    ...((backsUp || keepsLater) && {backupAt: Date.now()}),
     moved: digest,
     ...(Object.keys(digests).length && {kept: {of: digest, digests}}),
   };
@@ -296,9 +299,9 @@ async function tidyContextIndex(index) {
 }
 
 /**
- * Takes out of the index what it lists that is no context (isContext), and keeps it in the backup under `later`. A
- * version before this rule stored every value of contexts.v1 as a context. Their keys go with the tidying. Returns the
- * index as it is stored then.
+ * Takes out of the index what it lists that is no context (isContext), keeps it in the backup under `later`, for 14
+ * days from now, and reports it. A version before this rule stored every value of contexts.v1 as a context. Their keys
+ * go with the tidying. Returns the index as it is stored then.
  * @param {ContextIndex} index
  * @param {Record<string, SavedContext>} items
  * @returns {Promise<ContextIndex>}
@@ -313,12 +316,13 @@ async function unlistNoContexts(index, items) {
     ...index,
     ids: index.ids.filter(id => !odd.includes(id)),
     removed: [...new Set([...(index.removed ?? []), ...odd])],
-    ...(later.length && index.backupAt === undefined && {backupAt: Date.now()}),
+    ...(later.length && {backupAt: Date.now()}),
   };
   await browser.storage.local.set({
     ...(later.length && {[CONTEXTS_BACKUP_KEY]: {...backup, later: [...(backup?.later ?? []), ...later]}}),
     [CONTEXT_INDEX_KEY]: sound,
   });
+  reportFailure("start: read the saved contexts", new Error(`The index listed values that are no context: ${odd}`));
   return sound;
 }
 
@@ -341,6 +345,7 @@ async function loadContexts() {
   } else if (missing.length) {
     reportFailure("start: read the saved contexts", new Error(`The index lists contexts without a value: ${missing}`));
   }
+  // After the old key is gone: until then the store refuses to work, and the move would keep the value a second time.
   const sound = await unlistNoContexts(index, items);
   if (sound !== index) for (const id of Object.keys(items)) if (!sound.ids.includes(id)) delete items[id];
   index = sound;
@@ -425,6 +430,8 @@ function storeContexts({saved = [], removed = [], others = {}}) {
     const left = new Set(leftContextKeys);
     for (const context of saved) {
       if (typeof context?.id !== "string" || !context.id) throw new TypeError("A saved context needs an ID.");
+      // The next start would take it out of the index.
+      if (!isContext(context)) throw new TypeError("A saved context needs a list of tabs.");
       const stored = frozenDeep(structuredClone(settledContext(context)));
       // As a key of its own, also for an ID such as "__proto__", which an assignment would not store as one.
       Object.defineProperty(next, stored.id, {value: stored, enumerable: true, writable: true, configurable: true});
