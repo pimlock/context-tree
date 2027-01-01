@@ -17,7 +17,8 @@ async function originOf(windowId) {
     const stored = await browser.sessions
       .getWindowValue(windowId, ORIGIN_KEY)
       .catch(reportUnlessGone("originOf", null));
-    if (stored) windowRecord(windowId).pageOrigin = stored;
+    const record = stored && windowRecord(windowId);
+    if (record) record.pageOrigin = stored;
   }
   return knownWindow(windowId)?.pageOrigin ?? null;
 }
@@ -34,7 +35,8 @@ async function currentOrigin(windowId, isSaved = false) {
     if (!isGoneError(error)) reportFailure("currentOrigin", error);
     return known;
   }
-  windowRecord(windowId).pageOrigin = origin;
+  const record = windowRecord(windowId);
+  if (record) record.pageOrigin = origin;
   return origin;
 }
 

@@ -8,15 +8,34 @@
 // field holds goes with its window, and a new field needs no listener of its own.
 //
 // A read never makes a record: `knownWindow` gives undefined for a window that nothing was noted about. The window can
-// close during any call to Firefox, so a record is looked up again after each wait and never kept across one. When
-// something is noted about a window after it closed, a record is made again and nothing drops it, as it was with an entry
-// of a map.
+// close during any call to Firefox, so a record is looked up again after each wait and never kept across one.
+//
+// Work that was under way when a window closed can come to note something about it afterwards, and the browser reports
+// a closed window only once, so nothing would drop that again. `windowRecord` therefore makes no record for a window
+// that has closed, and gives undefined: nothing is noted then. `hasClosed` tells the same to the collections by window ID
+// that are not in the records.
 //
 // All of it is lost when the background stops, which Chrome does to its worker after about 30 seconds without work. A
 // field that is read from a value of the window (`sessions.getWindowValue`) is read again then; the others start empty.
 
 /** @type {Map<number, WindowRecord>} */
 const windowRecords = new Map();
+
+// The IDs of the windows that closed last, oldest first. Neither Firefox nor Chrome gives the ID of a closed window to
+// another one before the browser quits: a window that comes back has a new one. Only work that was under way at the
+// close asks about such an ID, so the ones that closed long ago can go, and so can all of them when the background stops:
+// that work ends with it.
+/** @type {Set<number>} */
+const closedWindowIds = new Set();
+const CLOSED_WINDOW_LIMIT = 1000;
+
+/**
+ * Whether the browser has reported that the window is gone.
+ * @param {number} windowId
+ */
+function hasClosed(windowId) {
+  return closedWindowIds.has(windowId);
+}
 
 /**
  * The record of a window that something was noted about, without making one.
@@ -27,12 +46,14 @@ function knownWindow(windowId) {
 }
 
 /**
- * The window's record, which is made now if nothing was noted about the window yet.
+ * The window's record, which is made now if nothing was noted about the window yet. Undefined for a window that has
+ * closed.
  * @param {number} windowId
+ * @returns {WindowRecord | undefined}
  */
 function windowRecord(windowId) {
   let record = windowRecords.get(windowId);
-  if (!record) {
+  if (!record && !hasClosed(windowId)) {
     record = {
       // auto-save.js
 
@@ -100,4 +121,9 @@ function windowRecord(windowId) {
  */
 function forgetWindow(windowId) {
   windowRecords.delete(windowId);
+  closedWindowIds.add(windowId);
+  for (const oldest of closedWindowIds) {
+    if (closedWindowIds.size <= CLOSED_WINDOW_LIMIT) break;
+    closedWindowIds.delete(oldest);
+  }
 }

@@ -306,8 +306,11 @@ function sameSaved(a, b) {
   return shown(a) === shown(b);
 }
 
+// A window that has closed does not wait.
 function waitForWindow(windowId, contextId, owner = false) {
-  windowRecord(windowId).returning = {
+  const record = windowRecord(windowId);
+  if (!record) return;
+  record.returning = {
     contextId,
     owner,
     waiting: false,
@@ -333,6 +336,8 @@ async function saveReturnedWindow(windowId, contextId) {
     waitForWindow(windowId, contextId);
   }
   const watch = returningWindow(windowId);
+  // It closed since the windows were listed.
+  if (!watch) return;
   const {ended} = watch;
   const {snapshot, browserTabs} = await capture(context, windowId, {isAuto: true});
   snapshot.tabs = markAutoSaved(snapshot.tabs, [...context.tabs, ...(watch.emptied?.tabs ?? [])], userSavedIds(items));
@@ -406,7 +411,8 @@ async function saveReturnedBranches() {
       const inWindow = await openTabNodeIds(new Set([id]));
       if (!emptied.branch.some(tabId => inWindow.has(tabId))) continue;
       if (!returningWindow(id)) waitForWindow(id, context.id, true);
-      returningWindow(id).unopened = unopenedTabs(emptied);
+      const watch = returningWindow(id);
+      if (watch) watch.unopened = unopenedTabs(emptied);
     }
   }
 }
