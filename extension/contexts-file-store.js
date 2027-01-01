@@ -19,7 +19,9 @@ async function savedContexts() {
 
 // The tabs of open contexts whose address is still unknown after a moment, as {id, title, contextId}.
 async function waitingTabs(open) {
-  await Promise.all(open.map(({id}) => waitForAddresses(id).catch(() => {})));
+  // The tabs that did not load in time are the ones this returns.
+  const late = error => error?.code === "tabsNotLoaded" || reportUnlessGone("waitingTabs")(error);
+  await Promise.all(open.map(({id}) => waitForAddresses(id).catch(late)));
   const contextIds = new Map(open.map(({id, contextId}) => [id, contextId]));
   const tabs = (await browser.tabs.query({})).filter(
     tab => contextIds.has(tab.windowId) && !removedTabIds.has(tab.id) && awaitsSite(tab) && !knownAddress(tab),
@@ -81,7 +83,7 @@ async function createContextsFile() {
   // So that open contexts are in the file as they are now. A full disk must not keep the user from what is saved already.
   const isStale = await saveOpenContexts(open.map(({id}) => id)).then(
     () => false,
-    () => true,
+    reportUnlessGone("createContextsFile: save the open contexts", true),
   );
   const {items, archived, usage, containers} = await savedContexts();
   const waitingIds = new Set(waiting.map(({id}) => id));
@@ -107,7 +109,9 @@ async function createContextsFile() {
     isTooLarge = true;
   }
   // Without it, such a page is only a "Saved page" after loading.
-  await rememberAddons(contextTabs(Object.values(items), Object.values(archived))).catch(() => {});
+  await rememberAddons(contextTabs(Object.values(items), Object.values(archived))).catch(
+    reportUnlessGone("createContextsFile: remember the add-ons"),
+  );
   // First, as the user can do something about them.
   const lost = addressProblems([...Object.values(items), ...Object.values(archived)], waiting);
   problems.count += lost.length;
@@ -277,7 +281,8 @@ async function createMissingContainers(file, chosen, matches) {
 }
 
 async function removeContainers(containers) {
-  for (const {cookieStoreId} of containers) await browser.contextualIdentities.remove(cookieStoreId).catch(() => {});
+  for (const {cookieStoreId} of containers)
+    await browser.contextualIdentities.remove(cookieStoreId).catch(reportUnlessGone("removeContainers"));
 }
 
 // Adds the chosen contexts of the file. `contexts` and `archive` are their places in the preview.
@@ -292,12 +297,12 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   await markElsewhere(file, saved);
   const matches = matchContainers(file.containers, containers);
   const created = createContainers === true ? await createMissingContainers(file, all, matches) : [];
-  const [next, nextArchive, nextUsage] = [{...items}, {...archived}, {...usage}];
+  const [added, nextArchive, nextUsage] = [[], {...archived}, {...usage}];
   const loaded = {contexts: {}, archive: {}};
   const newNames = freeNames(Object.values(items).map(({name}) => name));
   for (const context of chosen) {
     const stored = storedContext({...context, name: newNames(context.name)}, matches);
-    next[stored.id] = stored;
+    added.push(stored);
     if (context.lastUsedAt) nextUsage[stored.id] = context.lastUsedAt;
     loaded.contexts[stored.id] = await contextDigest(stored);
   }
@@ -308,7 +313,7 @@ async function loadContextsFile({text, contexts: places, archive: archivePlaces,
   }
   try {
     // One write, so that all of it is there or nothing.
-    await browser.storage.local.set({[DATA_KEY]: next, [ARCHIVE_KEY]: nextArchive, [CONTEXT_USAGE_KEY]: nextUsage});
+    await storeContexts({saved: added, others: {[ARCHIVE_KEY]: nextArchive, [CONTEXT_USAGE_KEY]: nextUsage}});
   } catch {
     await removeContainers(created);
     throw contextTreeError("fileNotStored");
@@ -343,10 +348,13 @@ async function undoContextsFile({contexts: loaded = {}, archive: loadedArchive =
       removed.push(list[id]);
     }
   }
-  for (const {id} of removed) for (const list of [items, archived, usage]) delete list[id];
-  await browser.storage.local.set({[DATA_KEY]: items, [ARCHIVE_KEY]: archived, [CONTEXT_USAGE_KEY]: usage});
+  for (const {id} of removed) for (const list of [archived, usage]) delete list[id];
+  await storeContexts({
+    removed: removed.map(({id}) => id),
+    others: {[ARCHIVE_KEY]: archived, [CONTEXT_USAGE_KEY]: usage},
+  });
   for (const context of removed) Drafts.forgetContext(context);
-  const unused = await unusedContainers(containers, [...Object.values(items), ...Object.values(archived)]);
+  const unused = await unusedContainers(containers, [...Object.values(await contexts()), ...Object.values(archived)]);
   await removeContainers(unused);
   return {containersKept: containers.length - unused.length};
 }

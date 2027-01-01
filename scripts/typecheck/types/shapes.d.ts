@@ -65,7 +65,7 @@ interface TreeTab extends TreeNodeFields {
   newPage?: boolean;
 }
 
-/** A tab as a context saved it, in `contexts.v1`. It has a `tabId` only in a tree that mixes open and saved tabs. */
+/** A tab as a context saved it. It has a `tabId` only in a tree that mixes open and saved tabs. */
 interface SavedTab extends TreeNodeFields {
   tabId?: number;
   /** Only an auto-save has saved the tab (auto-save.js). */
@@ -83,7 +83,7 @@ interface GroupRecord {
   note: string;
 }
 
-/** A context as `contexts.v1` stores it under its ID. An archived one has `archivedAt`. */
+/** A context as the context store has it under `context.v1.<id>` (context-store.js). An archived one has `archivedAt`. */
 interface SavedContext {
   id: string;
   name: string;
@@ -95,6 +95,40 @@ interface SavedContext {
   groups?: GroupRecord[];
   /** The window that the context was last saved from (withWindow in auto-save.js). */
   window?: {name: string; earlier?: string[]; savedAt: string; timesSince: number};
+}
+
+/** What `contextIndex.v1` holds: which contexts are saved, and what the store still has to tidy (context-store.js). */
+interface ContextIndex {
+  /** The version of what is stored. This version knows 1 and refuses an index with any other. */
+  schema: number;
+  /** The IDs of the saved contexts, in their order. Each has its context under `context.v1.<id>`. */
+  ids: string[];
+  /** IDs of removed contexts whose keys may still be stored. */
+  removed?: string[];
+  /** When the backup was made, in milliseconds. Gone once the backup is. */
+  backupAt?: number;
+  /** The SHA-256 of the value of `contexts.v1` that was moved, as hex, while that key is still there. */
+  moved?: string;
+}
+
+/** What `contextsBackup.v1` holds for 14 days after the move from `contexts.v1`. Nothing reads it. */
+interface ContextsBackup {
+  /** The value of `contexts.v1` when it was first moved: ID -> context, unless it was something else. */
+  contexts?: unknown;
+  /** The archive from before the move, if the move repaired a tree in it. */
+  archived?: Record<string, SavedContext>;
+  /** What a later `contexts.v1` held that is no context: such a whole value, or {ID: value}. */
+  later?: unknown[];
+}
+
+/** What one write of the context store changes (storeContexts in context-store.js). */
+interface ContextsChange {
+  /** Contexts to store: new ones after those that are there. */
+  saved?: SavedContext[];
+  /** IDs of contexts to forget. */
+  removed?: string[];
+  /** Other keys of storage.local that change in the same write. */
+  others?: Record<string, unknown>;
 }
 
 /**
@@ -112,6 +146,7 @@ interface MethodResults {
   "tree.get": TreeTab[];
   "group.list": GroupRecord[];
   "context.get": SavedContext;
+  "error.list": {total: number; errors: ReportedError[]};
 }
 
 /** The result of a method. Loose for one that `MethodResults` lacks, like `MethodParams`. */
@@ -128,6 +163,19 @@ interface ErrorReply {
 
 /** The envelope of every reply to the extension's own pages. */
 type Reply<Result = unknown> = {ok: true; result: Result} | ErrorReply;
+
+/**
+ * What a `catch` gets: as a rule an Error, one of ours with a `code` (ContextTreeError). Anything can be thrown, so each
+ * field is looked at before it is used.
+ */
+type Thrown = {message?: unknown; code?: unknown; stack?: unknown; toString?: unknown} | null | undefined;
+
+/** An error that the background did not expect (reportFailure in errors.js): what failed, the error's text and its stack. */
+interface ReportedError {
+  where: string;
+  error: string;
+  stack: string | null;
+}
 
 /** An error with a stable code and the values of its message (contextTreeError in errors.js). */
 interface ContextTreeError extends Error {

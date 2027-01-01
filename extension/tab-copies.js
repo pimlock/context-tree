@@ -31,7 +31,7 @@ function noteNewPage(tabId, url) {
 // page answers, and while that works, the background has stored one of its own before. So the address tells. A link from
 // a page to itself looks the same, and there the user knows where the page is.
 async function leaveOutDuplicate(tabId, url, openerTabId) {
-  const opener = await browser.tabs.get(openerTabId).catch(() => null);
+  const opener = await browser.tabs.get(openerTabId).catch(reportUnlessGone("leaveOutDuplicate", null));
   if (opener && treeUrl(opener.url) === url && newPages.has(tabId)) givenTabs.add(tabId);
 }
 

@@ -4,7 +4,7 @@
 // user dropped them, in the tab strip and in the tree.
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {createFirefox, loadBackground, loadScript, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, loadScript, tab, savedContexts, storesContexts} = require("./helpers/firefox");
 
 function setup(tabs, {splits = [], contexts = {}, live = ["home"]} = {}) {
   const firefox = createFirefox({contexts: {home: {id: "home", name: "Home", tabs}, ...contexts}, live});
@@ -240,7 +240,7 @@ test("moving one tab of a split view to a context takes both, with their notes, 
   assert.equal(moved, 2);
   assert.equal(strip(), "a d");
   assert.equal(strip(otherId), "x [b c] y");
-  const saved = id => firefox.storage["contexts.v1"][id].tabs;
+  const saved = id => savedContexts(firefox.storage)[id].tabs;
   assert.deepEqual(
     saved("trip").map(({id, note}) => [id, note]),
     [
@@ -341,6 +341,7 @@ test("a move of a large branch that fails or loses a tab half-way brings every t
         hasFailed = true;
         return true;
       };
+      background.expectReports("request tab.move: Error: Simulated tabsMove failure");
     }
     const params = {windowId, tabIds: ["b0"], includeDescendants: true, targetWindowId: otherId};
     const reply = await background.request("tab.move", params);
@@ -408,13 +409,19 @@ for (const moment of ["the target window closes", "the background stops", "Firef
   });
 }
 
+// The storage goes on failing, so the auto-save after the test's end reports it.
+const LATER_SAVE = "saveChangedWindows: Error: Simulated storageSet failure";
+
 test("a move that fails brings both tabs back together", async () => {
   const {firefox, background, windowId, otherId, strip} = setup(letters, {
     splits: [["b", "c"]],
     contexts: {trip: {id: "trip", name: "Trip", tabs: row("x")}},
     live: ["home", "trip"],
   });
-  firefox.fault.storageSet = values => "contexts.v1" in values;
+  await background.idle();
+  firefox.fault.storageSet = storesContexts;
+  background.allowReports(LATER_SAVE);
+  background.expectReports("request tab.move: Error: Simulated storageSet failure");
   const reply = await background.request("tab.move", {windowId, tabIds: ["b"], contextId: "trip"});
   assert.equal(reply.ok, false);
   assert.equal(strip(), "a [b c] d e f");
@@ -435,7 +442,7 @@ test("parking a context with a split view does not store the split", async () =>
   const {firefox, request} = setup(row("a", "b"), {splits: [["a", "b"]]});
   firefox.openWindow([{url: "https://example.com/other"}]);
   await request("context.park", {});
-  assert.equal(firefox.storage["contexts.v1"].home.tabs.length, 2);
+  assert.equal(savedContexts(firefox.storage).home.tabs.length, 2);
   assert.doesNotMatch(JSON.stringify(firefox.storage), /splitId/);
 });
 

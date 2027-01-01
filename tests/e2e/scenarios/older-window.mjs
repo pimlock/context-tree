@@ -111,20 +111,18 @@ export default async function olderWindow(ctx) {
   await until("the page loads", async () => (await native(updated))[0].title === "Atlas");
   const {id: atlas} = await ctx.call(control, "context.bind", {windowId: updated, name: "Atlas"});
   await ctx.settle(1000);
-  await control.evaluate(
-    async (windowId, id) => {
-      await browser.sessions.removeWindowValue(windowId, "contextWindow");
-      await browser.windows.remove(windowId);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-      delete contexts[id].window;
-      await browser.storage.local.set({"contexts.v1": contexts});
-      const {window} = (await browser.sessions.getRecentlyClosed()).find(item => item.window);
-      await browser.sessions.restore(window.sessionId);
-    },
-    updated,
-    atlas,
-  );
+  await control.evaluate(async windowId => {
+    await browser.sessions.removeWindowValue(windowId, "contextWindow");
+    await browser.windows.remove(windowId);
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }, updated);
+  await ctx.changeSaved(control, saved => {
+    delete saved[atlas].window;
+  });
+  await control.evaluate(async () => {
+    const {window} = (await browser.sessions.getRecentlyClosed()).find(item => item.window);
+    await browser.sessions.restore(window.sessionId);
+  });
   const context = async () => (await ctx.call(control, "context.list")).find(({id}) => id === atlas);
   await until("it is back", async () => (await context()).windowId !== null);
   for (const time of [0, 3000]) {

@@ -7,7 +7,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createClock, createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createClock, createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 function setup() {
   const firefox = createFirefox({
@@ -217,7 +217,7 @@ async function randomCopies(seed, steps = 14) {
     assert.equal(metadata.note ?? "", expected.note, `seed ${seed}: the note of ${native} ${after}`);
     if (expected.id) assert.equal(metadata.id, expected.id, `seed ${seed}: the ID of ${native} ${after}`);
   }
-  for (const {name, tabs} of Object.values(firefox.storage["contexts.v1"])) {
+  for (const {name, tabs} of Object.values(savedContexts(firefox.storage))) {
     for (const {id, url, note} of tabs) {
       if ((hasDragged || note) && url === "about:blank") continue;
       assert.notEqual(url, "about:blank", `seed ${seed}: ${name} has saved an empty tab ${after}`);

@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
 const {connectHost, credentials, schemaErrors} = require("./helpers/native");
 
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
@@ -291,7 +291,9 @@ test("tab.focus and context.open bring a context to the front, opening a parked 
 test("context.open opens a context with no saved tabs as a window with a blank tab (#162)", async () => {
   const h = await harness();
   const client = await h.paired("Alfred", {...ALL, write: false});
-  h.firefox.storage["contexts.v1"].trip.tabs = [];
+  await h.h.changeSaved(({trip}) => {
+    trip.tabs = [];
+  });
   const opened = valid("context.open", await client.call("context.open", {context: "Trip"}));
   assert.deepEqual(opened.result, {context: {id: "trip", name: "Trip"}, opened: true});
   const tripWindow = [...h.firefox.windows.values()].find(win => win.contextId === "trip");
@@ -396,6 +398,26 @@ test("a client cancels its own pending batch, and a disconnect cancels only batc
   await h.h.idle();
   assert.equal(h.storage["apiActions.v1"][lostId].state, "cancelled", "the host going away ends it too");
   assert.equal((await h.h.message("options.html", {bridge: "disconnect"})).ok, true);
+});
+
+test("a batch that the user answers as its client goes away is not cancelled, and that is no error", async () => {
+  const h = await harness();
+  const client = await h.paired("Agent");
+  const submitted = client.start("action.submit", {
+    operations: [{type: "close", context: "reviews", tabIds: ["t3"]}],
+    idempotencyKey: key(1),
+    wait: "approval",
+    onDisconnect: "cancel",
+  });
+  const {actionId} = (await submitted.progress()).progress;
+  // The answer is first in the queue, so the cancel finds a batch that no longer waits.
+  const rejected = h.h.message("options.html", {apiSettings: "reject-action", actionId});
+  submitted.cancel();
+  assert.equal((await rejected).ok, true);
+  await h.h.idle();
+  await settle();
+  assert.equal(h.storage["apiActions.v1"][actionId].state, "rejected");
+  assert.deepEqual((await h.h.request("error.list")).result.errors, []);
 });
 
 test("a request whose client gave up before it started, such as after the host timed out, does nothing", async () => {
@@ -931,7 +953,9 @@ test("a client whose chosen context was deleted can still be restricted", async 
   const h = await harness();
   const one = await h.paired("One", {...ALL, allContexts: false, contextIds: ["trip"]}, ["close"]);
   const two = await h.paired("Two", {...ALL, allContexts: false, contextIds: ["reviews", "trip"]}, ["close"]);
-  delete h.storage["contexts.v1"].trip;
+  await h.h.changeSaved(saved => {
+    delete saved.trip;
+  });
   const clients = Object.fromEntries((await h.settings("status")).clients.map(client => [client.id, client]));
   assert.deepEqual(structuredClone(clients[two.id].scopes.contextIds), ["reviews"]);
   for (const {id} of [one, two]) {
@@ -1570,7 +1594,7 @@ test("context notes respect the notes scope on reads and support open/parked wri
   ]);
   assert.equal((await h.h.request("context.note.get", {contextId: "reviews"})).result.note, "Auth PRs merged");
   assert.equal((await h.h.request("context.note.get", {contextId: "trip"})).result.note, "");
-  assert.equal(Object.hasOwn(h.storage["contexts.v1"].trip, "note"), false);
+  assert.equal(Object.hasOwn(savedContexts(h.storage).trip, "note"), false);
 
   // Manual approval detects staleness if the context's note changes before approval.
   const manual = await h.paired("ManualAgent", ALL);

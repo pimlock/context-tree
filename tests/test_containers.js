@@ -5,7 +5,7 @@ const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const {createFirefox, loadBackground, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, tab, savedContexts} = require("./helpers/firefox");
 
 const WORK = "firefox-container-1";
 const PERSONAL = "firefox-container-2";
@@ -159,6 +159,7 @@ test("a context whose tabs fail to open for another reason still fails", async (
   firefox.browser.tabs.create = async () => {
     throw new Error("Firefox said no");
   };
+  background.expectReports("request context.open: Error: Firefox said no");
   const reply = await background.request("context.open", {windowId, contextId: "trip"});
   assert.equal(reply.ok, false);
   assert.match(reply.error, /Firefox said no/);
@@ -206,7 +207,7 @@ test("a client's batch works on a parked context whose container was deleted, an
   await background.run("runActionSteps(batch, batch.steps, async () => {})");
   assert.equal(record.state, "succeeded", record.error);
   assert.equal(record.lostContainers, 2);
-  const saved = firefox.storage["contexts.v1"].trip.tabs;
+  const saved = savedContexts(firefox.storage).trip.tabs;
   assert.deepEqual(
     saved.map(({id, note}) => [id, note]),
     [
@@ -342,6 +343,7 @@ test("a reopen that fails half way leaves the tab as it was", async () => {
     if (id === kept.id) throw new Error("Firefox said no");
     return remove(id);
   };
+  h.background.expectReports("request tab.reopen-in-container: Error: Firefox said no");
   const reply = await h.background.request("tab.reopen-in-container", {
     windowId: h.windowId,
     tabIds: ["a"],

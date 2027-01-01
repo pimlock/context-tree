@@ -16,6 +16,10 @@ const ERROR_MESSAGES = Object.freeze({
   invalidCommandId: "Invalid command ID.",
   privateWindow: "Private windows are unavailable.",
   contextNotFound: "Context not found.",
+  contextsNotRead:
+    "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again.",
+  contextsNewer:
+    "Your saved contexts were stored by a newer version of Context Tree. They are still stored. Update Context Tree to use them.",
   contextOrWindowId: "Expected a context ID or a window ID.",
   contextOrWindow: "Specify a context or window.",
   windowNotFound: "Window not found.",
@@ -224,5 +228,82 @@ function errorReply(error) {
     error: error.message,
     ...(typeof error.code === "string" &&
       Object.hasOwn(ERROR_MESSAGES, error.code) && {code: error.code, params: error.params ?? []}),
+  };
+}
+
+// Whether the error is one of the above: something that Context Tree refuses on purpose, with a text for whoever asked.
+/** @param {Thrown} error */
+function isRefusal(error) {
+  return typeof error?.code === "string" && Object.hasOwn(ERROR_MESSAGES, error.code);
+}
+
+// What Firefox and Chrome answer when a tab, a window, a group, a container or a closed tab's entry is gone, when no page
+// listens, or when the user is dragging a tab. Such a call can fail at any moment, and the background goes on. Any other
+// message is reported. tests/test_background_errors.js has the place of each in the browsers' code.
+const GONE_ERRORS = [
+  /^Invalid tab ID: -?\d+$/,
+  /^Invalid window ID: -?\d+$/,
+  /^No group with id: -?\d+\.?$/,
+  /^Could not establish connection\. Receiving end does not exist\.$/,
+  /^Could not restore object using sessionId \S+\.$/,
+  /^Could not find closed (tab|window) using sessionId \S+\.$/,
+  /^Invalid contextual identity: \S+$/,
+  /^No (tab|window) with id: -?\d+\.$/,
+  /^Tabs cannot be edited right now \(user may be dragging a tab\)\.$/,
+  /^Invalid session id: "[^"]*"\.$/,
+];
+
+// Also our own word for a window that closed while a save compared it (isCurrentWindow, captureChange).
+/** @param {Thrown} error */
+function isGoneError(error) {
+  const message = error?.message;
+  if (error?.code === "windowNotFound") return true;
+  return typeof message === "string" && GONE_ERRORS.some(pattern => pattern.test(message));
+}
+
+// What Firefox answers when its own code fails, whatever the reason: also for a storage that is broken. So it counts
+// only where it is known to come: tabs.get has it for a tab that is on its way to a new window.
+/** @param {Thrown} error */
+const isFirefoxFailure = error => error?.message === "An unexpected error occurred";
+
+const REPORTED_ERROR_LIMIT = 50;
+// The newest errors that the background did not expect. Only in memory: an error can hold an address or a title.
+/** @type {ReportedError[]} */
+const reportedErrors = [];
+let reportedErrorCount = 0;
+
+// What everything that needs the saved contexts fails with while the context store can't give them. The store has
+// reported why, once (contextsLoaded in context-store.js), so the jobs that fail for it say nothing more.
+/** @param {Thrown} error */
+const isContextsRefusal = error => error?.code === "contextsNotRead" || error?.code === "contextsNewer";
+
+// `where` says in a few words what failed.
+/** @param {string} where @param {Thrown} error */
+function reportFailure(where, error) {
+  if (isContextsRefusal(error)) return;
+  console.error(`Context Tree: ${where}:`, error);
+  // An object without a prototype has no text of its own.
+  const text = typeof error?.toString === "function" || error == null ? String(error) : "[object Object]";
+  reportedErrors.push({
+    where,
+    error: text === "[object Object]" && typeof error.message === "string" ? error.message : text,
+    stack: typeof error?.stack === "string" ? error.stack : null,
+  });
+  if (reportedErrors.length > REPORTED_ERROR_LIMIT) reportedErrors.shift();
+  reportedErrorCount++;
+}
+
+// For a promise's catch: goes on with `value` as if nothing had failed, and reports the error unless it says that
+// something is gone.
+/**
+ * @template [Value=undefined]
+ * @param {string} where
+ * @param {Value} [value]
+ * @returns {(error: Thrown) => Value}
+ */
+function reportUnlessGone(where, value) {
+  return error => {
+    if (!isGoneError(error)) reportFailure(where, error);
+    return value;
   };
 }

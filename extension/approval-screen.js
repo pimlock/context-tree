@@ -55,7 +55,10 @@ async function showApprovalScreen() {
       });
       return;
     } catch (error) {
-      if (await browser.windows.get(existing.id).catch(() => null)) throw error;
+      if (
+        await browser.windows.get(existing.id).catch(reportUnlessGone("openApprovalScreen: look for the window", null))
+      )
+        throw error;
     }
   }
   await createApprovalScreen(url);

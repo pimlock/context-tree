@@ -100,7 +100,7 @@ async function forgetLateWindows() {
     const late = lateWindows.find(item => !item.earlier.has(window.sessionId) && item.urls === urls);
     if (!late) continue;
     lateWindows = lateWindows.filter(item => item !== late);
-    await browser.sessions.forgetClosedWindow(window.sessionId).catch(() => {});
+    await browser.sessions.forgetClosedWindow(window.sessionId).catch(reportUnlessGone("forgetLateWindows"));
   }
 }
 
@@ -109,9 +109,15 @@ async function forgetLateWindows() {
 async function forgetBranchSessions(undo, windowId) {
   const sessions = new Set(undo.sessions ?? []);
   for (const {sessionId} of await closedTabSessions(undo.windowId)) {
-    if (sessions.has(sessionId)) await browser.sessions.forgetClosedTab(undo.windowId, sessionId).catch(() => {});
+    if (sessions.has(sessionId))
+      await browser.sessions
+        .forgetClosedTab(undo.windowId, sessionId)
+        .catch(reportUnlessGone("forgetBranchSessions: closed tab"));
   }
-  if (undo.windowSession) await browser.sessions.forgetClosedWindow(undo.windowSession).catch(() => {});
+  if (undo.windowSession)
+    await browser.sessions
+      .forgetClosedWindow(undo.windowSession)
+      .catch(reportUnlessGone("forgetBranchSessions: closed window"));
   if (undo.earlierWindows) {
     lateWindows.push({
       windowId,
@@ -206,7 +212,7 @@ const reopenedUnseen = new Set();
 // Firefox always shows a tab that it reopens. Shows the viewed tab again.
 async function showViewedAgain(viewed, reopenedId) {
   reopenedUnseen.add(reopenedId);
-  await browser.tabs.update(viewed.id, {active: true}).catch(() => {});
+  await browser.tabs.update(viewed.id, {active: true}).catch(reportUnlessGone("showViewedAgain"));
   // The uses of both tabs that Firefox reported meanwhile wait in the queue before this.
   void serialize(() => reopenedUnseen.delete(reopenedId));
 }
@@ -218,7 +224,7 @@ async function reopenSingleTab({windowId, branch, tabs, sessions}) {
   if (branch || tabs.length !== 1 || !sessions.length) return 0;
   if (!(await closedTabSessions(windowId)).some(tab => tab.sessionId === sessions[0])) return 0;
   const [viewed] = tabs[0].active ? [] : await browser.tabs.query({windowId, active: true});
-  const restored = await browser.sessions.restore(sessions[0]).catch(() => null);
+  const restored = await browser.sessions.restore(sessions[0]).catch(reportUnlessGone("reopenSingleTab", null));
   if (!restored) return 0;
   const {id} = restored.tab;
   if (viewed) await showViewedAgain(viewed, id);
@@ -311,7 +317,7 @@ async function undoClosedBranch(record) {
       const known = [...(emptied?.groups ?? []), ...liveGroups, ...(context.groups ?? []), ...(undo.groups ?? [])];
       const groups = groupsOf(tabs, known);
       const {groups: _, ...rest} = context;
-      await save(items, {...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
+      await saveContext({...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
     }
     if (emptied) {
       const watch = returningWindows.get(windowId);
@@ -321,19 +327,23 @@ async function undoClosedBranch(record) {
     await browser.windows.update(windowId, {focused: true});
     await forgetBranchUndo(stored.id);
     await forgetBranchSessions(undo, windowId);
-    if (blank) await closeOwnBlank(blank.tabId).catch(() => {});
+    if (blank) await closeOwnBlank(blank.tabId).catch(reportUnlessGone("undoClosedBranch: close the blank tab"));
   } catch (error) {
     if (!live && windowId !== undefined) {
       const reopenedIds = new Set(merged.map(node => node.id));
-      const tree = await windowTree(windowId).catch(() => []);
+      const tree = await windowTree(windowId).catch(reportUnlessGone("undoClosedBranch: read the window", []));
       const pages = tree.filter(node => reopenedIds.has(node.id)).map(node => node.tabId);
-      await closeOwnWindow(windowId, {pages}).catch(() => {});
+      await closeOwnWindow(windowId, {pages}).catch(reportUnlessGone("undoClosedBranch: close the window"));
     } else if (live) {
-      for (const id of created.reverse()) await browser.tabs.remove(id).catch(() => {});
+      for (const id of created.reverse())
+        await browser.tabs.remove(id).catch(reportUnlessGone("undoClosedBranch: close the reopened tabs"));
       for (const node of changed) {
-        await writeTabNode(node.tabId, node).catch(() => {});
+        await writeTabNode(node.tabId, node).catch(reportUnlessGone("undoClosedBranch: restore a tab's node"));
       }
-      if (previousSelection) await browser.tabs.update(previousSelection.tabId, {active: true}).catch(() => {});
+      if (previousSelection)
+        await browser.tabs
+          .update(previousSelection.tabId, {active: true})
+          .catch(reportUnlessGone("undoClosedBranch: show the tab again"));
     }
     throw error;
   }
@@ -401,9 +411,14 @@ async function placeBack(windowId, {order, tabs, placed: earlier}, open) {
     const {id} = order[index];
     placed.add(id);
     // A tab that Firefox does not move is tried again at the next check, and does not stop the others.
-    await place(index).catch(() => placed.delete(id));
+    await place(index).catch(error => {
+      if (!isGoneError(error)) reportFailure("placeBack: move a tab", error);
+      placed.delete(id);
+    });
   }
   // The tree can have changed since they closed, and then they go where it shows them.
-  await gatherBranches(windowId, new Set(back.map(index => order[index].id))).catch(() => {});
+  await gatherBranches(windowId, new Set(back.map(index => order[index].id))).catch(
+    reportUnlessGone("placeBack: gather the branches"),
+  );
   return [...placed];
 }

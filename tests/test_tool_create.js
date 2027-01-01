@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, settle, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, settle, tab, savedContexts, contextsIn} = require("./helpers/firefox");
 const {connectHost, schemaErrors} = require("./helpers/native");
 const {cleanName, nameKey} = require("../extension/context-names.js");
 
@@ -38,7 +38,7 @@ async function harness({scopes = ALL, autoApprove = []} = {}) {
     isValid("action.submit", reply);
     return reply;
   };
-  const saved = () => Object.values(firefox.storage["contexts.v1"]);
+  const saved = () => Object.values(savedContexts(firefox.storage));
   const windows = () => [...firefox.windows.values()].map(win => win.contextId ?? null);
   return {
     firefox,
@@ -255,8 +255,10 @@ for (const [one, other] of PAIR) {
     ]) {
       const h = await harness();
       const {storage, windows} = h.firefox;
-      storage["contexts.v1"].work.name = own;
-      storage["contexts.v1"].trip.name = twin;
+      await h.background.changeSaved(saved => {
+        saved.work.name = own;
+        saved.trip.name = twin;
+      });
       const {request} = h.background;
       const ok = async (method, params) => {
         const reply = await request(method, params);
@@ -271,7 +273,7 @@ for (const [one, other] of PAIR) {
       await ok("context.open", {contextId: "work"});
       const reopened = [...windows.values()].find(win => win.contextId === "work").id;
       await ok("context.switch", {windowId: reopened, contextId: "trip"});
-      assert.deepEqual([storage["contexts.v1"].work.name, storage["contexts.v1"].trip.name], [own, twin]);
+      assert.deepEqual([savedContexts(storage).work.name, savedContexts(storage).trip.name], [own, twin]);
       // Neither gets the name of the other one, and a third can't join them.
       for (const contextId of ["secret", "work"]) {
         const {error, code} = await request("context.rename", {contextId, name: twin});
@@ -470,7 +472,7 @@ test("taking a tool's access away while its batch runs stops it, and gives it no
   let change;
   h.firefox.browser.storage.local.set = async values => {
     await set(values);
-    if (!change && Object.values(values["contexts.v1"] ?? {}).some(({name}) => name === "AI research")) {
+    if (!change && Object.values(contextsIn(values)).some(({name}) => name === "AI research")) {
       change = h.settings("update-client", {clientId: h.clientId, scopes: {...ONE, write: false}, autoApprove: []});
     }
   };
@@ -490,7 +492,9 @@ test("random batches that create contexts leave no tab lost or double, and no em
     const isTwin = random() < 0.5;
     if (isTwin) {
       const twin = pick(["Work\u200b", "Ｗork", "Wo\u00adrk"]);
-      h.firefox.storage["contexts.v1"].trip.name = twin;
+      await h.background.changeSaved(saved => {
+        saved.trip.name = twin;
+      });
       where[twin] = where.Trip;
       delete where.Trip;
     }
@@ -552,7 +556,7 @@ test("random batches that create contexts leave no tab lost or double, and no em
     await h.background.idle();
     const at = `seed ${seed}: ${result.error?.message ?? ""} ${JSON.stringify(operations)}`;
     const done = operations.slice(0, result.completed);
-    const places = Object.values(h.firefox.storage["contexts.v1"]).flatMap(({name, tabs}) =>
+    const places = Object.values(savedContexts(h.firefox.storage)).flatMap(({name, tabs}) =>
       tabs.map(({id}) => [id, name]),
     );
     for (const id of ["w1", "w2", "w3", "t1", "t2"]) {
@@ -580,7 +584,7 @@ test("random batches that create contexts leave no tab lost or double, and no em
       at,
     );
     // Whatever happened, each context keeps its name when it is saved or parked under it.
-    for (const {id, name} of Object.values(h.firefox.storage["contexts.v1"])) {
+    for (const {id, name} of Object.values(savedContexts(h.firefox.storage))) {
       const reply = await h.background.request("context.rename", {contextId: id, name});
       assert.equal(reply.ok, true, `${name}: ${reply.error}, ${at}`);
     }

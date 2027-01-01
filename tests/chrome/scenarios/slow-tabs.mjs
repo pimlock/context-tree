@@ -32,8 +32,7 @@ export default async function slowTabs(ctx) {
     folded: false,
     containerId: null,
   });
-  const stored = id =>
-    page.evaluate(async key => (await browser.storage.local.get("contexts.v1"))["contexts.v1"][key].tabs, id);
+  const stored = async id => (await ctx.savedContexts(page))[id].tabs;
   const urls = async id => (await stored(id)).map(({url}) => url);
   const until = async (label, id, expected) => {
     let found;

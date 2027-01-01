@@ -92,20 +92,20 @@ export default async function pinnedTree(ctx) {
     folded: false,
     ...extra,
   });
-  const contextId = await sidebar.evaluate(
-    async tabs => {
-      const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-      const old = {id: "old-tree", name: "Old tree", tabs, savedAt: new Date().toISOString()};
-      await browser.storage.local.set({"contexts.v1": {...contexts, [old.id]: old}});
-      return old.id;
-    },
-    [
-      node("Mail", "Team", {pinned: true, note: "Keep this"}),
-      node("Work", null, {active: true}),
-      node("Team", "Work"),
-      node("Letter", "Mail"),
-    ],
-  );
+  const contextId = "old-tree";
+  await ctx.changeSaved(sidebar, saved => {
+    saved[contextId] = {
+      id: contextId,
+      name: "Old tree",
+      tabs: [
+        node("Mail", "Team", {pinned: true, note: "Keep this"}),
+        node("Work", null, {active: true}),
+        node("Team", "Work"),
+        node("Letter", "Mail"),
+      ],
+      savedAt: new Date().toISOString(),
+    };
+  });
   await ctx.call(sidebar, "context.open", {contextId});
   const oldWindow = await sidebar.evaluate(async () => {
     const own = (await browser.windows.getCurrent()).id;
@@ -182,18 +182,16 @@ export default async function pinnedTree(ctx) {
   const {id: tripId} = await ctx.call(sidebar, "context.bind", {windowId: trip, name: "Trip"});
   const tripWindow = async () =>
     (await ctx.call(sidebar, "context.list")).find(context => context.id === tripId).windowId ?? null;
-  const saved = async () =>
-    sidebar.evaluate(async id => {
-      const {"contexts.v1": contexts} = await browser.storage.local.get("contexts.v1");
-      const {tabs} = contexts[id];
-      const title = parentId => tabs.find(tab => tab.id === parentId).title;
-      return tabs
-        .map(tab => {
-          const parent = tab.parentId ? `<${title(tab.parentId)}` : "";
-          return `${tab.title}${tab.pinned ? "*" : ""}${parent}${tab.note ? `(${tab.note})` : ""}`;
-        })
-        .join(" ");
-    }, tripId);
+  const saved = async () => {
+    const {tabs} = (await ctx.savedContexts(sidebar))[tripId];
+    const title = parentId => tabs.find(tab => tab.id === parentId).title;
+    return tabs
+      .map(tab => {
+        const parent = tab.parentId ? `<${title(tab.parentId)}` : "";
+        return `${tab.title}${tab.pinned ? "*" : ""}${parent}${tab.note ? `(${tab.note})` : ""}`;
+      })
+      .join(" ");
+  };
   const isSaved = async (what, expected) => {
     let last;
     for (let i = 0; i < 150; i++) {

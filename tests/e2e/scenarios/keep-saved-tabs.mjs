@@ -132,6 +132,10 @@ export default async function keepSavedTabs(ctx) {
   };
   const labels = page =>
     page.$$eval("#results [role=option] .label", items => items.map(item => item.textContent.trim()));
+  const results = page =>
+    page.$$eval("#results [role=option]", rows =>
+      rows.map(row => `${row.dataset.kind}: ${row.querySelector(".label").textContent.trim()}`),
+    );
   const closeResult = async page => {
     await page.keyboard.down("Shift");
     await page.keyboard.press("Delete");
@@ -199,7 +203,11 @@ export default async function keepSavedTabs(ctx) {
     }
     await ctx.shot(palette, "saved-tabs-after-last-tab-closed");
     assert.deepEqual(await record(context.id), context.saved);
-    assert.deepEqual((await labels(palette)).sort(), context.saved.tabs.map(tab => tab.title).sort());
+    // The context's name also finds its saved group, which goes after the tabs (#512).
+    const listed = await results(palette);
+    log("results once the last tab closed", [...listed]);
+    assert.equal(listed.pop(), "tab-group: Travel");
+    assert.deepEqual(listed.sort(), context.saved.tabs.map(tab => `saved: ${tab.title}`).sort());
     // One press too many doesn't remove a saved tab.
     await closeResult(palette);
     await ctx.settle(500);

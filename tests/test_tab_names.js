@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createFirefox, loadBackground, loadScript, tab} = require("./helpers/firefox");
+const {createFirefox, loadBackground, loadScript, tab, savedContexts} = require("./helpers/firefox");
 
 function setup(options) {
   const firefox = createFirefox(options);
@@ -79,7 +79,7 @@ test("a tab's name survives parking and reopening, and the reopened tab still kn
   await h.request("tab.name.set", {windowId, tabId: "docs", name: "Spec"});
   assert.equal((await h.request("context.park", {windowId})).ok, true);
 
-  const saved = h.firefox.storage["contexts.v1"].work.tabs.find(item => item.id === "docs");
+  const saved = savedContexts(h.firefox.storage).work.tabs.find(item => item.id === "docs");
   assert.deepEqual([saved.title, saved.pageTitle, saved.label], ["Spec", "docs page", "Spec"]);
 
   const reopened = (await h.request("context.open", {contextId: "work"})).result.windowId;
@@ -100,7 +100,7 @@ test("a tab in a parked context can be named and unnamed", async () => {
     },
   });
   const name = value => h.request("tab.name.set", {contextId: "trip", tabId: "flight", name: value});
-  const saved = () => h.firefox.storage["contexts.v1"].trip.tabs[0];
+  const saved = () => savedContexts(h.firefox.storage).trip.tabs[0];
 
   assert.equal((await name("Outbound")).ok, true);
   assert.deepEqual([saved().title, saved().pageTitle, saved().label], ["Outbound", "Flight 123", "Outbound"]);
@@ -153,7 +153,7 @@ test("a saved tab whose title is its name has no known page title, so keeping or
     ],
   );
   const name = (tabId, value) => h.request("tab.name.set", {contextId: "old", tabId, name: value});
-  const saved = id => h.firefox.storage["contexts.v1"].old.tabs.find(item => item.id === id);
+  const saved = id => savedContexts(h.firefox.storage).old.tabs.find(item => item.id === id);
 
   assert.deepEqual((await name("a", "Custom from Sidebery")).result, {name: "Custom from Sidebery"});
   assert.equal(saved("a").label, "Custom from Sidebery", "the name is not mistaken for the page title");
@@ -229,7 +229,7 @@ test("an unloaded tab titled with its URL has no known page title, and parking n
   assert.deepEqual(await listed(), expected, "the palette agrees with the sidebar");
 
   assert.equal((await h.request("context.park", {windowId})).ok, true);
-  const saved = h.firefox.storage["contexts.v1"].work.tabs;
+  const saved = savedContexts(h.firefox.storage).work.tabs;
   assert.deepEqual(
     saved.map(({id, title, pageTitle}) => [id, title, pageTitle]),
     expected,
@@ -276,7 +276,7 @@ test("a named tab that reopens as a placeholder never takes its name for its pag
     {contextId: "work"},
   );
   const saved = () => {
-    const {title, label, pageTitle} = h.firefox.storage["contexts.v1"].work.tabs.find(item => item.id === "list");
+    const {title, label, pageTitle} = savedContexts(h.firefox.storage).work.tabs.find(item => item.id === "list");
     return [title, label, pageTitle];
   };
   const list = async () => (await rows(h, windowId)).find(item => item.id === "list");
@@ -321,7 +321,7 @@ test("saving an unloaded tab's URL unchanged does not turn it into a name", asyn
     assert.deepEqual(reply.result, {name: ""});
   }
   await h.request("tab.name.set", {contextId: "old", tabId: "a", name: "Spec"});
-  const [saved] = h.firefox.storage["contexts.v1"].old.tabs;
+  const [saved] = savedContexts(h.firefox.storage).old.tabs;
   assert.deepEqual([saved.label, saved.title, saved.pageTitle], ["Spec", "Spec", undefined]);
 });
 
@@ -440,7 +440,7 @@ test("renaming an open group page changes its address in place and keeps its pos
   assert.equal(h.firefox.tabs.get(tabIds[1]).url, groupUrl(special));
 
   assert.equal((await h.request("context.park", {windowId})).ok, true);
-  const saved = h.firefox.storage["contexts.v1"].work.tabs[1];
+  const saved = savedContexts(h.firefox.storage).work.tabs[1];
   assert.deepEqual([saved.url, saved.title, saved.note], [groupUrl(special), special, "Soon"]);
   const reopened = (await h.request("context.open", {contextId: "work"})).result.windowId;
   await h.idle();
@@ -463,7 +463,7 @@ test("renaming a saved group page stores its new address, so it reopens with the
   });
   const name = value => h.request("tab.name.set", {contextId: "old", tabId: "g", name: value});
   assert.deepEqual((await name("Weekend reading")).result, {name: "Weekend reading"});
-  const [saved, child] = h.firefox.storage["contexts.v1"].old.tabs;
+  const [saved, child] = savedContexts(h.firefox.storage).old.tabs;
   assert.deepEqual([saved.url, saved.title, saved.note], [groupUrl("Weekend reading"), "Weekend reading", "Soon"]);
   assert.equal(child.parentId, "g");
   assert.equal((await name("")).code, "groupPageNameRequired");
@@ -493,7 +493,7 @@ test("a group page renamed before its address followed the name catches up when 
     });
   }
   assert.equal(h.firefox.tabs.get(tabIds[0]).url, groupUrl("Weekend"));
-  assert.equal(h.firefox.storage["contexts.v1"].old.tabs[0].url, groupUrl("Weekend"));
+  assert.equal(savedContexts(h.firefox.storage).old.tabs[0].url, groupUrl("Weekend"));
 });
 
 test("a renamed group page whose address does not change keeps the new name on its row", async () => {

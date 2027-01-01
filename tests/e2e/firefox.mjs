@@ -199,6 +199,19 @@ function extraPrefsFromEnv() {
 }
 
 /**
+ * The saved contexts as the extension stores them, ID -> context: each under a key of its own, listed by
+ * "contextIndex.v1" (extension/context-store.js). `page` is one of the extension's pages.
+ */
+export function savedContexts(page) {
+  return page.evaluate(async () => {
+    const {"contextIndex.v1": index} = await browser.storage.local.get("contextIndex.v1");
+    const ids = index?.ids ?? [];
+    const stored = await browser.storage.local.get(ids.map(id => `context.v1.${id}`));
+    return Object.fromEntries(ids.map(id => [id, stored[`context.v1.${id}`]]));
+  });
+}
+
+/**
  * Quits Firefox as its menu does. Puppeteer's `browser.close()` sends WebDriver BiDi's browser.close instead, and Firefox
  * 163 then starts a process for every unloaded tab, about 15 a second. With hundreds of tabs that took all memory of the
  * test VM (#454).
@@ -311,6 +324,31 @@ export async function launch({
       if (extensionErrors) await extensionErrors.flush();
     },
 
+    /**
+     * The errors that the background reported since it started, as it answers error.list: `{total, errors}`. Asked from
+     * a page of the extension that is open, or else from a new one. Null for an extension without that request.
+     */
+    async reportedErrors() {
+      const ask = page => page.evaluate(() => browser.runtime.sendMessage({v: 1, method: "error.list"}));
+      const {result} = await browser.connection.send("browsingContext.getTree", {maxDepth: 0});
+      let reply;
+      for (const info of result.contexts.filter(context => context.url.startsWith(base))) {
+        // The page can be closing, or still loading.
+        reply = await pageOfContext(browser, info)
+          .then(ask)
+          .catch(() => undefined);
+        if (reply) break;
+      }
+      if (!reply) {
+        const page = await session.openExtensionPage("analytics.html");
+        reply = await ask(page);
+        await page.close();
+      }
+      if (reply.ok) return reply.result;
+      if (reply.code === "unknownMethod") return null;
+      throw new Error(`error.list: ${reply.error}`);
+    },
+
     /** Runs a JavaScript expression in Firefox's chrome scope and returns its value (a string, number, boolean). */
     inFirefox,
 
@@ -394,6 +432,55 @@ export async function launch({
       );
       if (!reply?.ok) throw new Error(`${method}: ${reply?.error ?? "no reply"}`);
       return reply.result;
+    },
+
+    savedContexts,
+
+    /**
+     * Saves contexts as no request does, for setup: with what an earlier version or a crash left in them. `change` gets
+     * a copy of the saved contexts, ID -> context, and changes, adds or deletes in it. The background's context store
+     * stores the result, as it keeps the contexts in memory and would not see a write to storage.
+     */
+    async changeSaved(page, change) {
+      const before = await savedContexts(page);
+      const after = structuredClone(before);
+      await change(after);
+      const isChanged = id => JSON.stringify(after[id]) !== JSON.stringify(before[id]);
+      const saved = Object.keys(after)
+        .filter(isChanged)
+        .map(id => after[id]);
+      const removed = Object.keys(before).filter(id => !Object.hasOwn(after, id));
+      await page.evaluate(
+        async stored => {
+          const background = await browser.runtime.getBackgroundPage();
+          await background.storeContexts(stored);
+        },
+        {saved, removed},
+      );
+    },
+
+    /**
+     * Records in `page` every write of saved contexts from now on, as `window.contextSaves`: for each write, all saved
+     * contexts as they are after it, ID -> context. A write stores only the contexts that changed.
+     */
+    recordSaves(page) {
+      return page.evaluate(async () => {
+        const prefix = "context.v1.";
+        const {"contextIndex.v1": index} = await browser.storage.local.get("contextIndex.v1");
+        const ids = index?.ids ?? [];
+        const stored = await browser.storage.local.get(ids.map(id => prefix + id));
+        const saved = new Map(ids.map(id => [id, stored[prefix + id]]));
+        window.contextSaves = [];
+        browser.storage.onChanged.addListener(changes => {
+          const keys = Object.keys(changes).filter(key => key.startsWith(prefix));
+          if (!keys.length) return;
+          for (const key of keys) {
+            if (changes[key].newValue === undefined) saved.delete(key.slice(prefix.length));
+            else saved.set(key.slice(prefix.length), changes[key].newValue);
+          }
+          window.contextSaves.push(Object.fromEntries(saved));
+        });
+      });
     },
 
     /** Saves a PNG under outDir with a sortable numeric prefix and returns its path. */

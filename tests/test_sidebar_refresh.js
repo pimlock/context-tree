@@ -11,7 +11,10 @@ const {pageContext} = require("./helpers/i18n");
 
 const OWN = 1;
 const OTHER = 2;
-const CONTEXTS = "contexts.v1";
+// The context store's keys: the list of saved contexts, and one key for each.
+const INDEX = "contextIndex.v1";
+const keyOf = id => `context.v1.${id}`;
+const index = (...ids) => ({schema: 1, ids});
 const context = (id, name = id) => ({id, name, savedAt: "2026-12-01T00:00:00Z", tabs: [{id: `${id}-tab`}]});
 
 function eventSource() {
@@ -101,12 +104,16 @@ const elsewhere = {
   "a tab of a group closes": ({store}) => store({"closedGroups.v1": {newValue: []}}),
   "a context without pages is saved": ({store}) => store({"emptiedContexts.v1": {newValue: []}}),
   "another context is saved": ({store}) =>
+    store({[keyOf("other")]: {oldValue: context("other"), newValue: context("other", "Renamed")}}),
+  "another context is created": ({store}) =>
     store({
-      [CONTEXTS]: {
-        oldValue: {own: context("own"), other: context("other")},
-        newValue: {own: context("own"), other: context("other", "Renamed")},
-      },
+      [INDEX]: {oldValue: index("own"), newValue: index("own", "other")},
+      [keyOf("other")]: {newValue: context("other")},
     }),
+  "another context is deleted": ({store}) => {
+    store({[INDEX]: {oldValue: index("own", "other"), newValue: {...index("own"), removed: ["other"]}}});
+    store({[keyOf("other")]: {oldValue: context("other")}});
+  },
 };
 
 for (const [name, happen] of Object.entries(elsewhere)) {
@@ -142,20 +149,24 @@ test("a window without the focus refreshes at once when its own tabs close, come
 
 test("a window without the focus refreshes at once when its own context or another setting changes", async () => {
   const page = await sidebar();
-  const saved = own => ({[CONTEXTS]: {oldValue: {own: context("own")}, newValue: own ? {own} : {}}});
+  const saved = own => ({[keyOf("own")]: {oldValue: context("own"), ...(own && {newValue: own})}});
   page.store(saved(context("own", "Renamed")));
   assert.equal(page.refreshes(), 1, "renamed");
   page.store(saved({...context("own"), window: {name: "of another window"}}));
   assert.equal(page.refreshes(), 1, "saved in another window, so that this one is older");
   page.store(saved(null));
   assert.equal(page.refreshes(), 1, "deleted");
+  page.store(saved(context("own")));
+  assert.equal(page.refreshes(), 0, "stored again as it was, which Firefox reports too");
   page.store({"tabGroupNotes.v1": {newValue: []}});
   assert.equal(page.refreshes(), 1, "a note of a group");
 });
 
 test("an unnamed window refreshes when contexts change, as one of them can be its own now", async () => {
   const page = await sidebar({contextId: null});
-  page.store({[CONTEXTS]: {oldValue: {}, newValue: {other: context("other")}}});
+  page.store({[INDEX]: {oldValue: index(), newValue: index("other")}, [keyOf("other")]: {newValue: context("other")}});
+  assert.equal(page.refreshes(), 1);
+  page.store({[keyOf("other")]: {oldValue: context("other"), newValue: context("other", "Renamed")}});
   assert.equal(page.refreshes(), 1);
   page.store({"contextUsage.v1": {oldValue: {}, newValue: {other: 1}}});
   assert.equal(page.refreshes(), 1);

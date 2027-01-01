@@ -86,9 +86,9 @@ async function emptyContext(contextId, live, liveGroups, gone) {
     tabs,
     groups: groupsOf(tabs, [...savedGroups, ...liveGroups]),
   };
-  await browser.storage.local.set({
-    [DATA_KEY]: {...items, [contextId]: {...context, tabs: [], savedAt: new Date().toISOString()}},
-    [EMPTIED_CONTEXTS_KEY]: [...(await emptiedContexts()), emptied].slice(-EMPTIED_CONTEXT_LIMIT),
+  await storeContexts({
+    saved: [{...context, tabs: [], savedAt: new Date().toISOString()}],
+    others: {[EMPTIED_CONTEXTS_KEY]: [...(await emptiedContexts()), emptied].slice(-EMPTIED_CONTEXT_LIMIT)},
   });
 }
 
@@ -355,7 +355,7 @@ async function saveReturnedWindow(windowId, contextId) {
         }
         return;
       }
-      await save(items, snapshot);
+      await saveContext(snapshot);
       watch.owner = true;
       watch.savedAt = Date.now();
     }
@@ -388,7 +388,7 @@ async function saveReturnedBranches() {
     if (tabs.length > context.tabs.length) {
       const groups = groupsOf(tabs, [...emptied.groups, ...(context.groups ?? [])]);
       const {groups: _, ...rest} = context;
-      await save(items, {...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
+      await saveContext({...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
     }
     await forgetEmptiedContext(emptied);
     for (const {id} of windows) {
@@ -413,9 +413,9 @@ async function saveReturnedContexts() {
   if (!empty && !returningWindows.size) return;
   for (const {id, contextId} of await openWindows()) {
     // A window can close at any moment. The others are still saved.
-    await saveReturnedWindow(id, contextId).catch(() => {});
+    await saveReturnedWindow(id, contextId).catch(reportUnlessGone("saveReturnedContexts: a window"));
   }
-  await saveMovedTabs().catch(() => {});
+  await saveMovedTabs().catch(reportUnlessGone("saveReturnedContexts: moved tabs"));
 }
 
 // At most one check waits in the queue, however many tabs change at once.
@@ -427,7 +427,7 @@ function checkReturnedContexts() {
   void serialize(() => {
     returnedCheckQueued = false;
     return saveReturnedContexts();
-  }).catch(() => {});
+  }).catch(reportUnlessGone("checkReturnedContexts"));
 }
 
 const closedTabIds = new Set();
@@ -440,7 +440,7 @@ function noteReturnedTabClosed(windowId, id) {
       const ids = new Set(closedTabIds);
       closedTabIds.clear();
       return forgetUnopenedTabs(ids);
-    }).catch(() => {});
+    }).catch(reportUnlessGone("noteReturnedTabClosed"));
   }
   const watch = returningWindows.get(windowId);
   if (!watch) return;

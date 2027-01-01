@@ -6,6 +6,7 @@
 // (request(), event listeners) without launching Firefox.
 
 const {readFileSync} = require("node:fs");
+const {afterEach} = require("node:test");
 const {webcrypto} = require("node:crypto");
 const {join} = require("node:path");
 const vm = require("node:vm");
@@ -29,11 +30,69 @@ function source(file) {
   return readFileSync(join(EXTENSION, file), "utf8");
 }
 
+// The keys of the context store (extension/context-store.js): the index, one key for each context, the key of the
+// layout before, and its backup.
+const CONTEXT_INDEX = "contextIndex.v1";
+const CONTEXT_PREFIX = "context.v1.";
+const OLD_CONTEXTS = "contexts.v1";
+const CONTEXTS_BACKUP = "contextsBackup.v1";
+const isContextStoreKey = key =>
+  [CONTEXT_INDEX, OLD_CONTEXTS, CONTEXTS_BACKUP].includes(key) || String(key).startsWith(CONTEXT_PREFIX);
+
+function frozenDeep(value) {
+  if (value && typeof value === "object") for (const item of Object.values(value)) frozenDeep(item);
+  return Object.freeze(value);
+}
+
+// The saved contexts as they are stored, ID -> context, in their order. `storage` is createFirefox().storage. A frozen
+// copy: the background would not see a change here, so a test changes them with changeSaved(). Before the background
+// has moved them, they are still under the old key, where a test can prepare them.
+function savedContexts(storage) {
+  const index = storage[CONTEXT_INDEX];
+  if (!index) return storage[OLD_CONTEXTS];
+  return frozenDeep(clone(Object.fromEntries(index.ids.map(id => [id, storage[CONTEXT_PREFIX + id]]))));
+}
+
+// All saved contexts as they are once a storage.local.set call with these values is stored, ID -> context.
+function contextsAfter(storage, values) {
+  const index = values[CONTEXT_INDEX] ?? storage[CONTEXT_INDEX];
+  const stored = id => values[CONTEXT_PREFIX + id] ?? storage[CONTEXT_PREFIX + id];
+  return frozenDeep(clone(Object.fromEntries((index?.ids ?? []).map(id => [id, stored(id)]))));
+}
+
+// The contexts that one storage.local.set call stores, ID -> context. Empty when it stores none.
+function contextsIn(values) {
+  return Object.fromEntries(
+    Object.entries(values)
+      .filter(([key]) => key.startsWith(CONTEXT_PREFIX))
+      .map(([key, context]) => [key.slice(CONTEXT_PREFIX.length), context]),
+  );
+}
+
+// Whether a storage.local.set call changes the saved contexts: it stores one, or the index after one was added or removed.
+const storesContexts = values =>
+  Object.keys(values).some(key => key === CONTEXT_INDEX || key.startsWith(CONTEXT_PREFIX));
+
+// Only the context store may read or write its keys. The scripts of the extension have no path in a stack, and a test
+// may do what it likes.
+function checkContextStoreOwner(keys) {
+  const touched = keys.filter(isContextStoreKey);
+  if (!touched.length) return;
+  const caller = new Error().stack
+    .split("\n")
+    .slice(1)
+    .find(line => !line.includes(__filename));
+  const script = /[( ]([a-z0-9-]+\.js):\d+:\d+\)?$/.exec(caller ?? "")?.[1];
+  if (script && script !== "context-store.js") {
+    throw new Error(`${script} uses ${touched[0]} in storage.local, which only context-store.js may`);
+  }
+}
+
 function backgroundScripts() {
   return JSON.parse(source("manifest.json")).background.scripts;
 }
 
-// A saved-tab record in the shape stored in contexts.v1.
+// A saved-tab record in the shape that a saved context has.
 function tab(id, parentId = null, extra = {}) {
   return {
     id,
@@ -98,7 +157,8 @@ function createClock(initialTime = Date.now()) {
   };
 }
 
-// Creates a simulated browser. `contexts` seeds storage["contexts.v1"]; each
+// Creates a simulated browser. `contexts` seeds storage["contexts.v1"], where an earlier version stored them, so the
+// background moves them to the context store's layout when it starts; read them with savedContexts(). Each
 // id in `live` opens a window bound to that saved context with its tabs. `restoreTabsLazily` is Firefox's
 // browser.sessionstore.restore_tabs_lazily: a reopened window's inactive tabs come back discarded. With
 // `reopenedPagesLoad`, a reopened window's loaded tabs show about:blank, as in Firefox, until `finishLoading()`.
@@ -119,7 +179,7 @@ function createFirefox({
   // The data permissions the user granted, or null for a browser that has none: Chrome, and Firefox before 140.
   dataPermissions = ["browsingActivity", "websiteContent"],
 } = {}) {
-  const storage = {"contexts.v1": contexts, ...seed};
+  const storage = {[OLD_CONTEXTS]: contexts, ...seed};
   const windows = new Map();
   const tabs = new Map();
   const recentlyClosed = [];
@@ -134,7 +194,7 @@ function createFirefox({
   // Group ID -> its details. Tabs carry `groupId`, and a group without tabs is gone, as in Firefox.
   const groups = new Map();
   const granted = {data: dataPermissions};
-  const fault = {setTabValue: null, setWindowValue: null, tabsMove: null, storageSet: null};
+  const fault = {setTabValue: null, setWindowValue: null, tabsMove: null, storageSet: null, storageRemove: null};
   let sequence = 0;
   let splitSequence = 0;
   let closedSequence = 0;
@@ -442,6 +502,7 @@ function createFirefox({
     storage: {
       local: {
         get: async key => {
+          checkContextStoreOwner(key === null || key === undefined ? Object.keys(storage) : [key].flat());
           if (key === null || key === undefined) return clone(storage);
           return Object.fromEntries(
             (Array.isArray(key) ? key : [key])
@@ -449,14 +510,27 @@ function createFirefox({
               .map(name => [name, clone(storage[name])]),
           );
         },
+        // All keys of a call are stored, or none, and the listeners get what each key held before.
         set: async values => {
+          checkContextStoreOwner(Object.keys(values));
           failIf("storageSet", values);
-          Object.assign(storage, sortsStoredKeys ? sortedKeys(clone(values)) : clone(values));
-          const changes = Object.entries(values).map(([key, newValue]) => [key, {newValue: clone(newValue)}]);
+          const stored = sortsStoredKeys ? sortedKeys(clone(values)) : clone(values);
+          const changes = Object.keys(values).map(key => [
+            key,
+            {...(storage[key] !== undefined && {oldValue: clone(storage[key])}), newValue: clone(stored[key])},
+          ]);
+          Object.assign(storage, stored);
           events.storage.onChanged.fire(Object.fromEntries(changes), "local");
         },
         remove: async key => {
-          for (const name of Array.isArray(key) ? key : [key]) delete storage[name];
+          const names = [key].flat();
+          checkContextStoreOwner(names);
+          failIf("storageRemove", names);
+          const changes = names
+            .filter(name => storage[name] !== undefined)
+            .map(name => [name, {oldValue: clone(storage[name])}]);
+          for (const name of names) delete storage[name];
+          if (changes.length) events.storage.onChanged.fire(Object.fromEntries(changes), "local");
         },
       },
       onChanged: events.storage.onChanged,
@@ -474,6 +548,7 @@ function createFirefox({
         else windows.get(id).values[key] = clone(value);
       },
       removeWindowValue: async (id, key) => {
+        if (!windows.has(id)) throw new Error(`Invalid window ID: ${id}`);
         if (key === "context") windows.get(id).contextId = undefined;
         else delete windows.get(id).values[key];
       },
@@ -490,27 +565,28 @@ function createFirefox({
         else item.values = {...item.values, [key]: clone(value)};
       },
       removeTabValue: async (id, key) => {
+        if (!tabs.has(id)) throw new Error(`Invalid tab ID: ${id}`);
         if (key === "node") delete tabs.get(id).metadata;
         else delete tabs.get(id).values?.[key];
       },
       getRecentlyClosed: async ({maxResults} = {}) => clone(recentlyClosed.slice(0, maxResults)),
       forgetClosedWindow: async sessionId => {
         const index = recentlyClosed.findIndex(entry => entry.window?.sessionId === sessionId);
-        if (index < 0) throw new Error("Session not found");
+        if (index < 0) throw new Error(`Could not find closed window using sessionId ${sessionId}.`);
         recentlyClosed.splice(index, 1);
       },
       forgetClosedTab: async (windowId, sessionId) => {
         const index = recentlyClosed.findIndex(
           entry => entry.tab?.sessionId === sessionId && entry.tab.windowId === windowId,
         );
-        if (index < 0) throw new Error("Session not found");
+        if (index < 0) throw new Error(`Could not find closed tab using sessionId ${sessionId}.`);
         recentlyClosed.splice(index, 1);
       },
       ...events.sessions,
       restore: async sessionId => {
         if (closedWindows.has(sessionId)) {
           const index = recentlyClosed.findIndex(entry => entry.window?.sessionId === sessionId);
-          if (index < 0) throw new Error("Session not found");
+          if (index < 0) throw new Error(`Could not restore object using sessionId ${sessionId}.`);
           recentlyClosed.splice(index, 1);
           // Like Firefox, the closed list changes, and its listeners can run, before the window and its tabs are back.
           events.sessions.onChanged.fire();
@@ -533,7 +609,7 @@ function createFirefox({
           return {window: clone({...win, values: undefined, tabs: windowTabs(win.id)})};
         }
         const index = recentlyClosed.findIndex(entry => entry.tab?.sessionId === sessionId);
-        if (index < 0) throw new Error("Session not found");
+        if (index < 0) throw new Error(`Could not restore object using sessionId ${sessionId}.`);
         const [{tab: closed}] = recentlyClosed.splice(index, 1);
         const windowId = closed.windowId ?? [...windows.keys()][0];
         for (const item of windowTabs(windowId)) item.active = false;
@@ -599,6 +675,7 @@ function createFirefox({
           throw new Error(`No cookie store exists with ID ${store}`);
         }
         const windowId = options.windowId ?? [...windows.values()].find(win => win.focused)?.id;
+        if (options.windowId !== undefined && !windows.has(windowId)) throw new Error(`Invalid window ID: ${windowId}`);
         return insert(windowId, {...options, windowId});
       },
       // Like Firefox, the copy is not pinned and stays in the source's group. Without an index it goes to the end of the
@@ -626,6 +703,7 @@ function createFirefox({
       remove: ids => removeTabs(ids, animatesCloses && !/[( ][a-z0-9-]+\.js:\d+:\d+\)?$/m.test(new Error().stack)),
       update: async (id, options) => {
         const item = tabs.get(id);
+        if (!item) throw new Error(`Invalid tab ID: ${id}`);
         if (options.active) {
           for (const other of windowTabs(item.windowId)) other.active = false;
           item.discarded = false;
@@ -790,7 +868,7 @@ function createFirefox({
   for (const contextId of live) {
     const win = {id: ++sequence, incognito: false, type: "normal", focused: false, contextId, values: {}};
     windows.set(win.id, win);
-    for (const item of storage["contexts.v1"][contextId].tabs) {
+    for (const item of storage[OLD_CONTEXTS][contextId].tabs) {
       const native = insert(win.id, item);
       tabs.get(native.id).metadata = clone(item);
     }
@@ -857,6 +935,54 @@ const ANIMATES_CLOSES = process.env.CT_ANIMATED_CLOSES === "1";
 const isPoll = (run, ms) => ms === 25 && /\[native code\]/.test(String(run));
 const withRealPolls = setOwn => (run, ms) => (isPoll(run, ms) ? setTimeout(run, ms) : setOwn(run, ms));
 
+// Every background that this test file has loaded, with the reports that its test names.
+const loaded = [];
+const REPORT = /^Context Tree: .+:$/;
+// The reports are checked, so they don't fill the output of the tests too.
+const quietConsole = {...console, error: (...args) => REPORT.test(args[0]) || console.error(...args)};
+
+// What the backgrounds reported (errors.js) since the last look that no test named, and the expected reports that did
+// not come by the end of the test that loaded the background. A background can report after its test has ended.
+function reportProblems(test) {
+  const problems = [];
+  for (const background of loaded) {
+    const total = background.run("reportedErrorCount");
+    const fresh = JSON.parse(
+      background.run(`JSON.stringify(reportedErrors.slice(-${total - background.seen} || Infinity))`),
+    );
+    background.seen = total;
+    const late = background.test === undefined ? "" : `, loaded by "${background.test}"`;
+    for (const {where, error, stack} of fresh) {
+      const line = `${where}: ${error}`;
+      const named = background.named.filter(({pattern}) =>
+        typeof pattern === "string" ? pattern === line : pattern.test(line),
+      );
+      for (const name of named) name.found = true;
+      if (named.length) continue;
+      problems.push(`The background${late} reported an error that the test did not name:\n${line}\n${stack ?? ""}`);
+    }
+    if (background.test !== undefined) continue;
+    background.test = test;
+    for (const {pattern, isExpected, found} of background.named) {
+      if (isExpected && !found) problems.push(`The background did not report what the test expects: ${pattern}`);
+    }
+  }
+  return problems;
+}
+
+// A test fails when the background reports an error that the test did not name with expectReports.
+afterEach(test => {
+  const problems = reportProblems(test.name);
+  if (problems.length) throw new Error(problems.join("\n\n"));
+});
+// What a background reports after its test has ended fails the file.
+process.on("exit", () => {
+  const problems = reportProblems("");
+  if (!problems.length) return;
+  console.error(`After the tests ended:\n\n${problems.join("\n\n")}`);
+  process.exitCode ||= 1;
+});
+
 // Loads the background scripts listed in manifest.json into a fresh VM context.
 function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {}) {
   const sandbox = vm.createContext({
@@ -869,7 +995,7 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     structuredClone,
     performance,
     Blob,
-    console,
+    console: quietConsole,
     Date: firefox.clock.Date,
     Intl,
     // A long wait, such as for a request to expire, does not keep the test process running.
@@ -885,8 +1011,16 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
     return vm.runInContext(`${name}(...__args)`, sandbox);
   };
   const plain = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const named = [];
+  if (run("typeof reportedErrors") !== "undefined") loaded.push({run, named, seen: 0});
+  const name = isExpected => patterns => named.push(...patterns.map(pattern => ({pattern, isExpected, found: false})));
   return {
     sandbox,
+    // Names the errors that the test makes the background report, each as "where: error" or a pattern for that. The test
+    // fails on any other report, and when one of these has not come by its end.
+    expectReports: (...patterns) => void name(true)(patterns),
+    // The same for a report that comes only in some runs, as when a test tries every moment.
+    allowReports: (...patterns) => void name(false)(patterns),
     run,
     call,
     // Internal API used by the extension's own pages (protocol v1).
@@ -898,8 +1032,24 @@ function loadBackground(firefox, {files = backgroundScripts(), globals = {}} = {
       const [reply] = firefox.events.runtime.onMessage.fire(run("__message"), sender);
       return plain(await reply);
     },
-    // Waits until the background mutation queue is idle, including jobs that queued jobs queue.
+    // Saves contexts as no request does, such as with what an earlier version or a crash left in them: `change` gets a
+    // copy of the saved contexts, ID -> context, and changes, adds or deletes in it. The context store stores the result.
+    changeSaved: async change => {
+      await call("contexts");
+      const before = savedContexts(firefox.storage);
+      const after = structuredClone(before);
+      await change(after);
+      const isChanged = id => JSON.stringify(after[id]) !== JSON.stringify(before[id]);
+      const saved = Object.keys(after)
+        .filter(isChanged)
+        .map(id => after[id]);
+      const removed = Object.keys(before).filter(id => !Object.hasOwn(after, id));
+      await call("storeContexts", {saved, removed});
+    },
+    // Waits until the background has its saved contexts and its mutation queue is idle, including jobs that queued
+    // jobs queue.
     idle: async () => {
+      await run("typeof contextsLoaded === 'function' ? contextsLoaded().catch(() => {}) : undefined");
       let last;
       do {
         const done = run("serialize(() => {})");
@@ -929,4 +1079,8 @@ module.exports = {
   backgroundScripts,
   tab,
   settle,
+  savedContexts,
+  contextsAfter,
+  contextsIn,
+  storesContexts,
 };

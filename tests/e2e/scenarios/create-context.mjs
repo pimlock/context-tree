@@ -138,7 +138,8 @@ export default async function createContext(ctx) {
   await settings.evaluate(async key => {
     const shopping = (await browser.tabs.query({windowId: key})).find(tab => tab.title === "Shopping");
     browser.storage.onChanged.addListener(function close(changes) {
-      if (!Object.values(changes["contexts.v1"]?.newValue ?? {}).some(({name}) => name === "Unused")) return;
+      const isSaved = ([key, {newValue}]) => key.startsWith("context.v1.") && newValue?.name === "Unused";
+      if (!Object.entries(changes).some(isSaved)) return;
       browser.storage.onChanged.removeListener(close);
       browser.tabs.remove(shopping.id);
     });
@@ -222,11 +223,9 @@ export default async function createContext(ctx) {
   assert.equal(await typeName("Someday\u200b"), reason);
   await ctx.shot(sidebar, "looks-the-same-200");
   await sidebar.keyboard.press("Escape");
-  await settings.evaluate(async someday => {
-    const {"contexts.v1": items} = await browser.storage.local.get("contexts.v1");
-    Object.values(items).find(({name}) => name === someday).name = "Q①";
-    await browser.storage.local.set({"contexts.v1": items});
-  }, "Someday");
+  await ctx.changeSaved(settings, saved => {
+    Object.values(saved).find(({name}) => name === "Someday").name = "Q①";
+  });
   await sidebar.waitForFunction("moveTargets.some(({name}) => name === 'Q①')");
   assert.equal(await typeName("Q1"), await message("sidebarSaved", "Q1"));
   await sidebar.click("#park");

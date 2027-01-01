@@ -42,7 +42,9 @@ function hasLeftWindow({tabId}, windowId) {
 async function hasLeavingTabs(windowId) {
   const leaving = [...leavingTabs].flatMap(([tabId, id]) => (id === windowId ? [tabId] : []));
   if (!leaving.length) return false;
-  const listed = new Set((await browser.tabs.query({windowId}).catch(() => [])).map(tab => tab.id));
+  const listed = new Set(
+    (await browser.tabs.query({windowId}).catch(reportUnlessGone("hasLeavingTabs", []))).map(tab => tab.id),
+  );
   for (const tabId of leaving) if (!listed.has(tabId)) leavingTabs.delete(tabId);
   return leaving.some(tabId => listed.has(tabId));
 }
@@ -143,10 +145,15 @@ async function moveNativeTabs(unit, windowId, index, isAcross = false) {
     result = [await moving].flat();
   } catch (error) {
     // The tabs stay, so closing one later must not go to the tab that was in front now.
-    if (left) for (const id of ids) await browser.tabs.update(id, {successorTabId: -1}).catch(() => {});
+    if (left)
+      for (const id of ids)
+        await browser.tabs
+          .update(id, {successorTabId: -1})
+          .catch(reportUnlessGone("moveNativeTabs: clear the successor"));
     throw error;
   } finally {
-    if (left) await browser.tabs.update(left.id, {active: true}).catch(() => {});
+    if (left)
+      await browser.tabs.update(left.id, {active: true}).catch(reportUnlessGone("moveNativeTabs: show the tab again"));
   }
   for (const tab of unit) {
     const moved = result.find(item => item?.id === tab.tabId);
@@ -198,7 +205,7 @@ async function openNewContextWindow(context, follow) {
     await browser.sessions.setWindowValue(created.id, WINDOW_KEY, context.id);
     return {targetId: created.id, blankId: blank.id};
   } catch (error) {
-    await closeOwnWindow(created.id, {blankId: blank?.id}).catch(() => {});
+    await closeOwnWindow(created.id, {blankId: blank?.id}).catch(reportUnlessGone("openNewContextWindow: close it"));
     throw error;
   }
 }
@@ -224,7 +231,7 @@ browser.windows.onFocusChanged.addListener(windowId => {
   frontClosedAt = -Infinity;
   if (passed && isShownByFirefox && Date.now() < passed.until) {
     const backId = recentWindowIds.find(id => id !== windowId) ?? passed.focusedId;
-    void browser.windows.update(backId, {focused: true}).catch(() => {});
+    void browser.windows.update(backId, {focused: true}).catch(reportUnlessGone("windows.onFocusChanged: go back"));
     return;
   }
   recentWindowIds = [windowId, ...recentWindowIds.filter(id => id !== windowId)].slice(0, 10);
@@ -250,16 +257,16 @@ async function returnFocus(focusedId, openedId) {
   for (const id of new Set([...recentWindowIds, focusedId])) {
     if (id === openedId) continue;
     windowId = id;
-    await browser.windows.update(id, {focused: true}).catch(() => {});
+    await browser.windows.update(id, {focused: true}).catch(reportUnlessGone("returnFocus"));
     // The desktop can take a moment to show it. Only when it has just closed, the one before it gets focus.
-    if (await browser.windows.get(id).catch(() => null)) break;
+    if (await browser.windows.get(id).catch(reportUnlessGone("returnFocus: look for the window", null))) break;
   }
   // The user may have gone to another window while this one was coming back. Firefox reports that before it answers.
   await focusedWindowId();
   if (windowId !== focusedId) pass();
   const latestId = recentWindowIds.find(id => id !== windowId);
   if (latestId !== openedId && recentWindowIds.includes(openedId)) {
-    await browser.windows.update(latestId, {focused: true}).catch(() => {});
+    await browser.windows.update(latestId, {focused: true}).catch(reportUnlessGone("returnFocus: the latest window"));
   }
 }
 
@@ -274,7 +281,7 @@ async function openBlankWindow(inFront = false) {
 }
 
 async function tabClosed({tabId}) {
-  return removedTabIds.has(tabId) || !(await browser.tabs.get(tabId).catch(() => null));
+  return removedTabIds.has(tabId) || !(await browser.tabs.get(tabId).catch(reportUnlessGone("tabClosed", null)));
 }
 
 // Undoes something for a tab, unless the tab has closed.
@@ -395,6 +402,9 @@ async function moveTabs(
     : toWindow
       ? {targetId: liveDestination.id}
       : {targetId: await openContext(destination, windows, false, !follow)};
+  // Opening the context saved it with the name of its new window, which the save below goes on from.
+  const opened = !fillsEmpty && !liveDestination && (await contexts())[destination.id];
+  if (opened) destination = {...destination, window: withWindow(opened).window};
   const destinationTree = fillsEmpty ? [] : liveDestination ? destinationTabs : await windowTree(destinationWindowId);
   const placementTarget = placing ? destinationTree.find(tab => tab.id === targetId) : null;
   if (placing) invariant(placementTarget, "placementTabMissing");
@@ -470,15 +480,15 @@ async function moveTabs(
     if (fillsEmpty) await closeOwnBlank(blankId);
 
     if (destination || source) {
-      const next = {...items};
+      const saved = [];
       const moved = transferred.map(tab => tab.id);
       if (destination) {
-        next[destination.id] = withWindow(await captureChange(destination, destinationWindowId, {added: moved}));
+        saved.push(withWindow(await captureChange(destination, destinationWindowId, {added: moved})));
       }
       if (source) {
-        next[source.id] = withWindow(await captureChange(source, windowId, {removed: transferred}));
+        saved.push(withWindow(await captureChange(source, windowId, {removed: transferred})));
       }
-      await browser.storage.local.set({[DATA_KEY]: next});
+      await storeContexts({saved});
     }
   } catch (error) {
     try {
@@ -517,9 +527,10 @@ async function moveTabs(
       if (placeholder && !isNeeded) await closeOwnBlank(placeholder.id);
       // The source window is gone when its last tab closed. Firefox quits without any window, so the new one then stays.
       if (fillsEmpty && (await browser.windows.getAll()).length > 1) {
-        await closeOwnWindow(destinationWindowId, {blankId}).catch(() => {});
+        await closeOwnWindow(destinationWindowId, {blankId}).catch(reportUnlessGone("moveTabs: close the new window"));
       }
-    } catch {
+    } catch (error) {
+      if (!isGoneError(error)) reportFailure("moveTabs: take the move back", error);
       throw contextTreeError("moveRollbackFailed");
     }
     const closed = transferred.filter(tab => closedDestination.tabIds.has(tab.tabId)).length;

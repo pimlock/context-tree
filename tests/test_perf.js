@@ -85,6 +85,36 @@ test("each metric family has its own threshold, with a default for the rest", as
   assert.deepEqual(thresholdFor("some.future.metric@1"), thresholdFor("branch.undo@100"));
 });
 
+test("with parked contexts, losing what one key per context gained is a regression, and a run's noise is not", async () => {
+  const {judge, thresholdFor} = await load();
+  // Measured in the VM: the commit before #552 against the one after it, and the same extension against itself.
+  const lost = [
+    ["parked.note.set@100", 16.5, 56.5],
+    ["parked.note.set@1000", 40.5, 364],
+    ["parked.refresh@400", 19, 46],
+    ["parked.refresh@1000", 47, 112],
+    ["parked.autosave@400", 600, 746],
+    ["parked.autosave@1000", 665, 1000],
+  ];
+  for (const [name, after, before] of lost) assert.equal(judge(name, after, before).status, "regressed", name);
+  const noise = [
+    ["parked.note.set@100", 5, 10.5],
+    ["parked.note.set@1000", 27.5, 43.5],
+    ["parked.refresh@100", 7, 10],
+    ["parked.refresh@1000", 46, 53.5],
+    ["parked.autosave@1000", 608, 663],
+    ["parked.start@1000", 140, 193.5],
+    ["parked.start.move@1000", 1087, 1521],
+    ["parked.memory.background@1000", 8.46 * 1024 * 1024, 8.69 * 1024 * 1024],
+  ];
+  for (const [name, one, other] of noise) assert.equal(judge(name, one, other).status, "ok", name);
+  assert.ok(
+    thresholdFor("parked.autosave@400").pct < thresholdFor("branch.undo@400").pct,
+    "the 500 ms that an auto-save waits are in the metric, so the same cost is a smaller share of it",
+  );
+  assert.ok(thresholdFor("parked.memory.background@400").pct < thresholdFor("memory.background@400").pct);
+});
+
 test("comparing two results lists every metric, new and missing ones too", async () => {
   const {compareMetrics} = await load();
   const rows = compareMetrics(
@@ -570,4 +600,23 @@ test("the synthetic context is a tree of 20-tab branches with one active tab", a
   const leaves = leafIndexes(100, 2);
   assert.equal(leaves.length, 10);
   assert.ok(leaves.every(index => index % 20 >= 5 && Math.floor(index / 20) !== 2));
+});
+
+test("the parked contexts have ten times the tabs of the open one, in contexts of 100 tabs", async () => {
+  const {parkedContexts} = await loadWorkloads();
+  const pageUrl = (title, path) => `http://127.0.0.1/${path}?title=${title}`;
+  const parked = parkedContexts(400, pageUrl);
+  assert.equal(parked.length, 40);
+  assert.ok(parked.every(context => context.tabs.length === 100));
+  assert.equal(new Set(parked.map(context => context.name)).size, 40, "the extension refuses a name twice");
+  assert.ok(parked.every(context => context.name.length <= 80));
+  const tabs = parked.flatMap(context => context.tabs);
+  assert.equal(new Set(tabs.map(tab => tab.url)).size, 4000);
+  assert.equal(new Set(tabs.map(tab => tab.title)).size, 4000);
+  assert.deepEqual(
+    parked[7].tabs.filter(tab => tab.parentId === null).map(tab => tab.id),
+    ["t0", "t20", "t40", "t60", "t80"],
+    "the same 20-tab branches as the open one",
+  );
+  assert.equal(parkedContexts(20, pageUrl).length, 2, "the smallest size");
 });
