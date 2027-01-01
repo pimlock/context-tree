@@ -79,12 +79,15 @@ export default async function parkLeavePromptOtherWindow(ctx) {
     await drafts.click("#park-confirm");
   };
   await notes.waitForSelector("#tree [role=treeitem]");
-  // "+ New tab" in the other sidebar: until the new tab's row is there, in ms.
+  // "+ New tab" in the other sidebar: until the new tab's row is there, in ms. The new tab comes to the front, and a
+  // page in a tab behind it is slow to wait in.
+  const rows = () => notes.$$eval("#tree [role=treeitem]", items => items.length);
   const newTabRow = async () => {
-    const before = await notes.$$eval("#tree [role=treeitem]", items => items.length);
+    const before = await rows();
     const clicked = Date.now();
     await notes.click("#new-tab");
-    await notes.waitForFunction(count => document.querySelectorAll("#tree [role=treeitem]").length > count, {}, before);
+    for (let i = 0; i < 100 && (await rows()) <= before; i++) await ctx.settle(50);
+    assert.equal(await rows(), before + 1, "the new tab has a row");
     return Date.now() - clicked;
   };
   await ctx.refocus(notes);
