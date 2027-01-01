@@ -74,7 +74,7 @@ samples, median, MAD (median absolute deviation), min and max.
 | `memory.background.startup` | The background page right after startup (one sample per size). |
 | `memory.extensionProcess` | Memory of the whole extension process (`ChromeUtils.requestProcInfo`), which also hosts Firefox's built-in add-ons. Coarse. |
 | `storage.local` | JSON size of everything in `storage.local` once an auto-save has stored the open N-tab context. |
-| `parked.refresh` | The last workload: an open context of N tabs next to parked ones (saved, not open) with 13 N tabs: 10 N in contexts of 100 tabs, imported for it, and the 3 N that the workloads before left. One refresh of a sidebar: `tree.get`, `context.list` and `group.list`, sent at once as `sidebar.js` sends them, until the last answer. |
+| `parked.refresh` | The last workload: an open context of N tabs next to parked ones (saved, not open) with 13 N tabs: 10 N in contexts of 100 tabs, imported for it, and the 3 N that the workloads before left. One refresh of a sidebar: `tree.get`, `context.list` with `others: "brief"` and `group.list`, sent at once as `sidebar.js` sends them, until the last answer. A reference from before that parameter answers with the whole list, as its sidebar asked for it. |
 | `parked.note.set` | There, `context.note.set` for the open context: a small save. |
 | `parked.autosave` | There, from a new tab in the open window until an auto-save has stored it. 500 ms of it are the time that an auto-save waits after the last change. |
 | `parked.start` | There, the background page loaded again, until it answers a `context.list`. The extension's pages stay open. |
@@ -112,8 +112,12 @@ describes. A new Firefox shifts every metric, but on both sides of a night, so i
   `tree.get` per tab).
 - `parked.*` show what the contexts that are saved and not open cost. Read them next to the same thing without parked
   contexts, earlier in the run: `parked.refresh` holds a `tree.get` of the same size, and `parked.memory.background` less
-  `memory.background` is the memory for 13 N parked tabs, about 0.35 KB each. Before #552, a refresh, a note and an
-  auto-save read or wrote every saved context: at 1000 tabs a refresh took 2.4 times as long and a note 9 times.
+  `memory.background` is the memory for 13 N parked tabs, about 0.35 KB each. The rest of `parked.refresh` is
+  `context.list`, which asks Firefox for the open window's tabs once more, to tell what parking it would lose. So the
+  metric grows with the open tabs and not with the parked ones: next to 400 open tabs, `context.list` took 9 to 11 ms
+  in the VM with 0, 5,200 and 13,000 parked tabs, and 7 ms with each since the sidebar asks with `others: "brief"`.
+  Before #552, a refresh, a note and an auto-save read or wrote every saved context: at 1000 tabs a refresh took 2.4
+  times as long and a note 9 times.
 - Before claiming a regression in a PR or review, rerun both sides and quote both runs.
 
 ## The nightly run

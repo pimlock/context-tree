@@ -67,6 +67,13 @@ Report what you did, what you saw, and the screenshots. When you find a bug, rep
   `/tmp/.X0-lock`, quit Firefox with `ctrl+q`, and `docker start` the container.
 - `ui` reads Firefox's accessibility tree. A control that is visible in the screenshot but has no name there is an
   accessibility finding.
+- To run JavaScript in one of the extension's pages, for a state that no click leads to: add
+  `user_pref("devtools.selfxss.count", 5);` to your session's `/opt/desktop/user.js` (`docker exec -u root`) and restart
+  Firefox as above, so that the console takes pasted text. Then select the page's tab, `key ctrl+shift+k`, put the code on
+  the clipboard with `docker exec -i <container> xclip -selection clipboard`, `key ctrl+v Return`, and `key F12`. With
+  `browser.startup.page` 3 there, the windows and their contexts come back after the restart.
+- Developer Edition starts with its Dark theme. For the light look, enable **Default** under Themes in `about:addons`;
+  `ui.systemUsesDarkTheme` (0 or 1) in `user.js` then decides, for Firefox and the extension's pages.
 
 ## Limits
 

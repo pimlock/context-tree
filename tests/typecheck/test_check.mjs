@@ -490,6 +490,35 @@ test("a page that calls a method that is not declared, or a declared one in a wr
   assert.match(output, /welcome\.js\(\d+,\d+\): error TS2353: .*'hidden' does not exist in type/);
 });
 
+test("what a page asks for when it opens keeps its type where a refused answer is left out (#556)", () => {
+  // The sidebar and the palette go on without an answer that was refused because the saved contexts can't be read. What
+  // stands in for it must not make the other answers `any`.
+  const extension = extensionCopy();
+  const insert = (file, before, probes) => {
+    const path = join(extension, file);
+    const source = readFileSync(path, "utf8");
+    assert.equal(source.split(before).length, 2, `${file} has this line once: ${before}`);
+    writeFileSync(path, source.replace(before, `${probes.join("\n")}\n${before}`));
+  };
+  insert("sidebar.js", "  showContextsRefusal(refusal);\n  if (contexts) {", [
+    "  contexts[0].nopeA;",
+    "  tree[0].nopeB;",
+    "  groups[0].nopeC;",
+  ]);
+  insert("contexts.js", "  showContextsRefusal(refusal);\n  groups = open.map", ["  items[0].nopeE;"]);
+  const {status, output} = check("--extension", extension, "sidebar", "contexts");
+  assert.equal(status, 1, output);
+  assert.match(output, /^sidebar: 3 errors in \d+ scripts$/m);
+  assert.match(
+    output,
+    /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeA' does not exist on type 'BriefContextRow'/,
+  );
+  assert.match(output, /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeB' does not exist on type 'ShownTreeTab'/);
+  assert.match(output, /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeC' does not exist on type 'GroupRecord'/);
+  assert.match(output, /^contexts: 1 error in \d+ scripts$/m);
+  assert.match(output, /contexts\.js\(\d+,\d+\): error TS2339: Property 'nopeE' does not exist on type 'ContextRow'/);
+});
+
 test("a method or an action without parameters takes none, and no other value either", () => {
   const extension = extensionCopy();
   // The sidebar's `call` adds the window to every request, so that one may be named.
