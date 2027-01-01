@@ -209,6 +209,17 @@ test("a perf issue keeps its first table, gets a comment only for something new,
   assert.match(issue.comments[2], /^Closing: [\s\S]*palette\.search@400[\s\S]*sidebar\.render@400/);
 });
 
+test("the summary and the perf issue show the metrics of the parked contexts", t => {
+  const sim = workflow(t);
+  const note = "parked.note.set@1000";
+  const level = {[X]: 100, [note]: 20};
+  const same = sim.night(level, level);
+  assert.equal(same.length, 0);
+  assert.match(same.summary, /\| parked\.note\.set@1000 \| 20\.0 ms \| 20\.0 ms \|.*\| ok \|/);
+  const [issue] = sim.night({...level, [note]: 300}, level);
+  assert.match(issue.body, /## Regressed\n[\s\S]*\| parked\.note\.set@1000 \| 20\.0 ms \| 300 ms \|.*REGRESSED/);
+});
+
 test("a reference that no longer runs gives an annotation and a summary, and touches no issue", t => {
   const sim = workflow(t);
   const night = sim.night({[X]: 900, [Y]: 900}, {error: "context.import: Unknown method"});

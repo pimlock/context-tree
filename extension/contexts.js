@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const search = $("search");
 const results = $("results");
 const preview = $("preview");
-const status = $("status");
+const statusLine = $("status");
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform ?? "");
 const MOD_ENTER = IS_MAC ? "Meta+Enter" : "Control+Enter";
 const CLOSE_KEY = pageKey("closeResult", IS_MAC);
@@ -269,12 +269,12 @@ function byTarget(current, one, many) {
 async function finish(callback) {
   if (busy) return;
   busy = true;
-  status.textContent = "";
+  statusLine.textContent = "";
   try {
     await callback();
     window.close();
   } catch (error) {
-    status.textContent = error.message;
+    statusLine.textContent = error.message;
   } finally {
     busy = false;
   }
@@ -339,7 +339,7 @@ function parkThrough(context, labels, method, params, {saving = save => save(), 
     );
     const known = isStale && (await refreshParked(parked, view));
     if (!known) return;
-    status.textContent = "";
+    statusLine.textContent = "";
     parkThrough(known, labels, method, params, {saving, view, isAgain: true});
   };
   if (!hasParkLoss(loss)) return run();
@@ -537,7 +537,7 @@ async function closeContext(context, deleting, keeps = false) {
       await call("context.delete", {contextId: context.id, expectedTabs: context.tabs});
       contexts = contexts.filter(item => item.id !== context.id);
       tabs = tabs.filter(tab => tab.contextId !== context.id);
-      status.textContent = t("paletteDeleted", context.name);
+      statusLine.textContent = t("paletteDeleted", context.name);
     } else {
       const params = {
         windowId: context.windowId,
@@ -554,12 +554,12 @@ async function closeContext(context, deleting, keeps = false) {
         if (!result.tabs) tabs = tabs.filter(tab => tab.contextId !== context.id);
         for (const tab of tabs) if (tab.contextId === context.id) tab.windowId = null;
       }
-      status.textContent = t("contextParked", context.name);
+      statusLine.textContent = t("contextParked", context.name);
     }
     if (step) leaveSteps();
     render();
   } catch (error) {
-    status.textContent = error.message;
+    statusLine.textContent = error.message;
     if (!deleting && error.code === "windowNotClosed") parkWhenClosed(context);
     isStale = isParkLossError(error);
   } finally {
@@ -568,7 +568,7 @@ async function closeContext(context, deleting, keeps = false) {
   }
   const known = isStale && (await refreshParked(context));
   if (!known) return;
-  status.textContent = "";
+  statusLine.textContent = "";
   render({keepActive: true});
   confirmContextClose(known, true);
 }
@@ -582,7 +582,7 @@ function parkWhenClosed(context) {
     if (context.windowId !== closing) return;
     context.windowId = null;
     for (const tab of tabs) if (tab.contextId === context.id) tab.windowId = null;
-    status.textContent = t("contextParked", context.name);
+    statusLine.textContent = t("contextParked", context.name);
     if (!step || step.type === "actions" || step.type === "move") render({keepActive: true});
   };
   browser.windows.onRemoved.addListener(listener);
@@ -692,7 +692,7 @@ function groupLinkEntry(group) {
 async function closeTabGroup(group) {
   if (busy) return;
   busy = true;
-  status.textContent = "";
+  statusLine.textContent = "";
   const from = step ? step.origin?.from : highlightedResult();
   try {
     const {closed} = await keepKeyboard(windowId, () =>
@@ -700,14 +700,14 @@ async function closeTabGroup(group) {
     );
     if (step) leaveSteps();
     if (closed) branchUndoAvailable = true;
-    status.textContent = closedMessage(closed);
+    statusLine.textContent = closedMessage(closed);
     // A page can have asked to stay, and when the window closed, its context is parked.
     [contexts] = await Promise.all([call("context.list"), loadTabs()]);
     // Its tabs can be results too, so the highlight goes to the nearest one that is left.
     render({from});
     await refreshRecentlyClosed();
   } catch (error) {
-    status.textContent = error.message;
+    statusLine.textContent = error.message;
   } finally {
     busy = false;
     search.focus();
@@ -777,7 +777,7 @@ function closedMessage(closed) {
 async function closeTab(tab, {includeDescendants = false} = {}) {
   if (busy) return;
   busy = true;
-  status.textContent = "";
+  statusLine.textContent = "";
   try {
     const live = tab.windowId !== null;
     const {closed} = await keepKeyboard(windowId, () =>
@@ -794,7 +794,7 @@ async function closeTab(tab, {includeDescendants = false} = {}) {
       if (child.parentId === tab.tabId && child.contextId === tab.contextId) child.parentId = tab.parentId;
     if (step) leaveSteps();
     if (live) {
-      status.textContent = closedMessage(closed);
+      statusLine.textContent = closedMessage(closed);
       if (closed > 1) branchUndoAvailable = true;
     }
     contexts = await call("context.list");
@@ -804,14 +804,14 @@ async function closeTab(tab, {includeDescendants = false} = {}) {
     if (listed) await loadTabs();
     if (!live) {
       const emptied = context?.tabs === 0;
-      status.textContent = emptied
+      statusLine.textContent = emptied
         ? t("paletteRemovedLastSavedTab", tab.contextName)
         : tp("paletteRemovedSavedTabs", closed, [tab.contextName]);
     }
     render({keepActive: true});
     if (live) await refreshRecentlyClosed();
   } catch (error) {
-    status.textContent = error.message;
+    statusLine.textContent = error.message;
   } finally {
     busy = false;
     search.focus();
@@ -1390,7 +1390,7 @@ function commandEntries() {
       try {
         await runCommand();
       } catch (error) {
-        status.textContent = error.message;
+        statusLine.textContent = error.message;
       }
     },
   }));
@@ -1516,7 +1516,7 @@ async function startGroupPick(targets, targetWindowId) {
     groupStep.groups = list.filter(group => !current.length || current.some(tab => tab.groupId !== group.id));
     if (step === groupStep) renderLoaded();
   } catch (error) {
-    if (step === groupStep) status.textContent = error.message;
+    if (step === groupStep) statusLine.textContent = error.message;
   }
 }
 
@@ -1565,7 +1565,7 @@ function enter(next, query = "") {
   viewRevision++;
   search.value = query;
   active = 0;
-  status.textContent = "";
+  statusLine.textContent = "";
   render();
   if (step.type !== "note") search.focus();
 }
@@ -1584,7 +1584,7 @@ function goBack() {
     search.value = previous.origin?.query ?? "";
     active = previous.origin?.active ?? 0;
   }
-  status.textContent = "";
+  statusLine.textContent = "";
   render({keepActive: true, from});
   // The user chose this result, so it also stays highlighted when more arrive.
   moved = true;
@@ -1652,7 +1652,7 @@ async function startNote(tab) {
     noteStep.draft = openDraft(`note:tab:${tab.tabId}`, note);
     renderPreview();
   } catch (error) {
-    if (step === noteStep) status.textContent = error.message;
+    if (step === noteStep) statusLine.textContent = error.message;
   }
 }
 
@@ -1667,7 +1667,7 @@ async function startContextNote(context, archive = false) {
     noteStep.draft = openDraft(`${archive ? "archive" : "note"}:context:${context.id}`, note);
     renderPreview();
   } catch (error) {
-    if (step === noteStep) status.textContent = error.message;
+    if (step === noteStep) statusLine.textContent = error.message;
   }
 }
 
@@ -1694,7 +1694,7 @@ function commitRename() {
   const name = search.value.trim();
   const problem = renameProblem(name);
   if (problem) {
-    status.textContent = problem;
+    statusLine.textContent = problem;
     return;
   }
   const {context, create, park, draft} = step;
@@ -1754,7 +1754,7 @@ function commitTabName() {
   const name = search.value.trim();
   const problem = tabNameProblem(name);
   if (problem) {
-    status.textContent = problem;
+    statusLine.textContent = problem;
     return;
   }
   const {tab, group, draft} = step;
@@ -1865,7 +1865,7 @@ async function refreshBookmarks() {
     if (revision === viewRevision && includeBookmarks) renderLoaded();
   } catch (error) {
     if (revision === viewRevision && includeBookmarks)
-      status.textContent = t("paletteSourceError", [t("searchSourceBookmarks"), error.message]);
+      statusLine.textContent = t("paletteSourceError", [t("searchSourceBookmarks"), error.message]);
   }
 }
 
@@ -1880,7 +1880,7 @@ async function toggleBookmarks() {
     if (showsTabSources()) render();
     await refreshBookmarks();
   } catch (error) {
-    if (revision === viewRevision) status.textContent = error.message;
+    if (revision === viewRevision) statusLine.textContent = error.message;
   } finally {
     bookmarkBusy = false;
     updateSourceToggles();
@@ -1899,7 +1899,7 @@ async function refreshRecentlyClosed() {
     closedEntries = closed.map(closedItem);
     renderLoaded();
   } catch (error) {
-    if (current()) status.textContent = t("paletteSourceError", [t("searchSourceClosed"), error.message]);
+    if (current()) statusLine.textContent = t("paletteSourceError", [t("searchSourceClosed"), error.message]);
   }
 }
 
@@ -1919,7 +1919,7 @@ async function toggleTabSource(source) {
     if (showsTabSources()) render();
     if (revision === viewRevision) search.focus();
   } catch (error) {
-    if (revision === viewRevision) status.textContent = error.message;
+    if (revision === viewRevision) statusLine.textContent = error.message;
     return;
   } finally {
     button.disabled = false;
@@ -2950,7 +2950,7 @@ function setScope(next) {
   scope = next;
   viewRevision++;
   active = 0;
-  if (loaded) status.textContent = "";
+  if (loaded) statusLine.textContent = "";
   render();
   search.focus();
   void refreshBookmarks();
@@ -2972,7 +2972,7 @@ search.oninput = () => {
   }
   lastValue = search.value;
   if (step?.type === "rename" || step?.type === "tab-name") {
-    status.textContent = "";
+    statusLine.textContent = "";
     step.draft?.typed(search.value);
     renderPreview();
     return;
@@ -3216,7 +3216,7 @@ function showContextsRefusal(error) {
   if (text) contextsTimer = setTimeout(askForContextsAgain, CONTEXTS_ASK_AGAIN_MS);
   if (text === contextsRefusal) return;
   // A command that was refused meanwhile said the same in the status line.
-  if (!text && status.textContent === contextsRefusal) status.textContent = "";
+  if (!text && statusLine.textContent === contextsRefusal) statusLine.textContent = "";
   contextsRefusal = text;
   pageNotice.show("contexts", text);
 }
@@ -3317,7 +3317,7 @@ async function initialize(again = false) {
   selection = Array.from(sidebar?.selectedTabs?.() ?? [], ({id, title, url}) => ({id, title, url}));
   loaded = true;
   if (!again)
-    status.textContent = notice
+    statusLine.textContent = notice
       ? notice.isArchive
         ? t("windowStillOpenArchive", notice.name)
         : `${t("windowStillOpen", notice.name)} ${t("windowStillOpenHint")}`
@@ -3338,7 +3338,7 @@ async function initialize(again = false) {
         if (isNew && (!step || step.type === "actions" || step.type === "move")) renderLoaded();
         return;
       }
-      status.textContent = t("paletteSourceError", [t("paletteScopeTabs"), error.message]);
+      statusLine.textContent = t("paletteSourceError", [t("paletteScopeTabs"), error.message]);
     },
   );
   if (!step || step.type === "actions" || step.type === "move") renderLoaded();
@@ -3349,7 +3349,7 @@ async function initialize(again = false) {
 // A park that closes this window closes the palette first, so it does not cover a page's leave prompt.
 browser.runtime.onMessage.addListener(message => {
   if (windowId !== undefined && message?.windowClosing === windowId) window.close();
-  if (busy && message?.waitingForTabs !== undefined) status.textContent = t("waitingForTabs");
+  if (busy && message?.waitingForTabs !== undefined) statusLine.textContent = t("waitingForTabs");
   if (message?.approvalsWaiting !== undefined) showApprovals(message.approvalsWaiting);
 });
 clickTargets.set($("approvals"), APPROVALS_TARGET);
@@ -3369,7 +3369,7 @@ if (Object.hasOwn(SCOPES, requestedScope)) scope = requestedScope;
 if (search.value) search.oninput();
 else renderChrome();
 initialize().catch(error => {
-  status.textContent = error.message;
+  statusLine.textContent = error.message;
   if (loaded) return;
   loaded = true;
   renderLoaded();
