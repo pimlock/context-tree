@@ -205,6 +205,49 @@ test("a name that only the background declares fails in a page, and a page's nam
   assert.ok(output.includes(`background.js(${backgroundLine},1): error TS2304: Cannot find name 't'.`), output);
 });
 
+test("a top-level name that the DOM has too fails where the page's script declares it", () => {
+  const extension = extensionCopy();
+  // What contexts.js had until #563. The browser lets a script's `const` stand in front of `window.status`.
+  appendFileSync(join(extension, "contexts.js"), 'const status = $("status");\n');
+  appendFileSync(join(extension, "tabs-page.js"), "let name = 1;\n");
+  appendFileSync(join(extension, "events.js"), "function status() {}\n");
+  appendFileSync(join(extension, "group.js"), "class History {}\n");
+  appendFileSync(join(extension, "archive-page.js"), "var status = document.body;\n");
+  const pages = ["contexts", "chrome-contexts", "tabs", "events", "group", "archive"];
+  const {status, output} = check("--extension", extension, ...pages);
+  assert.equal(status, 1, output);
+  for (const page of pages) assert.match(output, new RegExp(`^${page}: \\d+ errors? in \\d+ scripts$`, "m"));
+  const palette = `contexts.js(${lines(join(extension, "contexts.js")) - 1},7): error TS2451: Cannot redeclare block-scoped variable 'status'.`;
+  assert.equal(output.split(palette).length, 3, output);
+  for (const [file, column, error] of [
+    ["tabs-page.js", 5, "TS2451: Cannot redeclare block-scoped variable 'name'."],
+    ["events.js", 10, "TS2300: Duplicate identifier 'status'."],
+    ["group.js", 7, "TS2300: Duplicate identifier 'History'."],
+    ["archive-page.js", 5, "TS2403: Subsequent variable declarations must have the same type."],
+  ]) {
+    const line = lines(join(extension, file)) - 1;
+    assert.ok(output.includes(`${file}(${line},${column}): error ${error}`), `${file}: ${output}`);
+  }
+});
+
+test("a name of the DOM that no script of the page declares is the DOM's: `status` is window.status, a string", () => {
+  const extension = extensionCopy();
+  // A browser reads both names from `window` here, and so does the check: no "Cannot find name". The line of a status
+  // message is an element, so writing to one under the DOM's name fails. A text for `window.status` passes.
+  appendFileSync(
+    join(extension, "tabs-page.js"),
+    ['status.textContent = "";', 'origin.textContent = "";', 'status = "Saved";', ""].join("\n"),
+  );
+  const {status, output} = check("--extension", extension, "tabs");
+  assert.equal(status, 1, output);
+  const first = lines(join(extension, "tabs-page.js")) - 3;
+  assert.match(output, /^tabs: 2 errors in \d+ scripts$/m);
+  for (const line of [first, first + 1]) {
+    const found = `tabs-page.js(${line},8): error TS2339: Property 'textContent' does not exist on type 'string'.`;
+    assert.ok(output.includes(found), output);
+  }
+});
+
 test("a wrong property, a wrong argument and a wrong element fail", () => {
   const extension = extensionCopy();
   appendFileSync(
@@ -276,8 +319,8 @@ test("a misspelled field of a saved context, a stored tab node and a tree row fa
     ["background.js", background + 2, "ulr", "SavedTab"],
     ["background.js", background + 3, "parentIdd", "TabNode"],
     ["background.js", background + 4, "tittle", "TreeTab"],
-    ["sidebar.js", sidebar + 1, "pinnned", "TreeTab"],
-    ["sidebar.js", sidebar + 2, "tittle", "TreeTab"],
+    ["sidebar.js", sidebar + 1, "pinnned", "ShownTreeTab"],
+    ["sidebar.js", sidebar + 2, "tittle", "ShownTreeTab"],
     ["sidebar.js", sidebar + 3, "tittle", "TreeTab"],
     ["contexts.js", palette, "tittle", "TreeTab"],
   ]) {
@@ -286,6 +329,232 @@ test("a misspelled field of a saved context, a stored tab node and a tree row fa
     );
     assert.match(output, found);
   }
+});
+
+// The names of the methods in the table of background.js, and those that shapes.d.ts declares.
+function methodNames(extension = EXTENSION) {
+  const background = readFileSync(join(extension, "background.js"), "utf8");
+  const [, table] = /\nconst METHODS = \{\n([\s\S]*?)\n\};\n/.exec(background);
+  const shapes = readFileSync(join(ROOT, "scripts/typecheck/types/shapes.d.ts"), "utf8");
+  const [, declared] = /\ninterface Methods \{\n([\s\S]*?)\n\}\n/.exec(shapes);
+  const names = text => [...text.matchAll(/^ {2}"([^"]+)": /gm)].map(([, name]) => name);
+  return {table: names(table), declared: names(declared)};
+}
+
+test("the table of the internal API and its declarations name the same methods, each once", () => {
+  const {table, declared} = methodNames();
+  assert.ok(table.length >= 69);
+  assert.equal(new Set(table).size, table.length);
+  assert.equal(new Set(declared).size, declared.length);
+  assert.deepEqual([...table].sort(), [...declared].sort());
+  // Each one is a line of its own that names what answers it, so the table reads as the list of the API.
+  const background = readFileSync(join(EXTENSION, "background.js"), "utf8");
+  const [, lines] = /\nconst METHODS = \{\n([\s\S]*?)\n\};\n/.exec(background);
+  assert.equal(lines.split("\n").length, table.length);
+});
+
+test("a method that only the table has, or only the declarations have, fails", () => {
+  const line = '  "tab.previous": params => showPreviousTab(params.windowId),\n';
+  const changed = to => {
+    const extension = extensionCopy();
+    const file = join(extension, "background.js");
+    const source = readFileSync(file, "utf8");
+    assert.equal(source.split(line).length, 2);
+    writeFileSync(file, source.replace(line, to));
+    const {status, output} = check("--extension", extension, "background");
+    assert.equal(status, 1, output);
+    assert.match(output, /^background: 1 error in \d+ scripts$/m);
+    return output;
+  };
+  assert.match(
+    changed(line.replace("tab.previous", "tab.following")),
+    /background\.js\(\d+,3\): error TS2353: .*'"tab\.following"' does not exist in type 'MethodHandlers'/,
+  );
+  assert.match(
+    changed(""),
+    /background\.js\(\d+,7\): error TS2741: Property '"tab\.previous"' is missing in type .* 'MethodHandlers'/,
+  );
+});
+
+test("a function of the table that reads a parameter the method lacks, or returns another result, fails", () => {
+  const extension = extensionCopy();
+  const file = join(extension, "background.js");
+  const source = readFileSync(file, "utf8");
+  const changes = [
+    [
+      '"tab.previous": params => showPreviousTab(params.windowId),',
+      '"tab.previous": params => showPreviousTab(params.tabId),',
+    ],
+    ['"tab.mute": params => muteTabs(params),', '"tab.mute": params => muteTabs(params).then(({changed}) => changed),'],
+    ['"tab.focus": params => showTab(params),', '"tab.focus": params => showTab({...params, tabId: 1}),'],
+    [
+      "  await browser.tabs.update(node.tabId, {active: true});\n  return {};",
+      "  await browser.tabs.update(node.id, {active: params.active});\n  return {};",
+    ],
+    // A method without a result gives an object without fields, and nothing else passes for that.
+    ['"tab.fold": params => foldTab(params),', '"tab.fold": params => 5,'],
+    [
+      '"tab.pin": params => pinTabs(params),',
+      '"tab.pin": params => pinTabs(params).then(() => ({pinned: params.pinned})),',
+    ],
+  ];
+  let changed = source;
+  for (const [from, to] of changes) {
+    assert.equal(changed.split(from).length, 2, from);
+    changed = changed.replace(from, to);
+  }
+  writeFileSync(file, changed);
+  const {status, output} = check("--extension", extension, "background");
+  assert.equal(status, 1, output);
+  assert.match(output, /^background: 7 errors in \d+ scripts$/m);
+  assert.match(output, /error TS2322: Type 'number' is not assignable to type 'Empty \| Promise<Empty>'/);
+  assert.match(output, /Type '\{ pinned: boolean; \}' is not assignable to type 'Empty'/);
+  assert.match(output, /error TS2339: Property 'tabId' does not exist on type '\{ windowId: number; \}'/);
+  assert.match(output, /error TS2322: Type 'Promise<number \| \{ changed: number; \}>' is not assignable to type/);
+  assert.match(output, /error TS2322: Type 'number' is not assignable to type 'StableTabId'/);
+  // In the function behind a method: Firefox's ID wants a number, and the method has no such parameter.
+  assert.match(output, /error TS2345: Argument of type 'StableTabId' is not assignable to parameter of type 'number'/);
+  assert.match(
+    output,
+    /error TS2339: Property 'active' does not exist on type '\{ windowId: number; tabId: StableTabId; \}'/,
+  );
+});
+
+test("a page that calls a method that is not declared, or a declared one in a wrong way, fails", () => {
+  const extension = extensionCopy();
+  const wrong = [
+    "async function wrongCalls() {",
+    '  await call("tab.destroy", {tabId: lastTree[0].id});',
+    '  await call("tab.pin");',
+    '  await call("tab.pin", {tabId: lastTree[0].id, pinned: "yes"});',
+    '  await call("tab.pin", {tabId: lastTree[0].id, pinned: true, quietly: true});',
+    // Firefox's ID where the stable one belongs, and a text that is no ID by itself.
+    '  await call("tab.pin", {tabId: lastTree[0].tabId, pinned: true});',
+    '  await call("tab.pin", {tabId: "a", pinned: true});',
+    '  (await call("tab.open", {url: "about:blank"})).windowId;',
+    // Without `appearance`, a row does not promise what the tab looks like.
+    '  (await call("tree.get", {appearance: true}))[0].favIconUrl.length;',
+    "  /** @type {ShownTreeTab[]} */",
+    '  const rows = await call("tree.get");',
+    "}",
+    "",
+  ];
+  appendFileSync(join(extension, "sidebar.js"), wrong.join("\n"));
+  appendFileSync(
+    join(extension, "contexts.js"),
+    [
+      "async function wrongCalls() {",
+      // In a row of palette.tabs `tabId` is the stable ID, and it has no `id`.
+      '  const [tab] = await call("palette.tabs", {all: true});',
+      '  await call("tab.focus", {tabId: tab.tabId});',
+      '  await call("tab.focus", {tabId: tab.id});',
+      '  (await call("context.list"))[0].tabs.length;',
+      "}",
+      "",
+    ].join("\n"),
+  );
+  appendFileSync(
+    join(extension, "archive-page.js"),
+    'call("archive.list").then(([context]) => call("archive.restore", {id: context.id, open: context.note}));\n',
+  );
+  appendFileSync(join(extension, "welcome.js"), "changeWelcome({shown: 1});\nchangeWelcome({hidden: true});\n");
+  const {status, output} = check("--extension", extension, "sidebar", "contexts", "archive", "options");
+  assert.equal(status, 1, output);
+  const first = lines(join(extension, "sidebar.js")) - wrong.length + 1;
+  const at = (offset, code, text) =>
+    assert.ok(
+      new RegExp(`sidebar\\.js\\(${first + offset},\\d+\\): error ${code}: ${text}`).test(output),
+      `${offset} ${code} ${text}\n${output}`,
+    );
+  assert.match(output, /^sidebar: 8 errors in \d+ scripts$/m);
+  at(1, "TS2769", "No overload matches this call");
+  assert.match(output, /Argument of type '"tab\.destroy"' is not assignable to parameter of type 'keyof Methods'/);
+  at(2, "TS2345", "Argument of type '\"tab\\.pin\"' is not assignable to parameter of type 'WindowBareMethod'");
+  at(3, "TS2769", "No overload matches this call");
+  assert.match(output, /Type 'string' is not assignable to type 'boolean'/);
+  at(4, "TS2769", "No overload matches this call");
+  assert.match(output, /Object literal may only specify known properties, and 'quietly' does not exist in type/);
+  at(5, "TS2769", "No overload matches this call");
+  assert.match(output, /Type 'NativeTabId' is not assignable to type 'StableTabId'/);
+  at(6, "TS2769", "No overload matches this call");
+  assert.match(output, /Type 'string' is not assignable to type 'StableTabId'/);
+  at(7, "TS2339", "Property 'windowId' does not exist on type '\\{ id: StableTabId; tabId: NativeTabId; \\}'");
+  at(10, "TS2322", "Type 'TreeTab\\[\\]' is not assignable to type 'ShownTreeTab\\[\\]'");
+  assert.match(output, /^contexts: 2 errors in \d+ scripts$/m);
+  assert.match(output, /contexts\.js\(\d+,\d+\): error TS2339: Property 'id' does not exist on type 'PaletteTab'/);
+  assert.match(output, /contexts\.js\(\d+,\d+\): error TS2339: Property 'length' does not exist on type 'number'/);
+  assert.match(output, /^archive: 1 error in \d+ scripts$/m);
+  assert.match(output, /archive-page\.js\(\d+,\d+\): error TS2769: No overload matches this call/);
+  assert.match(output, /^options: 2 errors in \d+ scripts$/m);
+  assert.match(output, /welcome\.js\(\d+,\d+\): error TS2322: Type 'number' is not assignable to type 'boolean'/);
+  assert.match(output, /welcome\.js\(\d+,\d+\): error TS2353: .*'hidden' does not exist in type/);
+});
+
+test("a method or an action without parameters takes none, and no other value either", () => {
+  const extension = extensionCopy();
+  // The sidebar's `call` adds the window to every request, so that one may be named.
+  const sidebar = ['call("window.list");', 'call("window.list", {windowId: 3});', 'call("window.list", {all: true});'];
+  const archive = ['call("archive.list", {});', 'call("archive.list", {all: true});', 'call("archive.list", 5);'];
+  const settings = [
+    'callActionSettings("policy");',
+    'callActionSettings("policy", 5);',
+    'callActionSettings("approve-window", {scope: "everyone"});',
+  ];
+  appendFileSync(join(extension, "sidebar.js"), `${sidebar.join("\n")}\n`);
+  appendFileSync(join(extension, "archive-page.js"), `${archive.join("\n")}\n`);
+  appendFileSync(join(extension, "action-settings.js"), `${settings.join("\n")}\n`);
+  const {status, output} = check("--extension", extension, "sidebar", "archive", "options");
+  assert.equal(status, 1, output);
+  const line = (file, offset) => lines(join(extension, file)) - 3 + offset;
+  assert.match(output, /^sidebar: 1 error in \d+ scripts$/m);
+  assert.match(output, new RegExp(`sidebar\\.js\\(${line("sidebar.js", 2)},\\d+\\): error TS2769: `));
+  assert.match(output, /'all' does not exist in type '\{ windowId\?: number; \}'/);
+  assert.match(output, /^archive: 2 errors in \d+ scripts$/m);
+  assert.match(output, new RegExp(`archive-page\\.js\\(${line("archive-page.js", 1)},\\d+\\): error TS2769: `));
+  assert.match(output, new RegExp(`archive-page\\.js\\(${line("archive-page.js", 2)},\\d+\\): error TS2769: `));
+  assert.match(output, /Argument of type 'number' is not assignable to parameter of type 'Empty'/);
+  assert.match(output, /^options: 2 errors in \d+ scripts$/m);
+  assert.match(
+    output,
+    new RegExp(
+      `action-settings\\.js\\(${line("action-settings.js", 1)},\\d+\\): error TS2345: Argument of type 'number'`,
+    ),
+  );
+  assert.match(
+    output,
+    new RegExp(`action-settings\\.js\\(${line("action-settings.js", 2)},\\d+\\): error TS2322: Type '"everyone"'`),
+  );
+});
+
+test("a message or a broadcast that is not declared fails where it is sent, and where it is read", () => {
+  const extension = extensionCopy();
+  appendFileSync(
+    join(extension, "background.js"),
+    [
+      "browser.runtime.sendMessage(/** @satisfies {Broadcast} */ ({windowClosed: 1}));",
+      'browser.runtime.sendMessage(/** @satisfies {Broadcast} */ ({windowClosing: "1"}));',
+      "",
+    ].join("\n"),
+  );
+  appendFileSync(
+    join(extension, "events.js"),
+    [
+      'browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({actionSettings: "set-policy"}));',
+      'browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({approvalScreen: "close"}));',
+      "browser.runtime.onMessage.addListener((/** @type {Broadcast} */ message) => message.windowClosed);",
+      "",
+    ].join("\n"),
+  );
+  const {status, output} = check("--extension", extension, "background", "events");
+  assert.equal(status, 1, output);
+  assert.match(output, /^background: 2 errors in \d+ scripts$/m);
+  assert.match(output, /^events: 3 errors in \d+ scripts$/m);
+  assert.match(output, /background\.js\(\d+,\d+\): error TS2353: .*'windowClosed' does not exist in type/);
+  assert.match(output, /background\.js\(\d+,\d+\): error TS2322: Type 'string' is not assignable to type 'number'/);
+  assert.match(output, /events\.js\(\d+,\d+\): error TS1360: .* does not satisfy the expected type 'PageMessage'/);
+  assert.match(output, /Property 'enabled' is missing in type/);
+  assert.match(output, /events\.js\(\d+,\d+\): error TS2322: Type '"close"' is not assignable to type/);
+  assert.match(output, /events\.js\(\d+,\d+\): error TS2339: Property 'windowClosed' does not exist on type/);
 });
 
 test("a script that nothing loads, and a comment that turns the check off, fail", () => {

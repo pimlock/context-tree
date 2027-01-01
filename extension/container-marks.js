@@ -46,6 +46,7 @@ const Containers = (() => {
   const of = tab => byId.get(tab.cookieStoreId);
 
   // Whether the saved tab's container was deleted, so that the tab will open without one.
+  /** @param {{cookieStoreId?: string}} tab */
   const isLost = ({cookieStoreId}) =>
     isComplete && ![undefined, null, NONE].includes(cookieStoreId) && !byId.has(cookieStoreId);
 

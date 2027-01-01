@@ -67,6 +67,7 @@ async function importContainers(specs, create) {
   return mapped;
 }
 
+/** @param {MethodParams<"context.import">} params */
 async function importContext({name, tabs, containers = [], createContainers = false}) {
   name = typeof name === "string" ? withoutHiddenText(name).trim() : "";
   invariant(name && name.length <= 80, "nameLength");

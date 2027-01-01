@@ -26,6 +26,7 @@
   let working = false;
   let savedUrl;
 
+  /** @type {MethodCall} */
   const call = async (method, params = {}) => {
     const reply = await browser.runtime.sendMessage({v: 1, method, params});
     if (!reply.ok) throw new Error(replyError(reply));

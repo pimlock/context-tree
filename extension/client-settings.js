@@ -20,6 +20,7 @@ let clientUpdates = 0;
 let showPairedClients = () => {};
 let clientExpiry;
 
+/** @param {keyof ApiSettingsActions} action @param {ApiSettingsActions[keyof ApiSettingsActions]} [params] */
 async function clientCall(action, params = {}) {
   const reply = await browser.runtime.sendMessage({apiSettings: action, ...params});
   if (!reply.ok) throw new Error(replyError(reply));

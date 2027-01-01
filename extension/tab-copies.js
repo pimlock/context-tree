@@ -88,6 +88,7 @@ async function copiesOf(tab) {
 }
 
 // The copies of the window's current tab, if that is a new one or `any` is set.
+/** @param {MethodParams<"tab.copies">} params */
 async function currentTabCopies({windowId, any}) {
   const tab = (await windowTree(windowId)).find(node => node.active);
   if (!tab || !(any === true || hasNewPage(tab.tabId))) return {tabId: tab?.id ?? null, copies: []};
@@ -98,6 +99,7 @@ async function currentTabCopies({windowId, any}) {
   return {tabId: tab.id, copies};
 }
 
+/** @param {MethodParams<"tab.copies.dismiss">} params */
 async function dismissTabCopies({windowId, tabId}) {
   const tab = (await windowTree(windowId)).find(node => node.id === tabId);
   if (tab) newPages.delete(tab.tabId);
@@ -106,6 +108,7 @@ async function dismissTabCopies({windowId, tabId}) {
 
 // Goes to a copy and then closes the tab. The copy can have gone on to another page or closed since it was listed, and then
 // the tab is the only one with the page, so it stays.
+/** @param {MethodParams<"tab.copies.go">} params */
 async function goToTabCopy({windowId, tabId, copy}) {
   const tab = (await windowTree(windowId)).find(node => node.id === tabId);
   invariant(tab, "tabMissing");
