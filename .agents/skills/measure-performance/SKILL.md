@@ -120,9 +120,9 @@ describes. A new Firefox shifts every metric, but on both sides of a night, so i
 
 `.github/workflows/perf.yml` measures main and the reference in turns in one job, so on one machine, and compares them. A
 night therefore needs no earlier nights: one on a CPU model that never ran before is compared like any other. The
-benchmark takes about 2.3 times as long as one side alone: 25 minutes on a fast CPU (an EPYC 9V45), of which the workload
-with the parked contexts takes 3. On the slowest seen, an EPYC 7763, it took 37 and 44 minutes before that workload came in.
-It is report-only: a regression never fails the run.
+benchmark takes about 2.3 times as long as one side alone: 25 minutes on a fast CPU (an EPYC 9V45) and 39 on the slowest
+seen (an EPYC 7763), of which the workload with the parked contexts takes 3 and 4.5. It is report-only: a regression never
+fails the run.
 
 ### The reference
 
@@ -244,8 +244,8 @@ own: what losing that gain looks like, at 100, 400 and 1000 tabs.
 | `parked.start.move` | 20% (26 ms) at 100, and 40% (434 ms) at 1000, where one session took 1.9 and 2.0 s instead of 1.1 s | the same | it moved nothing |
 | `parked.memory.background` | 3% (0.1 MB) | 10% and 512 KB | the same within 3% |
 
-With these, neither run flags a parked metric, and neither does a run of the workflow with the same extension on both
-sides (an EPYC 9V45: every parked metric within 15% and 24 ms, most within 5%). The commit before #552 is REGRESSED in 7 of
+With these, neither run flags a parked metric, and neither do two runs of the workflow with the same extension on both
+sides (an EPYC 9V45 and an EPYC 7763: every parked metric within 15% and 49 ms, most within 5%). The commit before #552 is REGRESSED in 7 of
 them in the VM: `parked.note.set` at every size, `parked.refresh` and `parked.autosave` at 400 and 1000. So is the
 reference before this one, cf72d99f, in the same 7 on GitHub's machine (a Xeon Platinum 8573C). At 100 tabs most of what
 was lost is under the absolute floors, so look at 400 and 1000. 500 ms of `parked.autosave` are the time that an auto-save
