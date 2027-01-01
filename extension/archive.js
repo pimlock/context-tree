@@ -59,9 +59,9 @@ async function closeArchivedWindows(contextId, {main, others}, agreed, turn) {
   else delete snapshot.groups;
   await saveContext(snapshot);
   closing.push([main.id, browserTabs]);
-  const spare = await openSpareWindow(windows.length);
   // All of them go, also those that still wait for the one before them.
   const going = closing.map(([id]) => id);
+  const spare = await openSpareWindow(going);
   for (const [id, tree] of closing) {
     try {
       await closeCapturedWindow(id, tree, context, {isArchive: true, turn, going});

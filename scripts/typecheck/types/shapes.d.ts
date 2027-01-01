@@ -221,6 +221,8 @@ interface WindowRecord {
   lostContainers: number | undefined;
   /** As Firefox's events give it, so a plain number and not a `NativeTabId`. */
   activeTabId: number | undefined;
+  /** Firefox was asked to close it and has not, and still does if a page's user chooses to leave (`isGoing`). */
+  closePending: boolean;
 }
 
 /** What `contextIndex.v1` holds: which contexts are saved, and what the store still has to tidy (context-store.js). */

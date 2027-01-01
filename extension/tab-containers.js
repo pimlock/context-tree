@@ -52,8 +52,10 @@ function opensInContainer({url}) {
 // Opens each tab's page again in another container, in the tab's place, and closes the old tab. The new tab becomes
 // the same tab of the tree: it keeps the ID, and with it the children, and the name, note, times, and group. Pages
 // that Firefox does not open in a container stay as they are, and so do tabs that still wait for their site.
-/** @param {MethodParams<"tab.reopen-in-container">} params */
-async function reopenInContainer({windowId, tabIds, containerId}) {
+// `turn`: that of a page's request, which lets other jobs run while a page of an old tab asks whether to leave it
+// (removeTabs). The window then has both tabs, the new one with the tab's ID.
+/** @param {MethodParams<"tab.reopen-in-container">} params @param {QueueTurn} [turn] */
+async function reopenInContainer({windowId, tabIds, containerId}, turn) {
   invariant(await containerExists(containerId), "containerMissing");
   const targets = (await liveTabTargets(windowId, tabIds, true)).filter(opensInContainer);
   invariant(targets.length, "containerPages");
@@ -64,7 +66,7 @@ async function reopenInContainer({windowId, tabIds, containerId}) {
     const tab = await browser.tabs.get(target.tabId);
     const address = knownAddress(tab);
     if (awaitsSite(tab) && !address) loading++;
-    else if (await replaceTab({...target, url: treeUrl(address ?? tab.url)}, tab.index, windowId, containerId))
+    else if (await replaceTab({...target, url: treeUrl(address ?? tab.url)}, tab.index, windowId, containerId, turn))
       reopened++;
   }
   invariant(reopened || !loading, "containerLoading");
@@ -90,7 +92,7 @@ async function takeBackId(tab, node) {
   return own;
 }
 
-async function replaceTab(target, index, windowId, containerId) {
+async function replaceTab(target, index, windowId, containerId, turn) {
   const node = await withStoredParent(target, windowId);
   const groups = target.groupId ? await windowGroups(windowId) : [];
   // A page that failed to load shows Firefox's error title, which is not the page's.
@@ -132,7 +134,7 @@ async function replaceTab(target, index, windowId, containerId) {
     await writeTabNode(target.tabId, ownNode());
     await writeTabNode(tab.id, node);
     replaceSource(node.id, target.tabId, tab.id);
-    await browser.tabs.remove(target.tabId);
+    await removeTabs(target.tabId, windowId, {turn});
   } catch (error) {
     await keepOldTab().catch(reportUnlessGone("reopenInContainer: keep the old tab"));
     throw error;

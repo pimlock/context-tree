@@ -10,8 +10,8 @@ const COMPAT = readFileSync(join(ROOT, "chrome", "compat.js"), "utf8");
 
 const event = () => ({addListener() {}, removeListener() {}, hasListener: () => false});
 
-function loadCompat(chrome) {
-  const context = vm.createContext({chrome});
+function loadCompat(chrome, globals = {}) {
+  const context = vm.createContext({chrome, ...globals});
   vm.runInContext(COMPAT, context);
   return vm.runInContext("browser", context);
 }
@@ -551,4 +551,99 @@ test("a tab that goes from the new-tab page to a site has no address until the s
     ["", newTab, newTab, "https://example.com/"],
   );
   assert.equal(tabs[0].pendingUrl, "https://example.com/slow");
+});
+
+// Chrome with one window, 7, that it closes when `close()` is called, as after the user chose to leave its page.
+function closingChrome({answers = async () => {}} = {}) {
+  const listeners = new Set();
+  const open = new Set([7, 8]);
+  const chrome = fakeChrome();
+  chrome.windows = {
+    ...chrome.windows,
+    onRemoved: {
+      addListener: listener => listeners.add(listener),
+      removeListener: listener => listeners.delete(listener),
+    },
+    get: async id => (open.has(id) ? {id} : Promise.reject(new Error(`No window with id: ${id}.`))),
+    remove: answers,
+  };
+  const close = (id, tells = true) => {
+    open.delete(id);
+    if (tells) for (const listener of [...listeners]) listener(id);
+  };
+  return {chrome, close, listeners};
+}
+
+const turn = () => new Promise(resolve => setImmediate(resolve));
+
+test("closing a window is answered when the window is gone, as in Firefox, and not while its page still asks", async () => {
+  const {chrome, close, listeners} = closingChrome();
+  const browser = loadCompat(chrome);
+  let answered = false;
+  const removed = browser.windows.remove(7).then(() => {
+    answered = true;
+  });
+  await turn();
+  assert.equal(answered, false, "Chrome has answered, and the window is still open");
+  close(8);
+  await turn();
+  assert.equal(answered, false, "another window closed");
+  close(7);
+  await removed;
+  assert.equal(listeners.size, 0, "nothing is left to listen");
+  assert.equal(
+    await browser.windows.get(8).catch(error => error.message),
+    "No window with id: 8.",
+    "the rest is Chrome's",
+  );
+});
+
+test("a window that is gone when Chrome has answered is closed, and one that Chrome refuses to close is refused", async () => {
+  const gone = closingChrome();
+  gone.chrome.windows.remove = async id => gone.close(id, false);
+  await loadCompat(gone.chrome).windows.remove(7);
+  assert.equal(gone.listeners.size, 0);
+
+  const refused = closingChrome({answers: async id => Promise.reject(new Error(`No window with id: ${id}.`))});
+  await assert.rejects(loadCompat(refused.chrome).windows.remove(9), /No window with id: 9\./);
+  assert.equal(refused.listeners.size, 0);
+});
+
+test("closing tabs is answered when they are gone, or after a while if a page keeps one open", async () => {
+  const timers = [];
+  const globals = {
+    setTimeout: (run, ms) => timers.push({run, ms}),
+    clearTimeout: id => {
+      timers[id - 1].cleared = true;
+    },
+  };
+  let close;
+  const chrome = fakeChrome();
+  chrome.tabs.remove = ids =>
+    new Promise((resolve, reject) => {
+      close = error => (error ? reject(error) : resolve(ids));
+    });
+  const browser = loadCompat(chrome, globals);
+
+  // The tabs close: Chrome's answer is the answer.
+  const closed = browser.tabs.remove([1, 2]);
+  close();
+  await closed;
+  assert.deepEqual([timers[0].ms, timers[0].cleared], [5000, true]);
+
+  // A page asks, and its user stays: Chrome never answers.
+  let answered = false;
+  const kept = browser.tabs.remove(3).then(() => {
+    answered = true;
+  });
+  await turn();
+  assert.equal(answered, false);
+  timers[1].run();
+  await kept;
+
+  // Chrome refuses.
+  const refused = browser.tabs.remove(4);
+  close(new Error("No tab with id: 4."));
+  await assert.rejects(refused, /No tab with id: 4\./);
+  assert.equal(timers[2].cleared, true);
 });

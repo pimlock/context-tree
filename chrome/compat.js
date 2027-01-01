@@ -377,7 +377,48 @@ const browser = (() => {
   const leavesNewTabPage = ({url, pendingUrl}) => url === NEW_TAB_PAGE && /^https?:/.test(pendingUrl ?? "");
   const withoutLeftPage = tab => (leavesNewTabPage(tab) ? {...tab, url: ""} : tab);
 
+  // A page can ask its user whether to leave it when its tab or its window is closed. Chrome then answers in another
+  // way than Firefox, and the extension waits for Firefox's answers.
+  const LEAVE_PROMPT_WAIT_MS = 5000;
+
+  // Firefox answers windows.remove when the window is gone, and never if the user stays on the page. Chrome answers at
+  // once, with the prompt still open. So this waits until Chrome reports the window as closed, which it also does when
+  // the user leaves later, or the window closes in another way.
+  function removeWindow(id) {
+    return new Promise((resolve, reject) => {
+      const onRemoved = closed => {
+        if (closed !== id) return;
+        chrome.windows.onRemoved.removeListener(onRemoved);
+        resolve();
+      };
+      chrome.windows.onRemoved.addListener(onRemoved);
+      const refused = error => {
+        chrome.windows.onRemoved.removeListener(onRemoved);
+        reject(error);
+      };
+      // A window that is gone when Chrome has answered needs no wait.
+      const look = () =>
+        chrome.windows.get(id).then(
+          () => {},
+          () => onRemoved(id),
+        );
+      chrome.windows.remove(id).then(look, refused);
+    });
+  }
+
+  // Firefox answers tabs.remove when the user has answered, also with "Stay on page". Chrome answers when the tabs are
+  // gone, so never if the user stays, and does not tell that. So the wait ends by itself: the tabs that are still open
+  // then count as tabs whose user stayed. If that user leaves later, the tab closes as if Chrome had closed it.
+  function removeTabs(ids) {
+    let timer;
+    const late = new Promise(resolve => {
+      timer = setTimeout(resolve, LEAVE_PROMPT_WAIT_MS);
+    });
+    return Promise.race([chrome.tabs.remove(ids), late]).finally(() => clearTimeout(timer));
+  }
+
   const tabs = extend(chrome.tabs, {
+    remove: removeTabs,
     get: async id => asFirefoxNewTab(await chrome.tabs.get(id)),
     query: async filter =>
       (await chrome.tabs.query(filter)).map(tab => withoutLeftPage(withoutSplit(withoutNewTabOpener(tab)))),
@@ -494,6 +535,8 @@ const browser = (() => {
     commands,
     contextualIdentities,
     storage: extend(chrome.storage, {onChanged: storageChanged(chrome.storage.onChanged)}),
+    // A page that can't use windows has none to close.
+    ...(chrome.windows && {windows: extend(chrome.windows, {remove: removeWindow})}),
   };
   return extend(chrome, overrides);
 })();
