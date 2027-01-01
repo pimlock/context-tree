@@ -6,6 +6,7 @@
 // tests/e2e/scenarios/park-leave-prompt-other-window.mjs does it in a real Firefox.
 
 const assert = require("node:assert/strict");
+const {createHash, webcrypto} = require("node:crypto");
 const {test} = require("node:test");
 const {createClock, createFirefox, loadBackground, settle, tab, savedContexts} = require("./helpers/firefox");
 const {connectHost} = require("./helpers/native");
@@ -28,6 +29,13 @@ async function setup({contexts = {}, live = ["work", "home"]} = {}) {
   });
   const timers = [];
   const globals = {
+    // Node hashes on another thread, which takes as long as the machine likes. Here a hash is there at once, so that
+    // the background only ever waits for the test's timers and for Firefox, which answers at once too (`flush`).
+    crypto: {
+      randomUUID: () => webcrypto.randomUUID(),
+      getRandomValues: array => webcrypto.getRandomValues(array),
+      subtle: {digest: async (_algorithm, bytes) => new Uint8Array(createHash("sha256").update(bytes).digest()).buffer},
+    },
     setTimeout: (run, ms) => {
       const timer = {run, ms, at: firefox.clock.now() + (ms ?? 0)};
       timers.push(timer);
@@ -62,7 +70,8 @@ async function setup({contexts = {}, live = ["work", "home"]} = {}) {
   return h;
 }
 
-// Whatever the background can do without a timer is done: it only waits for Firefox, which answers at once here.
+// Whatever the background can do without a timer is done: besides timers it only waits for the simulated Firefox and
+// for hashes, which both answer before the next turn of Node's loop.
 async function flush() {
   for (let i = 0; i < 5; i++) await settle();
 }
