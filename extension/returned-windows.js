@@ -17,12 +17,23 @@ const BLANK_TAB_KEY = "blankTab";
 const EMPTIED_CONTEXTS_KEY = "emptiedContexts.v1";
 const EMPTIED_CONTEXT_LIMIT = 10;
 
-// Window ID -> {contextId, owner, waiting, ended, closed, grouped, unopened, emptied, savedAt, retry}. `owner` says that
-// the context's saved tabs are this window's. `waiting` is false while the window shows no page yet, which can take any
-// time and saves nothing new. `closed` holds the stable IDs of tabs the user closed since, `grouped` those that have been
-// in a Firefox tab group since, and `unopened` those of saved tabs that are not expected in the window. `emptied` is the
-// record that the next save uses up.
-const returningWindows = new Map();
+// While a window waits like this, its record (window-records.js) has what is known so far, as `returning`.
+
+// The wait of the window, or undefined if it does not wait.
+function returningWindow(windowId) {
+  return knownWindow(windowId)?.returning;
+}
+
+// Whether any window waits.
+function hasReturningWindows() {
+  for (const {returning} of windowRecords.values()) if (returning) return true;
+  return false;
+}
+
+function endWindowWait(windowId) {
+  const record = knownWindow(windowId);
+  if (record) record.returning = undefined;
+}
 
 async function emptiedContexts() {
   return (await browser.storage.local.get(EMPTIED_CONTEXTS_KEY))[EMPTIED_CONTEXTS_KEY] ?? [];
@@ -215,7 +226,7 @@ const withoutTabIds = tabs => tabs.map(({tabId, splitId, ...node}) => node);
 // What a window's context should hold: its tabs and groups ({tabs, groups}), completed with what is already known about
 // them while the window waits.
 async function completeReturnedTree(windowId, context, live) {
-  const watch = returningWindows.get(windowId);
+  const watch = returningWindow(windowId);
   if (!watch || watch.contextId !== context.id || !(live.tabs.length || context.tabs?.length)) {
     return {tabs: withoutTabIds(storedTabs(live.tabs, context.tabs)), groups: groupsOf(live.tabs, live.groups)};
   }
@@ -255,7 +266,7 @@ async function completeReturnedTree(windowId, context, live) {
 // Firefox shows it: closing neither waits for it nor is refused.
 async function closingTabs(windowId, tree, context) {
   const tabs = storedTabs(tree, context?.tabs);
-  const watch = context && returningWindows.get(windowId);
+  const watch = context && returningWindow(windowId);
   if (!watch || watch.contextId !== context.id) return {tabs, groups: [], gone: new Set()};
   const saved = new Map(context.tabs.map(node => [node.id, node]));
   return {
@@ -296,7 +307,7 @@ function sameSaved(a, b) {
 }
 
 function waitForWindow(windowId, contextId, owner = false) {
-  returningWindows.set(windowId, {
+  windowRecord(windowId).returning = {
     contextId,
     owner,
     waiting: false,
@@ -307,21 +318,21 @@ function waitForWindow(windowId, contextId, owner = false) {
     emptied: null,
     savedAt: 0,
     retry: false,
-  });
+  };
 }
 
 async function saveReturnedWindow(windowId, contextId) {
   const items = await contexts();
   const context = contextId && items[contextId];
-  if (returningWindows.has(windowId) && (!context || returningWindows.get(windowId).contextId !== contextId)) {
-    returningWindows.delete(windowId);
+  if (returningWindow(windowId) && (!context || returningWindow(windowId).contextId !== contextId)) {
+    endWindowWait(windowId);
   }
   if (!context) return;
-  if (!returningWindows.has(windowId)) {
+  if (!returningWindow(windowId)) {
     if (context.tabs.length) return;
     waitForWindow(windowId, contextId);
   }
-  const watch = returningWindows.get(windowId);
+  const watch = returningWindow(windowId);
   const {ended} = watch;
   const {snapshot, browserTabs} = await capture(context, windowId, {isAuto: true});
   snapshot.tabs = markAutoSaved(snapshot.tabs, [...context.tabs, ...(watch.emptied?.tabs ?? [])], userSavedIds(items));
@@ -330,7 +341,7 @@ async function saveReturnedWindow(windowId, contextId) {
   if (!watch.owner && context.tabs.length) {
     // The saved tabs came from another window of the context, or from a save without this window. They stay, and an
     // auto-save adds this window's.
-    returningWindows.delete(windowId);
+    endWindowWait(windowId);
     noteWindowChange(windowId);
     return;
   }
@@ -363,7 +374,7 @@ async function saveReturnedWindow(windowId, contextId) {
     watch.emptied = null;
   }
   if (!ended) return;
-  returningWindows.delete(windowId);
+  endWindowWait(windowId);
   noteWindowChange(windowId);
   // An empty context waits for its next page.
   if (browserTabs.length && !snapshot.tabs.length) await saveReturnedWindow(windowId, contextId);
@@ -394,8 +405,8 @@ async function saveReturnedBranches() {
     for (const {id} of windows) {
       const inWindow = await openTabNodeIds(new Set([id]));
       if (!emptied.branch.some(tabId => inWindow.has(tabId))) continue;
-      if (!returningWindows.has(id)) waitForWindow(id, context.id, true);
-      returningWindows.get(id).unopened = unopenedTabs(emptied);
+      if (!returningWindow(id)) waitForWindow(id, context.id, true);
+      returningWindow(id).unopened = unopenedTabs(emptied);
     }
   }
 }
@@ -410,7 +421,7 @@ function withEmptiedTabs(tabs, emptied, gone) {
 
 async function saveReturnedContexts() {
   const empty = Object.values(await contexts()).some(context => !context.tabs.length);
-  if (!empty && !returningWindows.size) return;
+  if (!empty && !hasReturningWindows()) return;
   for (const {id, contextId} of await openWindows()) {
     // A window can close at any moment. The others are still saved.
     await saveReturnedWindow(id, contextId).catch(reportUnlessGone("saveReturnedContexts: a window"));
@@ -422,7 +433,7 @@ async function saveReturnedContexts() {
 let returnedCheckQueued = false;
 
 function checkReturnedContexts() {
-  if (returnedCheckQueued || !returningWindows.size) return;
+  if (returnedCheckQueued || !hasReturningWindows()) return;
   returnedCheckQueued = true;
   void serialize(() => {
     returnedCheckQueued = false;
@@ -442,7 +453,7 @@ function noteReturnedTabClosed(windowId, id) {
       return forgetUnopenedTabs(ids);
     }).catch(reportUnlessGone("noteReturnedTabClosed"));
   }
-  const watch = returningWindows.get(windowId);
+  const watch = returningWindow(windowId);
   if (!watch) return;
   watch.closed.add(id);
   checkReturnedContexts();

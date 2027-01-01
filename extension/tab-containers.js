@@ -4,8 +4,8 @@
 // tab's container is fixed when the tab opens, so changing it means opening the page again in a new tab.
 
 const NO_CONTAINER = "firefox-default";
-// windowId -> how many saved tabs opened there without their container, because it was deleted in Firefox.
-const lostContainers = new Map();
+// How many saved tabs opened in a window without their container, because it was deleted in Firefox, is in the window's
+// record (window-records.js), as `lostContainers`.
 
 async function containerIds() {
   return new Set([NO_CONTAINER, ...(await browser.contextualIdentities.query({})).map(item => item.cookieStoreId)]);
@@ -27,7 +27,8 @@ async function createInContainer(options) {
     const {cookieStoreId: _, ...rest} = options;
     const tab = await browser.tabs.create(rest);
     rememberAddress(tab.id, options.url);
-    lostContainers.set(options.windowId, (lostContainers.get(options.windowId) ?? 0) + 1);
+    const record = windowRecord(options.windowId);
+    record.lostContainers = (record.lostContainers ?? 0) + 1;
     browser.runtime
       .sendMessage(/** @satisfies {Broadcast} */ ({containersLost: options.windowId}))
       .catch(reportUnlessGone("createInContainer: tell the pages"));
@@ -38,8 +39,9 @@ async function createInContainer(options) {
 // How many tabs lost their container since the last call.
 /** @param {number} windowId */
 function takeLostContainers(windowId) {
-  const tabs = lostContainers.get(windowId) ?? 0;
-  lostContainers.delete(windowId);
+  const record = knownWindow(windowId);
+  const tabs = record?.lostContainers ?? 0;
+  if (record) record.lostContainers = undefined;
   return {tabs};
 }
 

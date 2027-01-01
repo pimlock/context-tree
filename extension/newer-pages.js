@@ -9,19 +9,17 @@
 // restart and when Firefox brings the window back, unlike its names (NAMES_KEY), of which every save by the user gives it a new
 // one. A window that comes back twice, or in an older state after a crash, has the same `id`, and then nothing is asked. They
 // say nothing about the user, as Firefox keeps them also when the add-on is removed.
+// The window's record (window-records.js) has the value too, as `pageOrigin`.
 const ORIGIN_KEY = "pageOrigin";
-// Window ID -> that value.
-const pageOrigins = new Map();
-browser.windows.onRemoved.addListener(windowId => pageOrigins.delete(windowId));
 
 async function originOf(windowId) {
-  if (!pageOrigins.has(windowId)) {
+  if (!knownWindow(windowId)?.pageOrigin) {
     const stored = await browser.sessions
       .getWindowValue(windowId, ORIGIN_KEY)
       .catch(reportUnlessGone("originOf", null));
-    if (stored) pageOrigins.set(windowId, stored);
+    if (stored) windowRecord(windowId).pageOrigin = stored;
   }
-  return pageOrigins.get(windowId) ?? null;
+  return knownWindow(windowId)?.pageOrigin ?? null;
 }
 
 // The same for the current window, which gets one. `isSaved`: the user has just saved it. Null if Firefox doesn't store it,
@@ -36,7 +34,7 @@ async function currentOrigin(windowId, isSaved = false) {
     if (!isGoneError(error)) reportFailure("currentOrigin", error);
     return known;
   }
-  pageOrigins.set(windowId, origin);
+  windowRecord(windowId).pageOrigin = origin;
   return origin;
 }
 
@@ -101,8 +99,8 @@ async function takeUnkeptPages(contextId, tree, {pages}) {
 
 // The context's other windows that are current. There is one at most.
 function currentWindowsBeside(windowId, contextId) {
-  return [...savedWindows].flatMap(([id, window]) =>
-    id !== windowId && window.contextId === contextId && window.isCurrent ? [id] : [],
+  return [...windowRecords].flatMap(([id, {saved}]) =>
+    id !== windowId && saved?.contextId === contextId && saved.isCurrent ? [id] : [],
   );
 }
 
@@ -110,7 +108,7 @@ function currentWindowsBeside(windowId, contextId) {
 // save looks at their tabs, before the user goes on there (`takeFirstLook`).
 function makeOlder(windowIds) {
   for (const id of windowIds) {
-    if (savedWindows.has(id)) savedWindows.get(id).isCurrent = false;
+    if (savedWindow(id)) savedWindow(id).isCurrent = false;
     noteWindowChange(id);
   }
 }
@@ -135,9 +133,9 @@ async function isNewerPage(saved, node, origin) {
 // pages that nobody knows the age of. A page that another window of the context shows is no loss. Reads and changes nothing.
 async function newerPages(windowId, context) {
   const none = {pages: [], isUnsure: false};
-  if (!context?.tabs?.length || returningWindows.has(windowId)) return none;
+  if (!context?.tabs?.length || returningWindow(windowId)) return none;
   // After a crash, a window counts as older until its pages have loaded, although it can be the current one.
-  if (savedWindows.get(windowId)?.isUndecided || !(await isOlderWindow(windowId, context))) return none;
+  if (savedWindow(windowId)?.isUndecided || !(await isOlderWindow(windowId, context))) return none;
   const tree = new Map(withKnownAddresses(await windowTree(windowId, false, false)).map(node => [node.id, node]));
   const elsewhere = await tabsOf(await otherWindows(windowId, context.id));
   const origin = await originOf(windowId);
@@ -171,7 +169,7 @@ async function parkingLoss(windowId, context) {
  * @param {{drops?: string[], replaces?: string[], keeps?: boolean}} [agreed]
  */
 async function checkParkingLoss(windowId, context, {drops, replaces = [], keeps = false} = {}) {
-  if (keeps && context?.tabs?.length && !returningWindows.has(windowId)) {
+  if (keeps && context?.tabs?.length && !returningWindow(windowId)) {
     if (!(await isCurrentWindow(windowId, context))) {
       const tabs = new Set((await tabsParkingDrops(windowId, context)).map(({id}) => id));
       const {pages} = await newerPages(windowId, context);

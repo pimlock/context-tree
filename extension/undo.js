@@ -321,7 +321,7 @@ async function undoClosedBranch(record) {
       await saveContext({...rest, tabs, ...(groups.length && {groups}), savedAt: new Date().toISOString()});
     }
     if (emptied) {
-      const watch = returningWindows.get(windowId);
+      const watch = returningWindow(windowId);
       if (watch) watch.unopened = unopenedTabs(emptied);
       await forgetEmptiedContext(emptied);
     }

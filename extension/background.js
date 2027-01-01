@@ -23,7 +23,6 @@ let nativePort;
 let nativeConnection;
 let bridgeConnected = false;
 const openingTimes = new Map();
-const activeTabs = new Map();
 // Windows that stayed open after a park saved their tabs: window ID -> context name. The palette shows the notice the
 // next time it opens in that window.
 const stillOpenNotices = new Map();
@@ -215,7 +214,7 @@ async function gatherBranches(windowId, ids) {
 
 // Tabs whose place in the tree changed without a command of Context Tree: pinned or unpinned in Firefox, or stored below
 // a tab that left its place, usually because it closed. Window ID -> their native IDs, and the IDs of the tabs that left.
-// Many of them wait for one check.
+// Many of them wait for one check, which takes them out, so they are not in the windows' records (window-records.js).
 const strays = new Map();
 
 /** @param {number} windowId @param {{tabId?: number, leftId?: string}} stray */
@@ -667,7 +666,7 @@ async function liveContext(windowId) {
  */
 async function capture(context, windowId, {isAuto = false, keep = null} = {}) {
   // An older window can lack names and notes that the context has.
-  if (context.tabs?.length && !isAuto && !returningWindows.has(windowId)) {
+  if (context.tabs?.length && !isAuto && !returningWindow(windowId)) {
     if (!(await isCurrentWindow(windowId, context))) await keepNewerEdits(windowId, context, {keepsText: true});
   }
   const {tree, live} = await liveContext(windowId);
@@ -2273,8 +2272,8 @@ browser.tabs.onCreated.addListener(tab => {
   if (tab.incognito || isReopenedUnloaded(tab)) return;
   const now = Date.now();
   const opening = new Set([...openingTimes].flatMap(([id, time]) => (now - time < TOGETHER_MS ? [id] : [])));
-  const previousTabId = tab.previousTabId ?? activeTabs.get(tab.windowId);
-  if (tab.active) activeTabs.set(tab.windowId, tab.id);
+  const previousTabId = tab.previousTabId ?? knownWindow(tab.windowId)?.activeTabId;
+  if (tab.active) windowRecord(tab.windowId).activeTabId = tab.id;
   openingTimes.set(tab.id, Date.now());
   const openedBefore = id => id < tab.id && !opening.has(id);
   readNewTabNode(tab, openedBefore);
@@ -2378,7 +2377,7 @@ function recordTabUse(windowId, tabId, lastUsedAt = Date.now()) {
 
 // The tab being left was viewed until now, so it is recorded too, right before the one that is shown.
 browser.tabs.onActivated.addListener(({windowId, tabId, previousTabId}) => {
-  activeTabs.set(windowId, tabId);
+  windowRecord(windowId).activeTabId = tabId;
   const now = Date.now();
   if (previousTabId !== undefined) recordTabUse(windowId, previousTabId, now - 1);
   recordTabUse(windowId, tabId, now);
@@ -2395,24 +2394,22 @@ browser.commands.onCommand.addListener((command, tab) => {
 });
 
 browser.windows.onRemoved.addListener(forgetWindowTabNodes);
-browser.windows.onRemoved.addListener(windowId => activeTabs.delete(windowId));
 browser.windows.onRemoved.addListener(windowId => stillOpenNotices.delete(windowId));
-browser.windows.onRemoved.addListener(windowId => lostContainers.delete(windowId));
-browser.windows.onRemoved.addListener(windowId => returningWindows.delete(windowId));
 browser.tabs.onUpdated.addListener(
   (_tabId, changes, tab) => {
     // Only its icon tells that a page failed to load, and that its title is Firefox's.
     const loads = changes.url || changes.title || changes.favIconUrl || changes.status === "complete";
     const better = loads || changes.groupId !== undefined;
-    if (better && returningWindows.has(tab.windowId)) checkReturnedContexts();
+    if (better && returningWindow(tab.windowId)) checkReturnedContexts();
   },
   {properties: ["favIconUrl", "groupId", "status", "title", "url"]},
 );
 browser.tabGroups.onUpdated.addListener(({windowId}) => {
-  if (returningWindows.has(windowId)) checkReturnedContexts();
+  if (returningWindow(windowId)) checkReturnedContexts();
 });
 browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
-  if (activeTabs.get(windowId) === tabId) activeTabs.delete(windowId);
+  const record = knownWindow(windowId);
+  if (record?.activeTabId === tabId) record.activeTabId = undefined;
   removedTabIds.add(tabId);
   const node = closingTabNode(tabId);
   if (!isWindowClosing) rememberClosedPlace(windowId, tabId, node);
@@ -2481,7 +2478,8 @@ void browser.tabs
   })
   .catch(reportUnlessGone("start: note the tab groups"));
 browser.tabs.onDetached.addListener((tabId, info) => {
-  if (info && activeTabs.get(info.oldWindowId) === tabId) activeTabs.delete(info.oldWindowId);
+  const record = info && knownWindow(info.oldWindowId);
+  if (record?.activeTabId === tabId) record.activeTabId = undefined;
   startTabNodeMove(tabId, info.oldWindowId);
 });
 
@@ -2658,7 +2656,8 @@ void browser.tabs
   .query({active: true})
   .then(tabs => {
     for (const tab of tabs) {
-      if (!tab.incognito && !activeTabs.has(tab.windowId)) activeTabs.set(tab.windowId, tab.id);
+      if (!tab.incognito && knownWindow(tab.windowId)?.activeTabId === undefined)
+        windowRecord(tab.windowId).activeTabId = tab.id;
     }
   })
   .catch(reportUnlessGone("start: note the active tabs"));

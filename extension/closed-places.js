@@ -15,6 +15,7 @@ const CLOSED_PLACE_LIMIT = 1000;
 // Window ID -> {open, order, closed, moved}. `open` has {tabId, pinned} for each open tab, in order. `order` has the same, as of
 // the last settleOrder, and between them {id, pinned, isGrouped, parentGroupId, node} for each closed tab. `closed` has
 // the closed ones by their stable IDs, oldest first. `moved` has the native IDs of tabs that moved since settleOrder.
+// Not in the windows' records (window-records.js): the windows are gone through in the order that they were noted in here.
 const closedPlaces = new Map();
 
 // Takes over the order of the window's open tabs.
@@ -77,7 +78,10 @@ function keptInOrder(tabs, size) {
 
 async function askTabOrder(windowId) {
   try {
-    noteTabOrder(windowId, await browser.tabs.query({windowId}));
+    const tabs = await browser.tabs.query({windowId});
+    // Firefox lists no tabs for a window that is gone, and fails only when it is asked for the window itself.
+    if (!tabs.length) await browser.windows.get(windowId);
+    noteTabOrder(windowId, tabs);
   } catch (error) {
     if (!isGoneError(error)) reportFailure("askTabOrder", error);
     // The window is gone.
