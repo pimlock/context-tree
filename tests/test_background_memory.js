@@ -512,8 +512,8 @@ const SAVED = {
 const EMPTY = {work: {id: "work", name: "Work", tabs: []}, trip: {id: "trip", name: "Trip", tabs: []}};
 
 // Does `act` while the window of the context "work" closes at call number `moment`: before Firefox answers it, or right
-// `after` the answer, so that what follows meets the closed window first. Returns what is left by the window's ID once
-// the timers have run, or null when `act` made fewer calls.
+// `after` the answer, so that what follows meets the closed window first, as it does after a wait that is no call to
+// Firefox. Returns what is left by the window's ID once the timers have run, or null when `act` made fewer calls.
 async function leftAfterClose(act, moment, after) {
   const contexts = structuredClone(act.isEmpty ? EMPTY : SAVED);
   const firefox = createFirefox({contexts, live: act.isEmpty ? [] : ["work", "trip"]});

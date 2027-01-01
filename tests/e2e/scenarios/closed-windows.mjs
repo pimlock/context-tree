@@ -80,6 +80,26 @@ export default async function closedWindows(ctx) {
     await until(`the window closes in ${name}`, async () => (await inBackground(() => globalThis.closedAt)) === name);
   };
   const closed = {};
+  // A window with two pages that is a context's, and saved.
+  const contextIds = new Map();
+  const openContext = async name => {
+    const id = await page.evaluate(
+      async urls => (await browser.windows.create({url: urls, focused: false})).id,
+      [ctx.pageUrl(`${name} A`), ctx.pageUrl(`${name} B`)],
+    );
+    await until("the pages load", () =>
+      page.evaluate(async windowId => {
+        const tabs = await browser.tabs.query({windowId});
+        return tabs.length === 2 && tabs.every(tab => tab.status === "complete" && tab.url !== "about:blank");
+      }, id),
+    );
+    const context = await ctx.call(page, "context.bind", {windowId: id, name: `Closes when ${name}`});
+    contextIds.set(id, context.id);
+    // The save that follows is over.
+    await until("the window is saved", async () => !(await inBackground(keptFor, id)).includes("changedWindows"));
+    await ctx.settle(700);
+    return id;
+  };
 
   // Two empty contexts in their windows. The first one gets a page, so the background saves the windows of empty contexts
   // one after the other. The second one closes when it is at the first.
@@ -111,25 +131,38 @@ export default async function closedWindows(ctx) {
     "an auto-save brings its list of closed tabs up to date": "updateClosedByUser",
   };
   for (const [when, name] of Object.entries(steps)) {
-    const id = await page.evaluate(
-      async urls => (await browser.windows.create({url: urls, focused: false})).id,
-      [ctx.pageUrl(`${name} A`), ctx.pageUrl(`${name} B`)],
-    );
-    await until("the pages load", () =>
-      page.evaluate(async windowId => {
-        const tabs = await browser.tabs.query({windowId});
-        return tabs.length === 2 && tabs.every(tab => tab.status === "complete" && tab.url !== "about:blank");
-      }, id),
-    );
-    const context = await ctx.call(page, "context.bind", {windowId: id, name: `Closes in ${name}`});
-    // The save that follows is over.
-    await until("the window is saved", async () => !(await inBackground(keptFor, id)).includes("changedWindows"));
-    await ctx.settle(700);
-    await inBackground(closeAt, name, id, name === "storeContexts" ? context.id : id);
+    const id = await openContext(name);
+    await inBackground(closeAt, name, id, name === "storeContexts" ? contextIds.get(id) : id);
     await page.evaluate(windowId => browser.tabs.create({windowId, active: false}), id);
     await closedBy(name);
     assert.equal(await isOpen(id), false);
     closed[`${when} (${name})`] = id;
+  }
+
+  // The user's own ways of closing a window of a context that go through its tabs: the last tabs close, or the last tab
+  // moves to another window. The background hears of the tabs first, and is still at work for them when the window goes.
+  const ways = {
+    "its tabs close": windowId =>
+      page.evaluate(
+        async id => browser.tabs.remove((await browser.tabs.query({windowId: id})).map(tab => tab.id)),
+        windowId,
+      ),
+    "its last tab moves to another window": windowId =>
+      page.evaluate(
+        async (id, to) => {
+          const [kept, ...others] = await browser.tabs.query({windowId: id});
+          await browser.tabs.remove(others.map(tab => tab.id));
+          await browser.tabs.move(kept.id, {windowId: to, index: -1});
+        },
+        windowId,
+        first.windowId,
+      ),
+  };
+  for (const [when, close] of Object.entries(ways)) {
+    const id = await openContext(when);
+    await close(id);
+    await until("the window closes", async () => !(await isOpen(id)));
+    closed[when] = id;
   }
 
   // What was under way has ended, and so has the wait of the first window, ten seconds after its page came.
