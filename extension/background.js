@@ -721,34 +721,56 @@ async function contextTabTree({contextId, windowId}, persist = true) {
   };
 }
 
-// Every saved context as the sidebar and the palette list it: where it is open, how many tabs it has, and what parking or
-// archiving it would lose.
+// Every saved context as the palette lists it: where it is open, how many tabs it has, and what parking or archiving it
+// would lose. With `others: "brief"`, as a sidebar shows them: only the context of the window that asks comes with all of
+// that, but without the number of its tabs, which that window shows itself. Every other one comes as a list to pick one
+// from shows it (ContextChoice): nothing goes through its saved tabs or asks what its window would lose, and only the
+// windows of those that are open are asked for their tabs, to count them.
+/**
+ * @overload
+ * @param {MethodParams<"context.list"> & VariantParams<"context.list">} params
+ * @returns {Promise<VariantResult<"context.list">>}
+ */
+/**
+ * @overload
+ * @param {MethodParams<"context.list">} params
+ * @returns {Promise<ContextRow[]>}
+ */
 /** @param {MethodParams<"context.list">} params */
 async function contextRows(params) {
-  const [windows, items, usage, openTabs] = await Promise.all([
+  const isBrief = params.others === "brief";
+  const [windows, items, usage, allTabs] = await Promise.all([
     openWindows(),
     contexts(),
     usageFor(CONTEXT_USAGE_KEY),
-    browser.tabs.query({}),
+    isBrief ? null : browser.tabs.query({}),
   ]);
+  // Of several windows with the same context, the one that asks counts.
+  const inOrder = [...windows.filter(win => win.id === params.windowId), ...windows];
+  const windowOf = id => inOrder.find(win => win.contextId === id)?.id ?? null;
+  const isWhole = windowId => !isBrief || (windowId !== null && windowId === params.windowId);
+  const counted = windows.filter(({id, contextId}) => contextId && windowOf(contextId) === id && !isWhole(id));
+  // One of them can have closed since.
+  const tabsOfWindow = ({id}) => browser.tabs.query({windowId: id}).catch(reportUnlessGone("contextRows", []));
+  const openTabs = allTabs ?? (await Promise.all(counted.map(tabsOfWindow))).flat();
   // An open context counts the tabs in its window, as its preview lists them; a parked one its saved tabs.
   const liveCount = id => openTabs.filter(tab => tab.windowId === id && !removedTabIds.has(tab.id)).length;
-  // Of several windows with the same context, the one that asks counts.
-  const asking = windows.filter(win => win.id === params.windowId);
   return await Promise.all(
-    Object.values(items).map(async ({tabs, ...context}) => {
-      const windowId = [...asking, ...windows].find(win => win.contextId === context.id)?.id ?? null;
+    Object.values(items).map(async saved => {
+      const {tabs, ...context} = saved;
+      const windowId = windowOf(context.id);
+      const count = () => (windowId === null ? tabs.length : liveCount(windowId));
+      const listed = {note: context.note ?? "", windowId, lastUsedAt: usage[context.id] ?? latestTabUse(saved)};
+      if (!isWhole(windowId)) return {id: context.id, name: context.name, ...listed, tabs: count()};
       return {
         ...context,
-        note: context.note ?? "",
-        tabs: windowId === null ? tabs.length : liveCount(windowId),
-        windowId,
-        older: windowId !== null && (await isOlderWindow(windowId, {...context, tabs})),
+        ...listed,
+        ...(!isBrief && {tabs: count()}),
+        older: windowId !== null && (await isOlderWindow(windowId, saved)),
         ...(windowId === null
           ? {drops: [], newerPages: [], mayReplacePages: false}
-          : await parkingLoss(windowId, {...context, tabs})),
-        archive: await archivePlan(windows, {...context, tabs}, params.windowId),
-        lastUsedAt: usage[context.id] ?? tabs.reduce((latest, tab) => Math.max(latest, tab.lastUsedAt ?? 0), 0),
+          : await parkingLoss(windowId, saved)),
+        archive: await archivePlan(windows, saved, params.windowId),
       };
     }),
   );

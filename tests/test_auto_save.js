@@ -5351,3 +5351,78 @@ test("an auto-save that fails with Firefox's message for a broken storage is rep
     ["saveChangedWindows: Error: An unexpected error occurred"],
   );
 });
+
+// ---------- What a sidebar asks of the contexts ----------
+
+const CHOICE = ["id", "name", "note", "tabs", "windowId", "lastUsedAt"];
+// The list that a sidebar asks for (`others: "brief"`) says of its window's context what the whole list says, but the
+// number of its tabs, and of every other context only what "Move to…" shows. Returns the row of the window's context.
+async function sameAsWhole(h, windowId, what) {
+  const whole = (await h.request("context.list", {windowId})).result;
+  const brief = (await h.request("context.list", {windowId, others: "brief"})).result;
+  const isOwn = row => row.windowId !== null && row.windowId === windowId;
+  const expected = whole.map(row => {
+    const {tabs: _, ...own} = row;
+    return isOwn(row) ? own : Object.fromEntries(CHOICE.map(key => [key, row[key]]));
+  });
+  assert.deepEqual(brief, expected, what);
+  return brief.find(isOwn);
+}
+
+test("a sidebar gets for its window what the whole list says it would lose: tabs, newer pages, and pages of unknown age", async () => {
+  for (const wait of [0, 700]) {
+    const {h, older, later} = await olderWithout();
+    await pass(h, wait);
+    const own = await sameAsWhole(h, older, `lost tabs, after ${wait} ms`);
+    assert.deepEqual([own.older, own.drops], [true, [{id: later, title: "Later"}]]);
+    const home = await sameAsWhole(h, windowOf(h, "home"), "the other window");
+    assert.deepEqual([home.id, home.older, home.drops], ["home", false, []]);
+  }
+  const {h, older} = await olderPages(async (at, windowId) => {
+    await goesOn(at, windowId, "a");
+    await open(at, page("later"), {windowId, title: "Later"});
+  });
+  await pass(h, 700);
+  const own = await sameAsWhole(h, older, "newer pages");
+  assert.deepEqual([own.newerPages, own.drops.length, own.mayReplacePages], [[{id: "a", title: "a later"}], 1, false]);
+  await changeStored(h, work => {
+    for (const node of work.tabs) delete node.pageFrom;
+  });
+  assert.equal((await sameAsWhole(h, older, "pages of unknown age")).mayReplacePages, true);
+});
+
+test("a sidebar gets for each window of a context what the whole list says archiving would do", async () => {
+  const {h, older, newer} = await twoWindows();
+  for (const windowId of [older, newer]) {
+    const own = await sameAsWhole(h, windowId, windowId === older ? "the older window" : "the newer one");
+    assert.deepEqual(own.archive, {windows: 2, windowId: newer, drops: [], newerPages: [], mayReplacePages: false});
+    assert.equal(own.older, windowId === older);
+  }
+  const brief = (await h.request("context.list", {windowId: older, others: "brief"})).result;
+  assert.deepEqual(
+    brief.map(row => [row.id, row.windowId, row.tabs]),
+    [
+      ["work", older, undefined],
+      ["home", windowOf(h, "home"), 1],
+    ],
+    "the context is listed once, for the window that asks, and the other one with the tabs of its window",
+  );
+});
+
+test("a sidebar of a window without a context, and a page that names no window, get every context as a choice", async () => {
+  const contexts = {
+    work: {id: "work", name: "Work", note: "Plan", tabs: tree().map(node => ({...node, lastUsedAt: 5}))},
+    home: {id: "home", name: "Home", tabs: [tab("h", null, {active: true})]},
+  };
+  const h = await settled(setup({contexts}));
+  const unnamed = [...h.firefox.windows.values()].find(win => !win.contextId).id;
+  await open(h, page("more"));
+  const choices = [
+    {id: "work", name: "Work", note: "Plan", tabs: 6, windowId: windowOf(h), lastUsedAt: 5},
+    {id: "home", name: "Home", note: "", tabs: 1, windowId: null, lastUsedAt: 0},
+  ];
+  for (const windowId of [unnamed, undefined, null, 999]) {
+    assert.deepEqual((await sameAsWhole(h, windowId, `asked by ${windowId}`)) ?? null, null);
+    assert.deepEqual((await h.request("context.list", {windowId, others: "brief"})).result, choices);
+  }
+});

@@ -13,6 +13,10 @@
 // What contexts() returns is frozen. A caller builds a new context and hands it to saveContext or storeContexts, which
 // keep a copy of their own. Changing a context in place throws, in every script, as they are all in strict mode.
 //
+// What a list of all contexts says of each one from its tabs is worked out once, where the context is frozen
+// (frozenContext), and kept for that frozen object: latestTabUse. Such a context never changes, so what is kept for it
+// can't differ from it, and a write or a start puts another object in its place, with its own.
+//
 // Writes: one write is one storage.local.set call, with the index and the keys of other modules (`others`) that must
 // change together with the contexts. Such a call stores all of its keys or none: Firefox makes it in one IndexedDB
 // transaction (ExtensionStorageLocalIDB.set in toolkit/components/extensions/ExtensionStorageIDB.sys.mjs), or, where it
@@ -58,6 +62,8 @@ let contextsLoading;
 let contextsFailure;
 /** The writes, one after the other. @type {Promise<void>} */
 let contextWrites = Promise.resolve();
+/** A context in memory -> when one of its tabs was last used (latestTabUse). @type {WeakMap<SavedContext, number>} */
+const latestTabUses = new WeakMap();
 
 /** @param {string} id */
 const contextKey = id => CONTEXT_KEY_PREFIX + id;
@@ -76,6 +82,31 @@ function frozenDeep(value) {
   if (!value || typeof value !== "object") return value;
   for (const item of Object.values(value)) frozenDeep(item);
   return Object.freeze(value);
+}
+
+/** @param {SavedTab[]} tabs */
+const latestUseOf = tabs => tabs.reduce((latest, tab) => Math.max(latest, tab?.lastUsedAt ?? 0), 0);
+
+/**
+ * The context as the memory keeps it: frozen, and with what latestTabUse says of it, which takes one more pass over
+ * its tabs here, where freezing them takes one already.
+ * @param {SavedContext} context
+ * @returns {SavedContext}
+ */
+function frozenContext(context) {
+  const frozen = frozenDeep(context);
+  latestTabUses.set(frozen, latestUseOf(frozen.tabs));
+  return frozen;
+}
+
+/**
+ * When a tab of the context was last used, in milliseconds, or 0. For a context as contexts() gives it, this goes
+ * through no tab: a list of all contexts asks it for each one.
+ * @param {SavedContext} context
+ * @returns {number}
+ */
+function latestTabUse(context) {
+  return latestTabUses.get(context) ?? latestUseOf(context.tabs);
 }
 
 /** The context without what an earlier version could save wrongly in its tree. @param {SavedContext} context */
@@ -354,7 +385,8 @@ async function loadContexts() {
     reportFailure("start: tidy the index of the saved contexts", error);
     return index;
   });
-  storedContexts = frozenDeep(items);
+  for (const context of Object.values(items)) frozenContext(context);
+  storedContexts = Object.freeze(items);
   contextIndex = index;
   leftContextKeys = new Set(index.removed);
 }
@@ -432,7 +464,7 @@ function storeContexts({saved = [], removed = [], others = {}}) {
       if (typeof context?.id !== "string" || !context.id) throw new TypeError("A saved context needs an ID.");
       // The next start would take it out of the index.
       if (!isContext(context)) throw new TypeError("A saved context needs a list of tabs.");
-      const stored = frozenDeep(structuredClone(settledContext(context)));
+      const stored = frozenContext(structuredClone(settledContext(context)));
       // As a key of its own, also for an ID such as "__proto__", which an assignment would not store as one.
       Object.defineProperty(next, stored.id, {value: stored, enumerable: true, writable: true, configurable: true});
       values[contextKey(stored.id)] = stored;

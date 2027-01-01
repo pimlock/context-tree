@@ -509,7 +509,10 @@ test("what a page asks for when it opens keeps its type where a refused answer i
   const {status, output} = check("--extension", extension, "sidebar", "contexts");
   assert.equal(status, 1, output);
   assert.match(output, /^sidebar: 3 errors in \d+ scripts$/m);
-  assert.match(output, /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeA' does not exist on type 'ContextRow'/);
+  assert.match(
+    output,
+    /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeA' does not exist on type 'BriefContextRow'/,
+  );
   assert.match(output, /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeB' does not exist on type 'ShownTreeTab'/);
   assert.match(output, /sidebar\.js\(\d+,\d+\): error TS2339: Property 'nopeC' does not exist on type 'GroupRecord'/);
   assert.match(output, /^contexts: 1 error in \d+ scripts$/m);

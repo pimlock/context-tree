@@ -2608,6 +2608,51 @@ for (const kind of ["park", "archive"]) {
   });
 }
 
+test("the sidebar asks for the other contexts as a list to pick from, and shows all it did before from that", async () => {
+  // What the background answers then: the window's own context without a number of tabs, the others with little else.
+  const contexts = [
+    {id: "parked", name: "Garden", note: "", windowId: null, tabs: 12, lastUsedAt: 10},
+    {id: "work", name: "Work", note: "Plan", windowId: 7, lastUsedAt: 99, older: true, drops: [], newerPages: []},
+    {id: "open", name: "Trip", note: "By train", windowId: 8, tabs: 3, lastUsedAt: 20},
+  ];
+  const page = sidebar({
+    contexts,
+    stored: {"askBeforeParking.v1": false},
+    replies: {
+      "context.park": ({drops = []}) => {
+        Object.assign(contexts[1], {drops: lostTabs(1), mayReplacePages: false});
+        if (!drops.length) throw Object.assign(new Error("1"), {code: "savedTabsNotOpen", params: ["1"]});
+        return {saved: true};
+      },
+    },
+  });
+  const get = id => page.document.getElementById(id);
+  const {dialog, answer} = parkDialog(page);
+  get("move-dialog").showModal = () => {};
+  page.run("windowId = 7");
+  await page.run("render()");
+  assert.equal(get("context-name").textContent, "Work");
+  assert.equal(page.run("savedContextNote"), "Plan");
+  assert.equal(get("older-window").hidden, false);
+  page.run('showMoveDialog([{id: "t1"}])');
+  assert.deepEqual(
+    get("move-context").children.map(option => option.children.map(child => child.textContent).join("|")),
+    ["|Trip|3 tabs|By train", "|Garden|Saved · 12 tabs"],
+    "the other contexts, the open one first, each with its tabs",
+  );
+  // The background finds a tab to lose that the sidebar did not know, and the sidebar asks what would go.
+  const parking = page.run("saveContext(true)");
+  await settle();
+  await settle();
+  assert.equal(dialog.open, true);
+  assert.match(get("park-loss").textContent, /^1 saved tab isn't open in this window\./);
+  await answer("park");
+  await parking;
+  const asked = page.messages.filter(message => message.method === "context.list");
+  assert.equal(asked.length, 3, "for the first refresh, for what would go, and for the refresh after parking");
+  for (const {params} of asked) assert.deepEqual({...params}, {windowId: 7, others: "brief"});
+});
+
 for (const kind of ["archive", "park"]) {
   test(`a press or click that answered the ${kind} question doesn't answer it when it is asked again (#515)`, async () => {
     const contexts = [{id: "work", windowId: 7, name: "Work", drops: []}];

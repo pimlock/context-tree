@@ -752,7 +752,7 @@ function openMissingTabs(dialog, from = windowId) {
 
 // The background found more to lose than this page knew. Returns whether it knows them now.
 async function refreshLoss(plan = () => savedContextLoss) {
-  const contexts = await call("context.list").catch(() => []);
+  const contexts = await call("context.list", {others: "brief"}).catch(() => []);
   const current = contexts.find(context => context.windowId === windowId);
   savedContextLoss = parkLoss(current ?? {});
   savedContextArchive = current?.archive ?? null;
@@ -2945,7 +2945,8 @@ async function render() {
     });
   const [tree, contexts, groups] = await Promise.all([
     unlessRefused(call("tree.get", {appearance: true})),
-    unlessRefused(call("context.list")),
+    // Of the other contexts, this window shows only what "Move to…" lists.
+    unlessRefused(call("context.list", {others: "brief"})),
     unlessRefused(call("group.list")),
   ]);
   if (revision !== viewRevision) return;
