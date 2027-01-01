@@ -361,6 +361,8 @@ async function placeReopenedTabs() {
   const live = (await openWindows()).find(win =>
     undo.contextId ? win.contextId === undo.contextId : win.id === undo.windowId,
   );
+  // In a window that a page keeps from closing, they are placed once it has its groups back (waitForClose).
+  if (live && slowCloses.has(live.id)) return;
   if (!live) {
     // The branch's tabs are back in another window, for example the one Firefox's Reopen Closed Window opened.
     const open = await openTabNodeIds();

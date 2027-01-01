@@ -185,7 +185,8 @@ async function placeClosedTabs() {
   if (![...closedPlaces.values()].some(({closed}) => closed.size)) return;
   const open = await openTabNodeIds();
   for (const [windowId, {closed}] of [...closedPlaces]) {
-    if (![...closed.keys()].some(id => open.has(id))) continue;
+    // In a window that a page keeps from closing, they are placed once it has its groups back (waitForClose).
+    if (slowCloses.has(windowId) || ![...closed.keys()].some(id => open.has(id))) continue;
     const tree = await windowTree(windowId).catch(reportUnlessGone("placeClosedTabs", null));
     if (!tree) continue;
     const ids = new Map(tree.map(node => [node.tabId, node.id]));

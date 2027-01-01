@@ -237,7 +237,8 @@ async function forgetClosedGroupTabs(ids) {
 async function regroupReopenedTabs() {
   const stored = await closedGroups();
   if (!stored.length) return;
-  // A window that a page keeps from closing still has the tabs that left their groups for the close (waitForClose).
+  // A window that a page keeps from closing still has the tabs that left their groups for the close. A tab that was
+  // reopened there joins its group once the window has its groups back (waitForClose).
   const isOpen = tab => !tab.incognito && !removedTabIds.has(tab.id) && !slowCloses.has(tab.windowId);
   const tabs = (await browser.tabs.query({})).filter(isOpen);
   const nodes = await readTabNodes(tabs);

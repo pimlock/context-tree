@@ -810,8 +810,9 @@ async function rejectForAccess(record) {
 }
 
 // Approving in Firefox runs the batch at once, whether or not its client is still waiting.
-async function approveApiAction(id) {
-  await afterSlowCloses();
+/** @param {string} id @param {QueueTurn} [turn] that of the job, which waits while a window waits to close */
+async function approveApiAction(id, turn) {
+  await afterSlowCloses(turn);
   const record = await apiAction(id);
   invariant(record && record.state === "pending", "cannotApprove");
   invariant(actionState(record) === "pending", "requestExpired");
@@ -1001,8 +1002,8 @@ async function cancelForDisconnect(ticket) {
 // `acts`: the work changes windows or contexts, so it starts only when no window waits for the answer to a page's leave
 // prompt (afterSlowCloses).
 function queued(ticket, work, acts = false) {
-  return serialize(async () => {
-    if (acts) await afterSlowCloses();
+  return serialize(async turn => {
+    if (acts) await afterSlowCloses(turn);
     invariant(!ticket?.cancelled, "apiRequestCancelled");
     return work();
   });
@@ -1301,7 +1302,7 @@ async function changeApiSettings(message, save) {
 
 async function apiSettings(message) {
   if (message.apiSettings === "status") return apiSettingsStatus();
-  if (message.apiSettings === "approve-action") return approveApiAction(message.actionId);
+  if (message.apiSettings === "approve-action") return approveApiAction(message.actionId, turns.get(message));
   if (message.apiSettings === "reject-action") {
     await endApiAction(message.actionId, "rejected");
     return {};

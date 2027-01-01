@@ -865,6 +865,18 @@ type MethodHandlers = {
   [Method in MethodName]: (params: MethodParams<Method>) => MethodResult<Method> | Promise<MethodResult<Method>>;
 };
 
+/**
+ * A job's turn in the background's queue (`serialize` in background.js). The job gets it, and gives it to
+ * `outsideQueue` to let the jobs behind it run while it waits.
+ */
+interface QueueTurn {
+  /** Lets the job behind this one start. Set while the job waits for, or has, the turn. */
+  end?: () => void;
+  hasTurn?: boolean;
+  /** The job has ended. */
+  isDone?: boolean;
+}
+
 /** The methods whose result depends on their parameters. */
 type VariantMethod = {
   [Method in MethodName]: Methods[Method] extends {variant: unknown[]} ? Method : never;

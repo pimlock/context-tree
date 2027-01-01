@@ -16,11 +16,17 @@ const IN_QUEUE = 250;
 const WAIT = 5000;
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
 
-// Two windows with a context each, "work" with the tabs b and c in a group, and a clock that the test moves.
-async function setup({contexts = {}, live = ["work", "home"]} = {}) {
+// Two windows with a context each, "work" with the tabs b and c in a group, and a clock that the test moves. `tabs` and
+// `group`: other tabs for "work", and those of them that are in the group.
+async function setup({
+  contexts = {},
+  live = ["work", "home"],
+  tabs = [tab("a", null, {active: true}), tab("b"), tab("c"), tab("d")],
+  group = ["b", "c"],
+} = {}) {
   const firefox = createFirefox({
     contexts: {
-      work: {id: "work", name: "Work", tabs: [tab("a", null, {active: true}), tab("b"), tab("c"), tab("d")]},
+      work: {id: "work", name: "Work", tabs},
       home: {id: "home", name: "Home", tabs: [tab("h1", null, {active: true}), tab("h2")]},
       ...contexts,
     },
@@ -63,7 +69,7 @@ async function setup({contexts = {}, live = ["work", "home"]} = {}) {
     return reply.result;
   };
   await h.idle();
-  await h.ask("group.create", {windowId: h.work, tabIds: ["b", "c"], title: "Trip"});
+  await h.ask("group.create", {windowId: h.work, tabIds: group, title: "Trip", includeDescendants: false});
   // Past the start of the background, when no window counts as new, and the group is saved.
   await pass(h, 20000);
   assert.equal(h.saved().groups?.length, 1, "the group is saved");
@@ -114,6 +120,22 @@ function promptOnClose(h, windowId = h.work) {
   return prompt;
 }
 
+// What `tab.close` returns for Undo, of a close that took no tab: `branch.undo` with it only has to find its window.
+const RECORD = {
+  id: "r",
+  branch: true,
+  windowId: 999,
+  contextId: null,
+  savedAt: null,
+  order: [],
+  tabs: [],
+  links: [],
+  groups: [],
+  sessions: [],
+  windowSession: null,
+  emptied: false,
+};
+
 // What a request has come to: `reply` once it is answered.
 function started(promise) {
   const state = {reply: undefined};
@@ -123,14 +145,14 @@ function started(promise) {
   return state;
 }
 
-// Parks "work" while its page asks whether to leave, up to where the request has left the queue.
-async function parkWithPrompt(h, method = "context.park", params = {}) {
+// Parks "work" while its page asks whether to leave, up to where the request has left the queue. `strip`: its tabs.
+async function parkWithPrompt(h, method = "context.park", params = {}, strip = "a b c d") {
   const prompt = promptOnClose(h);
   const parking = started(h.request(method, {windowId: h.work, ...params}));
   await pass(h, IN_QUEUE);
   assert.equal(prompt.asked, 1, "Firefox was asked to close the window");
   assert.equal(parking.reply, undefined, "the request waits for the answer");
-  assert.equal(h.strip(), "a b c d", "the tabs are out of their group for the close");
+  assert.equal(h.strip(), strip, "the tabs are out of their group for the close");
   return {prompt, parking};
 }
 
@@ -217,10 +239,16 @@ test("Leave page during the wait parks the context with its group", async () => 
   const h = await setup();
   const {prompt, parking} = await parkWithPrompt(h);
   const own = started(h.request("tree.get", {windowId: h.work}));
+  // A page of the closing window gets another title, so that an auto-save of it is put off.
+  const {id} = h.native("d");
+  Object.assign(h.firefox.tabs.get(id), {title: "Changed"});
+  h.firefox.events.tabs.onUpdated.fire(id, {title: "Changed"}, structuredClone(h.firefox.tabs.get(id)));
   await pass(h, 1000);
+  assert.deepEqual([...h.run(`slowCloses.get(${h.work}).putOff`)], [h.work]);
   await prompt.leave();
   assert.deepEqual(parking.reply, {ok: true, result: {id: "work", saved: true, tabs: 4}});
   assert.equal(h.firefox.windows.has(h.work), false);
+  assert.deepEqual([...h.run("changedWindows")], [], "nothing is noted about the window that is gone");
   assert.equal(own.reply.ok, false, "what waited for the window is answered that it is gone");
   assert.deepEqual(
     h.saved().tabs.map(node => Boolean(node.groupId)),
@@ -432,11 +460,18 @@ test("what names the closing window's context from another window waits, and the
     open: h.request("context.open", {contextId: "work"}),
     restore: h.request("tab.closed.restore", {windowId: h.home, sessionId: "1"}),
     undo: h.request("branch.undo", {windowId: h.home}),
-    copy: h.request("tab.copies.go", {
+    copyInWindow: h.request("tab.copies.go", {
       windowId: h.home,
       tabId: "h2",
-      copy: {tabId: "d", windowId: h.work, contextId: "work"},
+      copy: {tabId: "d", windowId: h.work, contextId: null},
     }),
+    copyInContext: h.request("tab.copies.go", {
+      windowId: h.home,
+      tabId: "h2",
+      copy: {tabId: "d", windowId: null, contextId: "work"},
+    }),
+    undoInWindow: h.request("branch.undo", {windowId: h.home, record: {...RECORD, windowId: h.work}}),
+    undoInContext: h.request("branch.undo", {windowId: h.home, record: {...RECORD, contextId: "work"}}),
   };
   const states = Object.fromEntries(Object.entries(waiting).map(([name, promise]) => [name, started(promise)]));
   await h.ask("context.rename", {contextId: "home", name: "House"});
@@ -638,4 +673,259 @@ test("a background that stops during the wait leaves what one that held the queu
   await again.idle();
   const [row] = (await again.request("context.list", {windowId: h.home})).result;
   assert.deepEqual([row.id, row.windowId, row.tabs], ["work", null, 4]);
+});
+
+test("a switch without a window waits, as it is for whichever window is in front", async () => {
+  const h = await setup();
+  const {parking} = await parkWithPrompt(h);
+  const switching = started(h.request("context.switch", {contextId: "home"}));
+  await pass(h, 1000);
+  assert.equal(switching.reply, undefined);
+  assert.equal(parking.reply, undefined);
+  assert.equal(h.firefox.windows.size, 2);
+});
+
+test("a tool's context.open of the closing window's context waits", async () => {
+  const h = await setup();
+  const client = await (await pairedTools(h)).pair("Agent", []);
+  const {parking} = await parkWithPrompt(h);
+  const open = started(client.call("context.open", {context: "Work"}));
+  await pass(h, 1000);
+  assert.equal(open.reply, undefined);
+  assert.equal(h.firefox.windows.get(h.work).focused, false);
+  await pass(h, WAIT);
+  assert.equal(parking.reply.code, "windowNotClosed");
+  await pass(h, 1000);
+  assert.equal(open.reply.ok, true);
+});
+
+test("parking the last other window while a context with two windows is archived leaves Firefox a window", async () => {
+  const h = await setup();
+  const {windowId: older} = h.firefox.openWindow(
+    [{url: "https://example.com/o", title: "o", active: true, metadata: tab("o", null, {active: true})}],
+    {contextId: "work"},
+  );
+  await pass(h, 20000);
+  // The older window closes first, and its page asks. The other window of the context closes after it.
+  const prompt = promptOnClose(h, older);
+  const archiving = started(h.request("context.archive", {windowId: h.work, contextId: "work"}));
+  await pass(h, IN_QUEUE);
+  assert.equal(prompt.asked, 1);
+  assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
+  assert.equal(h.firefox.windows.size, 3, "the archive's two windows and a spare one");
+  await prompt.leave();
+  assert.equal(archiving.reply.ok, true);
+  await pass(h, 1000);
+  assert.deepEqual(
+    [...h.firefox.windows.keys()].map(id => h.firefox.windowTabs(id).map(item => item.url)),
+    [["about:blank"]],
+    "Firefox has a window left",
+  );
+});
+
+test("parking one of a context's two windows does not make the other one count as going", async () => {
+  const h = await setup();
+  const {windowId: older} = h.firefox.openWindow(
+    [{url: "https://example.com/o", title: "o", active: true, metadata: tab("o", null, {active: true})}],
+    {contextId: "work"},
+  );
+  await pass(h, 20000);
+  const {prompt, parking} = await parkWithPrompt(h);
+  assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
+  assert.deepEqual([...h.firefox.windows.keys()], [h.work, older], "no spare window: the context's other window stays");
+  await prompt.leave();
+  assert.equal(parking.reply.ok, true);
+  assert.deepEqual([...h.firefox.windows.keys()], [older]);
+});
+
+// A close without a prompt that takes `ms`, as that of a window with many tabs does.
+function closesAfter(h, ms, windowId = h.work) {
+  const {remove} = h.firefox.browser.windows;
+  h.firefox.browser.windows.remove = id => {
+    if (id !== windowId) return remove(id);
+    return new Promise(resolve => {
+      h.timers.push({ms, at: h.firefox.clock.now() + ms, run: () => resolve(remove(id))});
+    });
+  };
+}
+
+test("a close that ends within its time in the queue lets nothing in before the rest of its request", async () => {
+  const h = await setup();
+  closesAfter(h, IN_QUEUE - 50);
+  const order = [];
+  const sent = (name, method, params) =>
+    h.request(method, params).then(reply => {
+      const parks = h.firefox.storage["actionAnalytics.v1"];
+      order.push([name, reply.ok, JSON.stringify(parks).includes("context.park")]);
+    });
+  const requests = [sent("park", "context.park", {windowId: h.work})];
+  await flush();
+  requests.push(sent("the other window", "tree.get", {windowId: h.home}));
+  requests.push(sent("the window itself", "tree.get", {windowId: h.work}));
+  await pass(h, IN_QUEUE - 100);
+  assert.deepEqual(order, [], "the close holds the queue up");
+  assert.equal(h.strip(), "a b c d");
+  await pass(h, 100);
+  await Promise.all(requests);
+  assert.deepEqual(
+    order,
+    [
+      ["park", true, true],
+      ["the other window", true, true],
+      ["the window itself", false, true],
+    ],
+    "in the order in which they came, each after the park was counted",
+  );
+  assert.equal(h.timers.filter(timer => [IN_QUEUE, WAIT].includes(timer.ms)).length, 0);
+});
+
+test("a close that only takes longer than its time in the queue ends as one that does not", async () => {
+  const h = await setup();
+  closesAfter(h, IN_QUEUE + 150);
+  const parking = started(h.request("context.park", {windowId: h.work}));
+  await pass(h, IN_QUEUE);
+  assert.equal(h.run("slowCloses.size"), 1);
+  assert.equal((await h.request("tree.get", {windowId: h.home})).ok, true);
+  await pass(h, 150);
+  assert.deepEqual(parking.reply, {ok: true, result: {id: "work", saved: true, tabs: 4}});
+  assert.equal(h.saved().groups.length, 1);
+  assert.equal(h.run("slowCloses.size"), 0);
+});
+
+test("only the job that has the queue's turn can wait outside the queue", async () => {
+  const h = await setup();
+  const outside = /Only the job that has the queue's turn can wait outside the queue\./;
+  await assert.rejects(h.run("outsideQueue(undefined, Promise.resolve())"), outside);
+  // A turn that has ended, as a function would have that kept it for later.
+  await h.run("var ended; serialize(turn => { ended = turn; })");
+  await assert.rejects(h.run("outsideQueue(ended, Promise.resolve())"), outside);
+  // Another job has the turn meanwhile. It keeps it.
+  h.run("var release; var held = serialize(() => new Promise(resolve => { release = resolve; }))");
+  await flush();
+  await assert.rejects(h.run("outsideQueue(ended, Promise.resolve())"), outside);
+  const behind = started(h.request("tree.get", {windowId: h.home}));
+  await flush();
+  assert.equal(behind.reply, undefined, "the job behind it has not started");
+  h.run("release()");
+  await flush();
+  assert.equal(behind.reply.ok, true);
+  // A job that gives its turn twice.
+  const twice = h.run(
+    "serialize(turn => Promise.all([outsideQueue(turn, Promise.resolve(1)), outsideQueue(turn, Promise.resolve(2))]))",
+  );
+  await assert.rejects(twice, outside);
+  await h.idle();
+  // A job that ends without waiting for what it gave its turn for.
+  h.run("var late; serialize(turn => void outsideQueue(turn, new Promise(resolve => { late = resolve; })))");
+  await flush();
+  h.run("late()");
+  await h.idle();
+  assert.equal((await h.request("tree.get", {windowId: h.home})).ok, true, "the queue goes on");
+  // Without its turn, a job that must wait for a closing window says so, and does not keep the queue from the request
+  // that it waits for.
+  const {parking} = await parkWithPrompt(h);
+  await assert.rejects(h.run("afterSlowCloses(undefined)"), outside);
+  await pass(h, WAIT);
+  assert.equal(parking.reply.code, "windowNotClosed");
+});
+
+// Tabs that had closed in the window are reopened there while its page asks, as Firefox's Reopen Closed Tab does. After
+// Stay the window is as on main, where all that is done for a reopened tab waited for the park: each one in its group
+// and at its place. `strip` and `parents` are what main ends with.
+for (const [name, {tabs, group, closes, strip, parents = {}}] of Object.entries({
+  "a tab of the group": {
+    tabs: [tab("a", null, {active: true}), tab("b"), tab("c"), tab("d"), tab("e")],
+    group: ["b", "c", "d"],
+    closes: async h => {
+      await h.firefox.browser.tabs.remove(h.native("c").id);
+      h.firefox.finishClosing();
+      await pass(h, 20000);
+      assert.equal(h.strip(), "a b* d* e");
+    },
+    strip: "a b* c* d* e",
+  },
+  "a branch of the group, whose places in the window are no longer known": {
+    tabs: [tab("a", null, {active: true}), tab("b"), tab("c"), tab("c1", "c"), tab("d"), tab("e")],
+    group: ["b", "c", "c1", "d"],
+    closes: async h => {
+      await h.ask("tab.close", {windowId: h.work, tabIds: ["c"], includeDescendants: true});
+      await pass(h, 20000);
+      assert.equal(h.strip(), "a b* d* e");
+      // The background has started again since: it has the closed branch stored, and the closed tabs' places only in memory.
+      h.run(`closedPlaces.get(${h.work}).closed.clear()`);
+    },
+    strip: "a b* c* c1* d* e",
+    parents: {c1: "c"},
+  },
+  "a parent whose child is in the group, apart from it": {
+    tabs: [tab("a", null, {active: true}), tab("p"), tab("x"), tab("k", "p"), tab("b")],
+    group: ["k", "b"],
+    closes: async h => {
+      await h.ask("tab.place", {windowId: h.work, tabId: "x", targetId: "p", position: "after"});
+      assert.equal(h.strip(), "a p x k* b*");
+      await h.firefox.browser.tabs.remove(h.native("p").id);
+      h.firefox.finishClosing();
+      await pass(h, 20000);
+      assert.equal(h.strip(), "a x k* b*");
+    },
+    strip: "a p x k* b*",
+  },
+})) {
+  test(`${name}, reopened in the closing window during the prompt, is at its place after Stay`, async () => {
+    const h = await setup({tabs, group});
+    await closes(h);
+    const {parking} = await parkWithPrompt(h, "context.park", {}, h.strip().replaceAll("*", ""));
+    for (const {tab: closed} of await h.firefox.browser.sessions.getRecentlyClosed({})) {
+      if (closed) await h.firefox.browser.sessions.restore(closed.sessionId);
+    }
+    await pass(h, 1000);
+    assert.doesNotMatch(h.strip(), /\*/, "nothing is grouped before the answer");
+    await pass(h, WAIT);
+    assert.equal(parking.reply.code, "windowNotClosed");
+    await pass(h, 20000);
+    assert.equal(h.strip(), strip);
+    assert.deepEqual(h.firefox.storage["closedGroups.v1"] ?? [], [], "no tab is still recorded as closed");
+    const tree = await h.ask("tree.get", {windowId: h.work});
+    assert.deepEqual(
+      Object.fromEntries(tree.flatMap(node => (node.parentId ? [[node.id, node.parentId]] : []))),
+      parents,
+    );
+    assert.equal(
+      h
+        .saved()
+        .tabs.map(node => `${node.id}${node.groupId ? "*" : ""}`)
+        .join(" "),
+      strip,
+      "and it is saved so",
+    );
+  });
+}
+
+test("a move that is taken back keeps its new window when the only other window waits to close", async () => {
+  const h = await setup({contexts: {home: {id: "home", name: "Home", tabs: [tab("h1", null, {active: true})]}}});
+  const {prompt, parking} = await parkWithPrompt(h);
+  // The tab closes as the new context's window opens, and its window with it.
+  const {windows, tabs} = h.firefox.browser;
+  const {create: createWindow} = windows;
+  windows.create = async options => {
+    const created = await createWindow(options);
+    await tabs.remove(h.native("h1").id);
+    h.firefox.finishClosing();
+    return created;
+  };
+  h.firefox.fault.tabsMove = id => {
+    if (!h.firefox.tabs.has(id)) throw new Error(`Invalid tab ID: ${id}`);
+  };
+  const {create: createTab} = tabs;
+  tabs.create = async options => {
+    if (!h.firefox.windows.has(options.windowId)) throw new Error(`Invalid window ID: ${options.windowId}`);
+    return createTab(options);
+  };
+  const reply = await h.request("tab.move", {windowId: h.home, newContextName: "New", tabIds: ["h1"]});
+  assert.equal(reply.code, "moveTabClosed");
+  assert.equal(h.firefox.windows.has(h.home), false);
+  assert.equal(h.firefox.windows.size, 2, "the closing window and the new one");
+  await prompt.leave();
+  assert.equal(parking.reply.ok, true);
+  assert.equal(h.firefox.windows.size, 1, "Firefox has a window left");
 });
