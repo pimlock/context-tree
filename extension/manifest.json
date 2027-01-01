@@ -51,6 +51,7 @@
       "tab-tree.js",
       "context-order.js",
       "edit-times.js",
+      "window-records.js",
       "tab-node-store.js",
       "page-titles.js",
       "tab-groups.js",

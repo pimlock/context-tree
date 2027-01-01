@@ -142,6 +142,87 @@ interface SavedContext {
   window?: {name: string; earlier?: string[]; savedAt: string; timesSince?: number};
 }
 
+/** What a save decided about a window of a context (compareWindow and followWindow in auto-save.js). */
+interface SavedWindow {
+  contextId: string;
+  /** The window is the one that its context was last opened or saved in. */
+  isCurrent: boolean;
+  /** The last of `names`. */
+  name?: string;
+  /** The window's names (NAMES_KEY in auto-save.js), at most two. */
+  names: string[];
+  /** The names that the context's window had before. */
+  earlier: string[];
+  /** It counts as an older window until its pages are known. */
+  isUndecided?: boolean;
+}
+
+/** The saved tabs that the user closed in a window or dragged out of it (closedByUser in auto-save.js). */
+interface UserClosedTabs {
+  /** Stable ID -> when it closed, the latest close last. */
+  times: Map<StableTabId, number>;
+  /** The window has such a list, so it can be relied on. */
+  isKept: boolean;
+  /** A write of the list is waiting to know whether the window has a context. */
+  isWriting?: boolean;
+}
+
+/** What a context had when closing a branch emptied it (EMPTIED_CONTEXTS_KEY in returned-windows.js). */
+interface EmptiedContext {
+  contextId: string;
+  /** Stable IDs of the tabs that its window had. */
+  branch: StableTabId[];
+  /** Stable IDs of those of `tabs` that were open in another window of the context. */
+  others: StableTabId[];
+  tabs: SavedTab[];
+  groups: GroupRecord[];
+}
+
+/** A window that waits for its tabs to come back (waitForWindow in returned-windows.js). */
+interface ReturningWindow {
+  contextId: string;
+  /** The context's saved tabs are this window's. */
+  owner: boolean;
+  /** False while the window shows no page yet. */
+  waiting: boolean;
+  /** The wait is over, and the next save is the last one. */
+  ended: boolean;
+  /** Stable IDs of the tabs that the user closed since. */
+  closed: Set<StableTabId>;
+  /** Stable IDs of the tabs that have been in a tab group since. */
+  grouped: Set<StableTabId>;
+  /** Stable IDs of saved tabs that are not expected in the window. */
+  unopened: Set<StableTabId>;
+  /** The record that the next save uses up. */
+  emptied: EmptiedContext | null;
+  /** When the window was last saved, in milliseconds. */
+  savedAt: number;
+  /** A save waits for RETURNED_WINDOW_SAVE_MS to pass. */
+  retry: boolean;
+}
+
+/**
+ * What the background knows about one open window (window-records.js, which says what each field holds). A field is
+ * undefined until its script notes something.
+ */
+interface WindowRecord {
+  isClosing: boolean;
+  isNew: boolean | undefined;
+  closedInWindow: Set<StableTabId> | undefined;
+  userClosedTabs: Promise<UserClosedTabs> | undefined;
+  droppableTabs: Set<StableTabId> | undefined;
+  saved: SavedWindow | undefined;
+  returning: ReturningWindow | undefined;
+  /** The window's `id`, and when it last became its context's current one (ORIGIN_KEY in newer-pages.js). */
+  pageOrigin: {id: string; since: number} | undefined;
+  isGrouped: boolean;
+  /** Group ID -> when the group last got its name (GROUP_TIMES_KEY in tab-groups.js). */
+  groupTimes: Promise<Record<string, number>> | undefined;
+  lostContainers: number | undefined;
+  /** As Firefox's events give it, so a plain number and not a `NativeTabId`. */
+  activeTabId: number | undefined;
+}
+
 /** What `contextIndex.v1` holds: which contexts are saved, and what the store still has to tidy (context-store.js). */
 interface ContextIndex {
   /** The version of what is stored. This version knows 1 and refuses an index with any other. */

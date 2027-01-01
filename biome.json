@@ -138,6 +138,7 @@
         "extension/note-links.js",
         "extension/tab-links.js",
         "extension/tab-node-store.js",
+        "extension/window-records.js",
         "extension/tab-stats.js",
         "extension/tab-tree.js",
         "extension/undo.js",

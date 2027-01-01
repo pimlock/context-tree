@@ -314,7 +314,7 @@ test("a tool's change in a window that is older than its context saves only that
     saved.work.savedAt = "2030-01-01T00:00:00.000Z";
     saved.work.window = {name: "another window", savedAt: "2030-01-01T00:00:00.000Z"};
   });
-  h.background.run("savedWindows.clear(); sourceTabs.clear()");
+  h.background.run("for (const record of windowRecords.values()) record.saved = undefined; sourceTabs.clear()");
   h.firefox.windows.get(h.windowOf("work")).values.contextWindow = ["this window"];
   const before = structuredClone(work().tabs);
   const batch = await h.submit(

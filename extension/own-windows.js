@@ -159,8 +159,9 @@ async function forgetClosedPages(windowId, urls, before, waitMs = 500) {
 async function closeOwnWindow(windowId, {blankId, pages = []}) {
   // First, so that its tabs don't count as closed by the user.
   await browser.sessions.setWindowValue(windowId, WINDOW_KEY, "").catch(reportUnlessGone("closeOwnWindow: unbind"));
-  savedWindows.delete(windowId);
-  returningWindows.delete(windowId);
+  const record = knownWindow(windowId);
+  if (record) record.saved = undefined;
+  endWindowWait(windowId);
   const here = new Set((await browser.tabs.query({windowId})).map(tab => tab.id));
   const closing = pages.filter(id => here.has(id));
   if (here.has(blankId) && (await isUnusedBlank(blankId))) closing.push(blankId);
