@@ -160,7 +160,7 @@ interface SavedWindow {
 /** The saved tabs that the user closed in a window or dragged out of it (closedByUser in auto-save.js). */
 interface UserClosedTabs {
   /** Stable ID -> when it closed, the latest close last. */
-  times: Map<string, number>;
+  times: Map<StableTabId, number>;
   /** The window has such a list, so it can be relied on. */
   isKept: boolean;
   /** A write of the list is waiting to know whether the window has a context. */
@@ -171,9 +171,9 @@ interface UserClosedTabs {
 interface EmptiedContext {
   contextId: string;
   /** Stable IDs of the tabs that its window had. */
-  branch: string[];
+  branch: StableTabId[];
   /** Stable IDs of those of `tabs` that were open in another window of the context. */
-  others: string[];
+  others: StableTabId[];
   tabs: SavedTab[];
   groups: GroupRecord[];
 }
@@ -188,11 +188,11 @@ interface ReturningWindow {
   /** The wait is over, and the next save is the last one. */
   ended: boolean;
   /** Stable IDs of the tabs that the user closed since. */
-  closed: Set<string>;
+  closed: Set<StableTabId>;
   /** Stable IDs of the tabs that have been in a tab group since. */
-  grouped: Set<string>;
+  grouped: Set<StableTabId>;
   /** Stable IDs of saved tabs that are not expected in the window. */
-  unopened: Set<string>;
+  unopened: Set<StableTabId>;
   /** The record that the next save uses up. */
   emptied: EmptiedContext | null;
   /** When the window was last saved, in milliseconds. */
@@ -208,9 +208,9 @@ interface ReturningWindow {
 interface WindowRecord {
   isClosing: boolean;
   isNew: boolean | undefined;
-  closedInWindow: Set<string> | undefined;
+  closedInWindow: Set<StableTabId> | undefined;
   userClosedTabs: Promise<UserClosedTabs> | undefined;
-  droppableTabs: Set<string> | undefined;
+  droppableTabs: Set<StableTabId> | undefined;
   saved: SavedWindow | undefined;
   returning: ReturningWindow | undefined;
   /** The window's `id`, and when it last became its context's current one (ORIGIN_KEY in newer-pages.js). */
@@ -219,6 +219,7 @@ interface WindowRecord {
   /** Group ID -> when the group last got its name (GROUP_TIMES_KEY in tab-groups.js). */
   groupTimes: Promise<Record<string, number>> | undefined;
   lostContainers: number | undefined;
+  /** As Firefox's events give it, so a plain number and not a `NativeTabId`. */
   activeTabId: number | undefined;
 }
 
