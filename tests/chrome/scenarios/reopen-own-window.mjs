@@ -114,12 +114,9 @@ export default async function reopenOwnWindow(ctx) {
     ctx.pageUrl("Popup"),
   );
   await ctx.settle(500);
-  assert.equal((await ask("a popup asks", popup)).ok, false);
+  assert.equal((await ask("a popup asks", popup)).code, "closedTabNormalWindow");
   await until(() => titles(home), "Recipes, Garden, Shopping");
   assert.deepEqual((await ask("Work asks for the tab of the closed window", work)).result, {windowId: work});
   await until(() => titles(work), "Mail, Invoice, News, Draft, Ticket");
-  // chrome/compat.js refuses the popup with an error that has no code, so the worker reports what the request got.
-  assert.deepEqual(ctx.consoleErrors, [
-    "[service worker] Context Tree: request tab.closed.restore: Error: A closed tab can be reopened only in a normal window.",
-  ]);
+  assert.deepEqual(ctx.consoleErrors, []);
 }

@@ -10,6 +10,14 @@ const browser = (() => {
   const ERROR_MARKER = "__contextTreeError";
   const NEW_TAB_PAGE = "chrome://newtab/";
   const showsNewTabPage = tab => [tab.url, tab.pendingUrl].includes(NEW_TAB_PAGE);
+  // What this file refuses on purpose, because Chrome cannot do it: a stable code and the English text, as for the
+  // extension's own errors in errors.js, to which the build adds these. So the worker does not report them, and the
+  // pages translate them, with the `error_<code>` messages in chrome/messages.json.
+  const REFUSALS = Object.freeze({
+    closedTabNormalWindow: "A closed tab can be reopened only in a normal window.",
+    containersUnavailable: "Containers are not available in Chrome.",
+  });
+  const refusal = code => Object.assign(new Error(REFUSALS[code]), {code, params: []});
 
   const extend = (target, overrides) =>
     new Proxy(target ?? {}, {
@@ -194,7 +202,7 @@ const browser = (() => {
     if (windowId === undefined) return chrome.sessions.restore(sessionId);
     // Only a normal window takes tabs of others.
     const {type} = await chrome.windows.get(windowId);
-    if (type !== "normal") throw new Error("A closed tab can be reopened only in a normal window.");
+    if (type !== "normal") throw refusal("closedTabNormalWindow");
     const shown = await chrome.tabs.query({active: true});
     const {tab} = await chrome.sessions.restore(sessionId);
     if (tab.windowId === windowId) return {tab};
@@ -466,7 +474,7 @@ const browser = (() => {
   const contextualIdentities = {
     query: async () => [],
     create: async () => {
-      throw new Error("Containers are not available in Chrome");
+      throw refusal("containersUnavailable");
     },
   };
 

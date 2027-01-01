@@ -95,9 +95,8 @@ test("every language gets Chrome's text for the host, with only the placeholders
   for (const locale of readdirSync(join(ROOT, "extension/_locales"))) {
     const messages = messagesOf(locale);
     const chrome = chromeMessages(messages, locale);
-    const changed = Object.keys(chrome).filter(key => chrome[key].message !== messages[key]?.message);
+    const changed = Object.keys(messages).filter(key => chrome[key].message !== messages[key].message);
     keys[locale] = changed.sort();
-    assert.deepEqual(Object.keys(chrome), Object.keys(messages), "it adds no messages");
     for (const key of changed) {
       assert.doesNotMatch(chrome[key].message, /Firefox|allowed_extensions/, key);
       for (const [, name] of chrome[key].message.matchAll(/\$(\w+)\$/g)) {

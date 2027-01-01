@@ -86,7 +86,7 @@ test("Chrome scenarios run through the same command, and their driver refuses to
   assert.match(read("tests/chrome/chrome.mjs"), /\} = \{\}\) \{\n {2}refuseOnMac\(/);
   for (const [option, value] of [
     ["--jobs", "2"],
-    ["--locale", "pl"],
+    ["--extension", "extension"],
     ["--pref", "a=1"],
   ]) {
     const args = ["tests/e2e/vm.mjs", "run", "--browser", "chrome", "lifecycle", option, value];

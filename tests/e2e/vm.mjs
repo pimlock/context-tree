@@ -46,7 +46,7 @@ const USAGE = `Usage:
   node tests/e2e/vm.mjs doctor                           # what is missing; ends with a start of Firefox in the VM
   node tests/e2e/vm.mjs run <scenario>... [options]      # paths, or names from tests/e2e/scenarios
   node tests/e2e/vm.mjs run --all [options]              # every scenario in tests/e2e/scenarios
-  node tests/e2e/vm.mjs run --browser chrome <scenario>...|--all [--out DIR] [--repeat N]
+  node tests/e2e/vm.mjs run --browser chrome <scenario>...|--all [--out DIR] [--locale CODE] [--repeat N]
                                                          # the same for tests/chrome/scenarios, in Chromium
   node tests/e2e/vm.mjs shot <extension-page> [--width N --height N] [options]
   node tests/e2e/vm.mjs baseline [git-ref] --out DIR     # extract <ref>'s extension/ (default origin/main)
@@ -524,7 +524,7 @@ async function main() {
     throw new Error(`--browser takes ${Object.keys(BROWSERS).join(" or ")}`);
   if (values.browser === "chrome") {
     // Chromium has the one screen of its container, so the runs can't share it.
-    const other = ["extension", "locale", "jobs"].find(option => values[option] !== OPTIONS[option].default);
+    const other = ["extension", "jobs"].find(option => values[option] !== OPTIONS[option].default);
     if (other ?? values.pref.length) throw new Error(`--browser chrome has no --${other ?? "pref"}`);
     return run(args, values);
   }

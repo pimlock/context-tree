@@ -63,6 +63,7 @@ export default async function goneErrors(ctx) {
     list.result.errors.map(({where, error}) => [where, error]),
     [["gone-errors", "TypeError: made up"]],
   );
-  for (let tries = 0; !ctx.consoleErrors.length && tries < 50; tries++) await ctx.settle(100);
-  assert.deepEqual(ctx.consoleErrors, ["[service worker] Context Tree: gone-errors: TypeError: made up"]);
+  ctx.expectErrors("[background script] Context Tree: gone-errors: TypeError: made up");
+  await ctx.flushConsoleErrors();
+  assert.deepEqual(ctx.consoleErrors, ctx.expectedErrors);
 }
