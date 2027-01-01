@@ -164,11 +164,17 @@ interface ContextIndex {
 
 /** What `contextsBackup.v1` holds for 14 days after the move from `contexts.v1`. Nothing reads it. */
 interface ContextsBackup {
-  /** The value of `contexts.v1` when it was first moved: ID -> context, unless it was something else. */
+  /**
+   * The value of `contexts.v1` when it was first moved: ID -> context, unless it was something else. Not there in a
+   * backup that was made only for `later`.
+   */
   contexts?: unknown;
   /** The archive from before the move, if the move repaired a tree in it. */
   archived?: Record<string, SavedContext>;
-  /** What a later `contexts.v1` held that is no context: such a whole value, or {ID: value}. */
+  /**
+   * What a later `contexts.v1` held that is no context: such a whole value, or {ID: value}. And, as {ID: value}, what
+   * the index listed that is no context.
+   */
   later?: unknown[];
 }
 
