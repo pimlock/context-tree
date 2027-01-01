@@ -4,7 +4,6 @@
 // too.
 export default async function closeTabLeavePrompt(ctx) {
   const {assert, log} = ctx;
-  const message = (page, key, subs = []) => page.evaluate((k, s) => browser.i18n.getMessage(k, s), key, subs);
   const currentWindow = page => page.evaluate(async () => (await browser.windows.getCurrent()).id);
   const named = async (page, name) => (await ctx.call(page, "context.list")).find(context => context.name === name);
   // The window's tab strip: each tab's title, with * when it is in a tab group of Firefox.
@@ -114,8 +113,9 @@ export default async function closeTabLeavePrompt(ctx) {
   };
   const row = '#tree [role=treeitem][aria-label="Draft reply"] > .row';
   const status = () => drafts.$eval("#status", element => element.textContent);
-  const closedText = count =>
-    message(drafts, count === 1 ? "sidebarClosedTabs_one" : "sidebarClosedTabs_other", [count]);
+  // The sidebar's own words for it, in the form that the language has for the number.
+  /* biome-ignore lint/correctness/noUndeclaredVariables: a function of the sidebar's page, where this runs. */
+  const closedText = count => drafts.evaluate(closed => tp("sidebarClosedTabs", closed), count);
   await notes.waitForSelector("#tree [role=treeitem]");
   // "+ New tab" in the other sidebar: until the new tab's row is there, in ms.
   const rows = () => notes.$$eval("#tree [role=treeitem]", items => items.length);

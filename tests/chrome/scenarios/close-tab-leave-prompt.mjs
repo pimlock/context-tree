@@ -4,7 +4,6 @@
 // still there, and one whose user leaves is closed.
 export default async function closeTabLeavePrompt(ctx) {
   const {assert, log} = ctx;
-  const message = (page, key, subs = []) => page.evaluate((k, s) => browser.i18n.getMessage(k, s), key, subs);
   const currentWindow = page => page.evaluate(async () => (await browser.windows.getCurrent()).id);
   // The window's tab strip: each tab's title, with * when it is in a tab group.
   const strip = (page, windowId) =>
@@ -101,8 +100,9 @@ export default async function closeTabLeavePrompt(ctx) {
     await letters.sidebar.hover(row);
     await letters.sidebar.click(`${row} .close-tab`);
   };
-  const closedText = count =>
-    message(notes, count === 1 ? "sidebarClosedTabs_one" : "sidebarClosedTabs_other", [String(count)]);
+  // The sidebar's own words for it, in the form that the language has for the number.
+  /* biome-ignore lint/correctness/noUndeclaredVariables: a function of the sidebar's page, where this runs. */
+  const closedText = count => letters.sidebar.evaluate(closed => tp("sidebarClosedTabs", closed), count);
   await close();
   const first = await promptShown(1);
   await send(notes, "treeDuring", "tree.get", {windowId: notesWindow, appearance: true});
