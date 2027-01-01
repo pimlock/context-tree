@@ -57,7 +57,7 @@ async function keepKeyboard(windowId, close, reopenedId) {
   };
   // The user can also have opened or shown another tab.
   const isReopened = () =>
-    browser.runtime.sendMessage({stableIdOf: shownId}).then(
+    browser.runtime.sendMessage(/** @satisfies {PageMessage} */ ({stableIdOf: shownId})).then(
       id => id === reopenedId,
       () => false,
     );

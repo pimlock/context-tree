@@ -6,8 +6,9 @@
 const TAB_COUNTS_REFRESH_MS = 250;
 const TAB_COUNTS_LONGEST_WAIT_MS = 1000;
 
+/** @returns {Promise<MethodResult<"tab.overview">>} */
 async function readOpenTabs() {
-  const reply = await browser.runtime.sendMessage({v: 1, method: "tab.overview"});
+  const reply = await browser.runtime.sendMessage(/** @satisfies {MethodRequest} */ ({v: 1, method: "tab.overview"}));
   if (!reply?.ok) throw new Error(replyError(reply));
   return reply.result;
 }
@@ -58,7 +59,7 @@ function watchOpenTabs(show, failed = () => {}, {titles = false} = {}) {
     if (icon || "url" in change || "discarded" in change || (titles && "title" in change)) later();
   });
   // A new tab's opening time is stored a moment after the tab appears.
-  browser.runtime.onMessage.addListener(message => {
+  browser.runtime.onMessage.addListener((/** @type {Broadcast} */ message) => {
     if (message?.tabNodeChanged !== undefined) later();
   });
   return refresh();

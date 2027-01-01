@@ -19,3 +19,8 @@ type ElementEvent<E extends Event = Event> = E & {target: HTMLElement};
 
 /** A control whose `onclick` this page sets and also calls itself, without an event. */
 type OwnButton = HTMLButtonElement & {onclick: () => void};
+
+interface Crypto {
+  /** A new UUID is what a tab gets as its stable ID, so it passes for one. */
+  randomUUID(): StableTabId & `${string}-${string}-${string}-${string}-${string}`;
+}

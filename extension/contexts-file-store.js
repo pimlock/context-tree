@@ -76,6 +76,7 @@ async function markElsewhere(file, {items, archived}) {
   for (const node of tabs) if (!hosts.has(new URL(node.url).hostname)) node.elsewhere = true;
 }
 
+/** @returns {Promise<MethodResult<"contexts-file.create">>} */
 async function createContextsFile() {
   const windows = await openWindows();
   const open = windows.filter(win => win.contextId);
@@ -192,6 +193,7 @@ function isNameOrNumbered(name, original) {
 }
 
 // What Settings shows before anything is loaded.
+/** @param {MethodParams<"contexts-file.read">} params */
 async function previewContextsFile({text}) {
   const file = await readContextsFile(parseContextsFile(text));
   const saved = await savedContexts();
@@ -286,6 +288,7 @@ async function removeContainers(containers) {
 }
 
 // Adds the chosen contexts of the file. `contexts` and `archive` are their places in the preview.
+/** @param {MethodParams<"contexts-file.load">} params */
 async function loadContextsFile({text, contexts: places, archive: archivePlaces, createContainers}) {
   const file = await readContextsFile(parseContextsFile(text));
   const choose = (list, indexes) => list.filter((_, index) => Array.isArray(indexes) && indexes.includes(index));
@@ -333,6 +336,7 @@ function contextDigest(context) {
 }
 
 // Takes away what loadContextsFile added, unless something of it is gone, open or changed since.
+/** @param {MethodParams<"contexts-file.undo">} params */
 async function undoContextsFile({contexts: loaded = {}, archive: loadedArchive = {}, containers = []}) {
   const {items, archived, usage} = await savedContexts();
   const open = new Set((await openWindows()).map(win => win.contextId));

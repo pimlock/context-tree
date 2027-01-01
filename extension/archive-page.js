@@ -12,6 +12,20 @@ let busy = false;
 // Contexts the user opened or closed, by ID. The others are open only while a search shows some of their tabs.
 const toggled = new Map();
 
+/**
+ * Calls a method of the background. Gives its result, or throws its error.
+ * @template {BareMethod} Method
+ * @overload
+ * @param {Method} method @param {MethodParams<Method>} [params]
+ * @returns {Promise<MethodResult<Method>>}
+ */
+/**
+ * @template {MethodName} Method
+ * @overload
+ * @param {Method} method @param {MethodParams<Method>} params
+ * @returns {Promise<MethodResult<Method>>}
+ */
+/** @param {MethodName} method @param {object} [params] */
 async function call(method, params = {}) {
   const reply = await browser.runtime.sendMessage({v: 1, method, params});
   if (!reply.ok) throw new Error(replyError(reply));
