@@ -205,6 +205,49 @@ test("a name that only the background declares fails in a page, and a page's nam
   assert.ok(output.includes(`background.js(${backgroundLine},1): error TS2304: Cannot find name 't'.`), output);
 });
 
+test("a top-level name that the DOM has too fails where the page's script declares it", () => {
+  const extension = extensionCopy();
+  // What contexts.js had until #563. The browser lets a script's `const` stand in front of `window.status`.
+  appendFileSync(join(extension, "contexts.js"), 'const status = $("status");\n');
+  appendFileSync(join(extension, "tabs-page.js"), "let name = 1;\n");
+  appendFileSync(join(extension, "events.js"), "function status() {}\n");
+  appendFileSync(join(extension, "group.js"), "class History {}\n");
+  appendFileSync(join(extension, "archive-page.js"), "var status = document.body;\n");
+  const pages = ["contexts", "chrome-contexts", "tabs", "events", "group", "archive"];
+  const {status, output} = check("--extension", extension, ...pages);
+  assert.equal(status, 1, output);
+  for (const page of pages) assert.match(output, new RegExp(`^${page}: \\d+ errors? in \\d+ scripts$`, "m"));
+  const palette = `contexts.js(${lines(join(extension, "contexts.js")) - 1},7): error TS2451: Cannot redeclare block-scoped variable 'status'.`;
+  assert.equal(output.split(palette).length, 3, output);
+  for (const [file, column, error] of [
+    ["tabs-page.js", 5, "TS2451: Cannot redeclare block-scoped variable 'name'."],
+    ["events.js", 10, "TS2300: Duplicate identifier 'status'."],
+    ["group.js", 7, "TS2300: Duplicate identifier 'History'."],
+    ["archive-page.js", 5, "TS2403: Subsequent variable declarations must have the same type."],
+  ]) {
+    const line = lines(join(extension, file)) - 1;
+    assert.ok(output.includes(`${file}(${line},${column}): error ${error}`), `${file}: ${output}`);
+  }
+});
+
+test("a name of the DOM that no script of the page declares is the DOM's: `status` is window.status, a string", () => {
+  const extension = extensionCopy();
+  // A browser reads both names from `window` here, and so does the check: no "Cannot find name". The line of a status
+  // message is an element, so writing to one under the DOM's name fails. A text for `window.status` passes.
+  appendFileSync(
+    join(extension, "tabs-page.js"),
+    ['status.textContent = "";', 'origin.textContent = "";', 'status = "Saved";', ""].join("\n"),
+  );
+  const {status, output} = check("--extension", extension, "tabs");
+  assert.equal(status, 1, output);
+  const first = lines(join(extension, "tabs-page.js")) - 3;
+  assert.match(output, /^tabs: 2 errors in \d+ scripts$/m);
+  for (const line of [first, first + 1]) {
+    const found = `tabs-page.js(${line},8): error TS2339: Property 'textContent' does not exist on type 'string'.`;
+    assert.ok(output.includes(found), output);
+  }
+});
+
 test("a wrong property, a wrong argument and a wrong element fail", () => {
   const extension = extensionCopy();
   appendFileSync(

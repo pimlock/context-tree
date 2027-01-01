@@ -4,7 +4,8 @@ export const SCHEMA = 1;
 // stop being comparable, and a perf issue opened before the change doesn't close itself after it.
 // 2: the extension also connects to its native host on Linux.
 // 3: storage and memory are measured once the open context is saved.
-export const WORKLOAD_VERSION = 3;
+// 4: a last workload measures an open context next to parked ones (parked.*).
+export const WORKLOAD_VERSION = 4;
 
 const COARSE = [
   {pattern: /^memory\.extensionProcess@/, note: "the whole extension process, shared with Firefox's built-in add-ons"},
@@ -29,6 +30,11 @@ export const THRESHOLDS = [
   {pattern: /^(sidebar|palette)\./, pct: 0.3, abs: 15},
   {pattern: /^context\.open@/, pct: 0.75, abs: 1000},
   {pattern: /\.create@/, pct: 0.5, abs: 300},
+  {pattern: /^parked\.memory\./, pct: 0.1, abs: 512 * KB},
+  {pattern: /^parked\.refresh@/, pct: 0.4, abs: 10},
+  {pattern: /^parked\.note\.set@/, pct: 0.75, abs: 20},
+  // Half a second of it is the time that an auto-save waits, whatever the save costs.
+  {pattern: /^parked\.autosave@/, pct: 0.15, abs: 75},
   {pattern: /./, pct: 0.5, abs: 75},
 ];
 
