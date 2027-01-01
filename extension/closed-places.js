@@ -20,6 +20,8 @@ const closedPlaces = new Map();
 
 // Takes over the order of the window's open tabs.
 function noteTabOrder(windowId, tabs) {
+  // Something that was under way when the window closed still comes here, and nothing would drop the entry again.
+  if (hasClosed(windowId)) return;
   if (!closedPlaces.has(windowId))
     closedPlaces.set(windowId, {open: [], order: [], closed: new Map(), moved: new Set()});
   const open = tabs.filter(tab => !removedTabIds.has(tab.id)).map(({id, pinned}) => ({tabId: id, pinned}));

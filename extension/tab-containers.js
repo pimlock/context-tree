@@ -28,7 +28,7 @@ async function createInContainer(options) {
     const tab = await browser.tabs.create(rest);
     rememberAddress(tab.id, options.url);
     const record = windowRecord(options.windowId);
-    record.lostContainers = (record.lostContainers ?? 0) + 1;
+    if (record) record.lostContainers = (record.lostContainers ?? 0) + 1;
     browser.runtime
       .sendMessage(/** @satisfies {Broadcast} */ ({containersLost: options.windowId}))
       .catch(reportUnlessGone("createInContainer: tell the pages"));

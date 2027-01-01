@@ -1742,6 +1742,209 @@ for (const [name, act] of Object.entries(CLOSINGS)) {
   });
 }
 
+// A save gives the window its name before it writes the context (`followWindow`). The background can hear that the window
+// closed before the browser answers for the name: in the Chrome build, storing a window's value takes a moment more than
+// the look for the window (chrome/compat.js). Nothing is saved then, as when the name could not be stored: the context
+// would otherwise get a new time with the name from before, which no longer counts, and the window would come back as an
+// older one (#579).
+const tick = () => new Promise(resolve => setImmediate(resolve));
+// Closes the window `target()` at the `nth` time that the background stores a name for it: right before the browser stores
+// it, or right `after`. Returns the closed window's ID once it has closed.
+function closeAtName(h, target, {after, nth = 1}) {
+  const {sessions} = h.firefox.browser;
+  const {setWindowValue} = sessions;
+  const closing = {id: null};
+  let names = 0;
+  const shut = async id => {
+    closing.id = id;
+    await closeWindow(h, id);
+    h.firefox.events.windows.onRemoved.fire(id);
+    await tick();
+  };
+  sessions.setWindowValue = async (id, key, value) => {
+    const isNow = closing.id === null && key === "contextWindow" && id === target() && ++names === nth;
+    if (isNow && !after) await shut(id);
+    try {
+      return await setWindowValue(id, key, value);
+    } finally {
+      if (isNow && after) await shut(id);
+    }
+  };
+  closing.end = () => {
+    sessions.setWindowValue = setWindowValue;
+  };
+  return closing;
+}
+const nameCounts = context => !context.window || context.window.savedAt === context.savedAt;
+
+for (const [when, moment] of Object.entries({
+  "right before its name is stored": "before",
+  "right after its name is stored": "after",
+  "when its context is written": "later",
+})) {
+  test(`a window that closes ${when} is the current one when it comes back after a restart`, async () => {
+    let h = await settled(setup());
+    const windowId = windowOf(h);
+    const before = JSON.stringify(stored(h));
+    h.firefox.clock.advance(60000);
+    const closing = closeAtName(h, () => (moment === "later" ? null : windowId), {after: moment === "after"});
+    const {local} = h.firefox.browser.storage;
+    const {set} = local;
+    local.set = async values => {
+      if (moment === "later" && closing.id === null && storesContexts(values)) {
+        closing.id = windowId;
+        await closeWindow(h, windowId);
+        h.firefox.events.windows.onRemoved.fire(windowId);
+        await tick();
+      }
+      return set(values);
+    };
+    const reply = await h.request("context.save", {windowId});
+    await h.idle();
+    closing.end();
+    local.set = set;
+    assert.equal(closing.id, windowId, "the window closed at that moment");
+    assert.equal(h.run(`windowRecords.has(${windowId})`), false, "nothing is noted about it");
+    if (moment === "later") {
+      assert.equal(reply.ok, true, reply.error);
+      assert.notEqual(JSON.stringify(stored(h)), before, "the context is saved");
+    } else {
+      assert.equal(reply.ok, false);
+      if (moment === "after") assert.equal(reply.code, "windowNotFound");
+      assert.equal(JSON.stringify(stored(h)), before, "nothing is saved");
+    }
+    assert.ok(nameCounts(stored(h)), "the context has a window name that counts");
+    h.firefox.clock.advance(60000);
+    h = await restart(h);
+    await pass(h, 20000);
+    const back = await reopenWindow(h, windowId);
+    await pass(h, 20000);
+    assert.equal(h.run(`savedWindow(${back})?.isCurrent`), true);
+    await isFollowed(h, back, "what the user does in it is saved");
+  });
+}
+
+// Every way to a window's name. `target` is the window that closes, by default the one of the context "work"; `nth` is the
+// name that `followWindow` stores, when the first look at the window has stored one before.
+const unbound = h => [...h.firefox.windows.values()].find(win => !win.contextId)?.id;
+const NAMINGS = {
+  "a save by the user": {run: (h, windowId) => h.request("context.save", {windowId})},
+  parking: {run: (h, windowId) => h.request("context.park", {windowId})},
+  "Switch, for the window that it leaves": {
+    run: (h, windowId) => h.request("context.switch", {windowId, contextId: "parked"}),
+  },
+  "Switch, for the window that it opens": {
+    isNew: true,
+    run: (h, windowId) => h.request("context.switch", {windowId, contextId: "parked"}),
+  },
+  "opening a parked context": {isNew: true, run: h => h.request("context.open", {contextId: "parked"})},
+  "a new context": {isNew: true, nth: 2, run: h => h.request("context.create", {name: "Fresh"})},
+  "naming a window": {
+    target: unbound,
+    nth: 2,
+    run: h => h.request("context.bind", {windowId: unbound(h), name: "Else"}),
+  },
+  archiving: {run: (h, windowId) => h.request("context.archive", {contextId: "work", windowId})},
+  "Move to…, for the window that the tab leaves": {
+    run: (h, windowId) => h.request("tab.move", {windowId, contextId: "home", tabIds: ["other"]}),
+  },
+  "Move to…, for the window that the tab goes to": {
+    target: h => windowOf(h, "home"),
+    returns: "home",
+    run: (h, windowId) => h.request("tab.move", {windowId, contextId: "home", tabIds: ["other"]}),
+  },
+  "a tool's batch": {
+    prepare: async h => {
+      const host = await connectHost(h.firefox, h);
+      const settings = (apiSettings, params = {}) => h.message("options.html", {apiSettings, ...params});
+      const client = host.client("Agent", {write: true});
+      await client.pair();
+      const [{id: clientId}] = (await settings("status")).result.clients;
+      const scopes = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
+      await settings("approve-pairing", {clientId, scopes, autoApprove: []});
+      const operations = [{type: "close", context: "Work", tabIds: ["other"]}];
+      const {result, error} = await client.call("action.submit", {operations, idempotencyKey: "a".repeat(32)});
+      assert.ok(result, JSON.stringify(error));
+      return async () => {
+        const reply = await settings("approve-action", {actionId: result.actionId});
+        return {ok: reply.result?.state === "succeeded", state: reply.result?.state};
+      };
+    },
+    run: (_h, _windowId, approve) => approve(),
+  },
+  // The first look at the window names it, as nothing tells that it is an older one.
+  "the first save of an empty context's window": {
+    isEmpty: true,
+    run: h => h.run(`serialize(() => saveReturnedContexts()).catch(reportUnlessGone("the test"))`),
+  },
+  // Here the first look leaves it without a name, and the save gives it one.
+  "a later save of an empty context's window": {
+    isEmpty: true,
+    nth: 2,
+    prepare: h => h.run("serialize(() => saveOpenContexts([]))"),
+    run: h => h.run(`serialize(() => saveReturnedContexts()).catch(reportUnlessGone("the test"))`),
+  },
+};
+async function namedAndClosed(act, after) {
+  const contexts = {
+    work: {id: "work", name: "Work", tabs: act.isEmpty ? [] : tree()},
+    home: {id: "home", name: "Home", tabs: [tab("h", null, {active: true})]},
+    parked: {id: "parked", name: "Parked", tabs: [tab("p1", null, {active: true}), tab("p2")]},
+  };
+  const h = setup({contexts, live: act.isEmpty ? ["home"] : ["work", "home"]});
+  if (act.isEmpty) h.firefox.openWindow([{url: page("first"), active: true}], {contextId: "work"});
+  parkedWindowsReopen(h);
+  // The window of an empty context gets its first name in the first save of all.
+  if (act.isEmpty) await h.idle();
+  else await settled(h);
+  const windowId = windowOf(h);
+  const prepared = await act.prepare?.(h);
+  const open = new Set(h.firefox.windows.keys());
+  const newest = () => [...h.firefox.windows.keys()].find(id => !open.has(id));
+  h.firefox.clock.advance(60000);
+  const closing = closeAtName(h, act.isNew ? newest : () => (act.target ?? windowOf)(h), {after, nth: act.nth});
+  const reply = await act.run(h, windowId, prepared);
+  await h.idle();
+  closing.end();
+  await pass(h, 1000);
+  assert.notEqual(closing.id, null, "the window closed at that moment");
+  assert.equal(h.run(`windowRecords.has(${closing.id}) || movedTabIds.has(${closing.id})`), false);
+  const saved = Object.values(savedContexts(h.firefox.storage));
+  return {
+    h,
+    closed: closing.id,
+    isRefused: reply === undefined ? null : reply.ok === false,
+    // The name of a window is random, so what is compared of a context is whether its name counts.
+    saved: saved.map(({id, name, savedAt, tabs, window}) => ({
+      id,
+      name,
+      savedAt,
+      tabs: tabs.map(node => node.id),
+      hasWindow: Boolean(window),
+    })),
+    namesCount: saved.every(nameCounts),
+    windows: [...h.firefox.windows.values()].map(win => [
+      win.contextId ?? null,
+      h.firefox.windowTabs(win.id).map(item => item.metadata?.id ?? item.url),
+    ]),
+  };
+}
+for (const [name, act] of Object.entries(NAMINGS)) {
+  test(`${name} saves nothing for a window that closes right after it got its name, as when it closes right before`, async () => {
+    const {h: _, closed: __, ...before} = await namedAndClosed(act, false);
+    const {h, closed, ...after} = await namedAndClosed(act, true);
+    if (!act.isEmpty) assert.equal(after.isRefused, true, "the request is refused");
+    assert.ok(after.namesCount, "every context has a window name that counts");
+    // What is saved, and which tabs are open where: a move has taken itself back.
+    assert.deepEqual(after, before);
+    // A window that was a context's comes back as its current one.
+    if (act.isNew || act.isEmpty || act.target === unbound) return;
+    const back = await reopenWindow(h, closed);
+    await pass(h, 700);
+    await isFollowed(h, back, "what the user does in it is saved", act.returns);
+  });
+}
+
 test("a window that is older than its context says so until it is saved (#356)", async () => {
   const h = await settled(setup());
   parkedWindowsReopen(h);

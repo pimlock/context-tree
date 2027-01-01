@@ -165,6 +165,7 @@ catch, and a report from before Chrome stopped the worker by itself, after 30 se
 | `firefox-palette-groups` | tab groups in the palette: Enter goes to the first tab, in another window and in a parked context |
 | `firefox-undo-keeps-history` | Ctrl+Z after closing one tab: history, name, note, place and group come back |
 | `firefox-reopen-keeps-page` | Ctrl+Z brings a tab back with its typed text and scroll position, and it does not count as viewed |
+| `firefox-closed-windows` | a window that closes while the worker saves it, or while the windows of empty contexts are saved, leaves nothing by its ID in the worker's memory, and no window goes on waiting for its tabs |
 | `firefox-bridge-v3` | native messaging: pair, read, apply with approval, auto-approval, open parked, Alfred |
 | `extension-errors` | the run's list of errors has each error of a page, the popup and the worker once, and what the worker reported |
 | `refusals` | what `compat.js` refuses shows in the page's language (`--locale pl`), and the worker reports none of it |
