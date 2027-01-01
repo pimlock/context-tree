@@ -115,7 +115,7 @@ Add `--json` for output that programs can read. `context-tree help` lists everyt
 
 **Tools that you connected with the old Python bridge**
 
-They no longer connect, and Settings says that the local host is outdated. Install `context-tree`, run `context-tree setup`, and approve the tool again.
+They no longer connect, and Settings says that the local host is outdated. Install `context-tree` and run `context-tree setup`. While it waits, click **Try again** below the switch in **Settings → Tools and agents**, or turn the switch on if it is off. Then approve the tool again.
 
 ## What a tool can read
 
@@ -173,9 +173,9 @@ It checks whether Firefox knows the program, whether the program runs and for wh
 
 ### Firefox is not connected
 
-This is exit code 3. Run `context-tree doctor` first, and then `context-tree setup`. In Firefox, check the first switch in **Settings → Tools and agents**. If it is on, turn it off and on.
+This is exit code 3. Run `context-tree doctor` first, and then `context-tree setup`. In Firefox, turn on the first switch in **Settings → Tools and agents**. If it is already on, click **Try again** below it.
 
-If Firefox says that the program is too old, update it with `brew upgrade context-tree`, or run the install script again, then run `context-tree setup`.
+If Settings says that the program is too old, update it with `brew upgrade context-tree`, or run the install script again, then run `context-tree setup`. Context Tree doesn't start the new program by itself after that: while `setup` waits, click **Try again** below the switch.
 
 ### Not paired or not allowed
 
