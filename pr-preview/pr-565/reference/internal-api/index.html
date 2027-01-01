@@ -226,6 +226,10 @@
 <td><code dir="auto">tab.reparent</code></td>
 <td><code dir="auto">windowId</code>, <code dir="auto">tabId</code>, <code dir="auto">parentId</code> or <code dir="auto">null</code>. A pinned tab can only have a pinned parent</td>
 </tr>
+<tr>
+<td><code dir="auto">error.list</code></td>
+<td>None. For tests: <code dir="auto">total</code>, how many errors the background did not expect since it started, and <code dir="auto">errors</code>, the newest 50 as <code dir="auto">{where, error, stack}</code>. They are also in the console of the background page. Nothing of them is stored</td>
+</tr>
 </tbody>
 </table>
 <details><summary>Design references</summary><p>Sidebery’s session-backed tree metadata and snapshots and Session Flow’s open/parked window model informed the design (all source code here is written from scratch):</p><ul>
