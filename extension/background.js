@@ -293,11 +293,12 @@ const placedTabs = new Set();
 async function placeReopenedParents() {
   await closedParentsLoaded;
   if (!closedParents.size) return;
-  // In a window that a page keeps from closing, they are placed once it has its groups back (waitForClose).
-  const isOpen = tab => !tab.incognito && !removedTabIds.has(tab.id) && !slowCloses.has(tab.windowId);
-  const tabs = (await browser.tabs.query({})).filter(isOpen);
+  const tabs = (await browser.tabs.query({})).filter(tab => !tab.incognito && !removedTabIds.has(tab.id));
   const nodes = await readTabNodes(tabs);
-  const back = tabs.filter((tab, i) => closedParents.has(nodes[i]?.id) && !placedTabs.has(tab.id));
+  // In a window that a page keeps from closing, they are placed once it has its groups back (waitForClose).
+  const isBack = (tab, i) =>
+    closedParents.has(nodes[i]?.id) && !placedTabs.has(tab.id) && !slowCloses.has(tab.windowId);
+  const back = tabs.filter(isBack);
   if (!back.length) return;
   const needed = closedParentsNeeded(tabs, nodes);
   for (const windowId of new Set(back.map(tab => tab.windowId))) {
