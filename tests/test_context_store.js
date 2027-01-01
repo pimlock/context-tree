@@ -2489,6 +2489,187 @@ test("a refresh of the sidebar reads no saved tabs from storage, however many ar
   assert.ok(bytesRead[150] < 2000, `${bytesRead[150]} bytes of other settings`);
 });
 
+// Counts how many saved tabs of each context the background goes through, ID -> number. The tabs that the store reads
+// are given to it behind a counter, which it keeps as it keeps them. A context that is saved again is counted no more.
+function countTabReads(firefox) {
+  const reads = {};
+  const {local} = firefox.browser.storage;
+  const get = local.get;
+  local.get = async keys => {
+    const values = await get(keys);
+    for (const [key, value] of Object.entries(values)) {
+      if (!key.startsWith(keyOf("")) || !Array.isArray(value?.tabs)) continue;
+      value.tabs = new Proxy(value.tabs, {
+        get(tabs, index, receiver) {
+          if (typeof index === "string" && /^\d+$/.test(index)) reads[value.id] = (reads[value.id] ?? 0) + 1;
+          return Reflect.get(tabs, index, receiver);
+        },
+      });
+    }
+    return values;
+  };
+  return reads;
+}
+
+// Notes what the background asks about a window or a context: whether the window is older, what parking or archiving it
+// would lose, and which tabs it has. Each as [what, the window or the context].
+function watchQuestions(h, firefox) {
+  const asked = [];
+  h.sandbox.noteQuestion = (...question) => asked.push(question);
+  h.run(`for (const name of ["isOlderWindow", "tabsParkingDrops", "newerPages", "parkingLoss", "archivePlan"]) {
+    const ask = globalThis[name];
+    globalThis[name] = (...args) => {
+      noteQuestion(name, name === "archivePlan" ? args[1].id : args[0]);
+      return ask(...args);
+    };
+  }`);
+  const {tabs} = firefox.browser;
+  const query = tabs.query;
+  tabs.query = filter => {
+    asked.push(["tabs.query", filter.windowId ?? "every window"]);
+    return query(filter);
+  };
+  return asked;
+}
+
+// The parked contexts here were never used as a whole, so the list says when one of their tabs was used last.
+test("a refresh of the sidebar goes through no saved tab of another context and asks nothing of another window but its tabs, however many are saved", async () => {
+  const work = {};
+  for (const tabs of [150, 5100, 12100]) {
+    const firefox = createFirefox({contexts: {...manyContexts(tabs), ...three()}, live: ["alpha", "beta"]});
+    const reads = countTabReads(firefox);
+    const h = loadBackground(firefox);
+    await h.idle();
+    assert.ok(reads["parked-0"] > 0, "the start went through them, and was counted");
+    const [windowId, other] = [...firefox.windows.keys()];
+    const asked = watchQuestions(h, firefox);
+    const refresh = async () => {
+      await ok(h, "tree.get", {windowId, appearance: true});
+      await ok(h, "group.list", {windowId});
+      return ok(h, "context.list", {windowId, others: "brief"});
+    };
+    await refresh();
+    for (const id of Object.keys(reads)) delete reads[id];
+    asked.length = 0;
+    const contexts = await refresh();
+    assert.deepEqual(
+      Object.keys(reads).filter(id => id !== "alpha"),
+      [],
+      `${tabs} saved tabs: only the saved tabs of the window's own context are looked at`,
+    );
+    assert.deepEqual(
+      asked.filter(([, about]) => about !== windowId && about !== "alpha"),
+      [["tabs.query", other]],
+      "the other open context is only asked for its tabs, to count them",
+    );
+    assert.equal(
+      contexts.reduce((sum, item) => sum + (item.tabs ?? 0), 0),
+      tabs + 4,
+      "it still counts every tab of the other contexts",
+    );
+    assert.equal(contexts.length, Object.keys(savedContexts(firefox.storage)).length);
+    work[tabs] = asked;
+  }
+  assert.deepEqual(work[5100], work[150]);
+  assert.deepEqual(work[12100], work[150]);
+});
+
+test("the whole list of contexts goes through no saved tab of a parked context, however many are saved", async () => {
+  for (const tabs of [150, 5100, 12100]) {
+    const firefox = createFirefox({contexts: {...manyContexts(tabs), ...three()}, live: ["alpha", "beta"]});
+    const reads = countTabReads(firefox);
+    const h = loadBackground(firefox);
+    await h.idle();
+    assert.ok(reads["parked-0"] > 0, "the start went through them, and was counted");
+    const [windowId] = [...firefox.windows.keys()];
+    await ok(h, "context.list", {windowId});
+    for (const id of Object.keys(reads)) delete reads[id];
+    const contexts = await ok(h, "context.list", {windowId});
+    assert.deepEqual(
+      Object.keys(reads).filter(id => !["alpha", "beta"].includes(id)),
+      [],
+      `${tabs} saved tabs: only the saved tabs of the open contexts are looked at`,
+    );
+    assert.equal(
+      contexts.reduce((sum, item) => sum + item.tabs, 0),
+      tabs + 6,
+    );
+  }
+});
+
+// When a context was last used, as the list says it for one that was never used as a whole: the latest use of a saved tab.
+const usesListed = async h =>
+  Object.fromEntries((await ok(h, "context.list")).map(({id, lastUsedAt}) => [id, lastUsedAt]));
+const usesSaved = storage =>
+  Object.fromEntries(
+    Object.entries(savedContexts(storage)).map(([id, {tabs}]) => [
+      id,
+      Math.max(0, ...tabs.map(node => node.lastUsedAt ?? 0)),
+    ]),
+  );
+const used = (id, name, ...times) =>
+  context(
+    id,
+    name,
+    times.map((lastUsedAt, index) => tab(`${id}-${index + 1}`, null, {active: index === 0, lastUsedAt})),
+  );
+
+test("the list says when a tab of each context was last used, as it is saved, after every kind of write and after a start", async () => {
+  const seed = {
+    alpha: used("alpha", "Alpha", 300, 100),
+    beta: used("beta", "Beta", null, 200),
+    gamma: used("gamma", "Gamma"),
+  };
+  let h = await start({contexts: structuredClone(seed)});
+  const same = async what => {
+    assert.deepEqual(await usesListed(h), usesSaved(h.storage), what);
+    const isKept = "contexts().then(items => Object.values(items).every(item => latestTabUses.has(item)))";
+    assert.equal(
+      await h.run(isKept),
+      true,
+      `${what}: the store knows it of every context without going through its tabs`,
+    );
+    return usesSaved(h.storage);
+  };
+  assert.deepEqual(await same("after the move from contexts.v1"), {alpha: 300, beta: 200, gamma: 0});
+
+  await h.changeSaved(saved => {
+    saved.alpha.tabs[1].lastUsedAt = 900;
+    saved.gamma.tabs.push(tab("gamma-1", null, {lastUsedAt: 50}));
+  });
+  assert.deepEqual(await same("after a save of tabs that were used"), {alpha: 900, beta: 200, gamma: 50});
+  await h.changeSaved(saved => {
+    saved.alpha.tabs.pop();
+  });
+  assert.deepEqual(await same("after a save without the tab that was used last"), {alpha: 300, beta: 200, gamma: 50});
+  await ok(h, "context.note.set", {contextId: "beta", note: "A note"});
+  await same("after a save that leaves the tabs as they are");
+  await h.changeSaved(saved => {
+    saved.delta = used("delta", "Delta", 700);
+    delete saved.gamma;
+  });
+  assert.deepEqual(await same("after a new context and a removed one"), {alpha: 300, beta: 200, delta: 700});
+  await ok(h, "context.delete", {contextId: "beta", expectedTabs: 2});
+  assert.deepEqual(await same("after a context was deleted"), {alpha: 300, delta: 700});
+
+  // A background that starts again has nothing but what is stored: Chrome stops its worker after 30 seconds without work.
+  h = await restart(h);
+  assert.deepEqual(await same("after a start"), {alpha: 300, delta: 700});
+
+  // An earlier version stored its contexts again: one that differs is kept as a copy, and a new one is added.
+  h.storage[OLD] = {alpha: used("alpha", "Alpha", 300, 1200), epsilon: used("epsilon", "Epsilon", 40)};
+  h = await restart(h);
+  const copied = await same("after a start that copies contexts");
+  assert.deepEqual(Object.values(copied), [300, 700, 1200, 40]);
+
+  // What an earlier version of the store listed that is no context is taken out of the list.
+  h.storage[INDEX] = {...h.storage[INDEX], ids: [...h.storage[INDEX].ids, "odd"]};
+  h.storage[keyOf("odd")] = "text";
+  h = await restart(h);
+  h.expectReports(TAKEN_OUT(["odd"]));
+  assert.deepEqual(Object.values(await same("after a start that takes a value out")), [300, 700, 1200, 40]);
+});
+
 test("writes that change several keys are one call: archive, restore, delete and a new context", async () => {
   const h = await start({storage: {[USAGE]: {alpha: 1, beta: 2, gamma: 3}}});
   const calls = watchStorage(h.firefox);
