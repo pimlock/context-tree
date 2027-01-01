@@ -991,6 +991,22 @@ ul { margin: 0; padding: 0; list-style: none; }
 .note-link { color: var(--brand); text-underline-offset: 2px; cursor: pointer; }
 /* For screen readers, which can leave out a tooltip. */
 .spoken-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* What keeps the sidebar from showing its content (page-notice.js), above the name. A long text in a low panel scrolls
+   instead of taking the room of the tabs. Empty, it takes no room, but is not `display: none`: like #copy-said, the live
+   region is there before its first text. */
+#page-notice:not(:empty) {
+  max-height: 40vh;
+  margin-block-end: 8px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border: 1px solid var(--warning-line);
+  border-radius: 7px;
+  background: var(--bg);
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+#page-notice p { margin: 0; }
+#page-notice p + p { margin-block-start: 6px; }
 #older-window { position: relative; margin: 8px 0 0; padding-inline-start: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 /* The context's note, under the toolbar. A long one scrolls instead of taking the room of the tabs. */
 #context-note-view {

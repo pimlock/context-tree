@@ -87,7 +87,8 @@ function copyPageTitle(fromId, toId) {
 }
 
 // Learns the titles of failed pages that only a saved context has, as after a restart: from any context, because the tab
-// can have moved since. `nodes` have the title that Firefox shows as `pageTitle`.
+// can have moved since. `nodes` have the title that Firefox shows as `pageTitle`. While the saved contexts can't be read,
+// the titles stay unknown and are asked for again with the next read, so the open tabs can be listed all the same.
 async function learnSavedTitles(nodes) {
   const lacksTitle = ({tabId, url}) => {
     const known = pageTitles.get(tabId);
@@ -95,7 +96,11 @@ async function learnSavedTitles(nodes) {
   };
   const wanted = new Map(nodes.filter(lacksTitle).map(node => [node.id, node]));
   if (!wanted.size) return;
-  for (const {tabs} of Object.values(await contexts())) {
+  const items = await contexts().catch(error => {
+    if (!isContextsRefusal(error)) throw error;
+    return {};
+  });
+  for (const {tabs} of Object.values(items)) {
     for (const saved of tabs) {
       const node = wanted.get(saved.id);
       const title = node?.url === saved.url ? savedPageTitle(saved) : null;

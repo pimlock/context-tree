@@ -25,6 +25,11 @@ let titleRefused = false;
 let parkingUnnamed = false;
 const SAVE_ICON = "m5 12 5 5 9-10";
 const statusLine = createStatusLine($("status"));
+// The notice above the name (page-notice.js). While the saved contexts can't be read (context-store.js), it has the
+// background's words for that, which `contextsRefusal` keeps. The window's name, note and park controls are off then.
+const pageNotice = createPageNotice($("page-notice"));
+let contextsRefusal = "";
+let contextsTimer;
 
 // kind "done" reports what an action did and clears by itself; "notice" is an error or asks the user to act, and stays.
 function showStatus(text, kind = "done") {
@@ -1046,7 +1051,7 @@ function openWindowMenu(event) {
       button("select-mode", "select", selectionMode ? t("sidebarStopSelecting") : t("sidebarSelectTabs")),
     ],
     [
-      button("rename", "pen", savedContextName ? t("sidebarRenameContext") : t("sidebarNamePlaceholder")),
+      button("rename", "pen", nameButtonLabel()),
       ...(savedContextId
         ? [
             {
@@ -1611,14 +1616,17 @@ function rowHolding(id) {
 }
 
 // After the list scrolls by itself, a click can be meant for what was under the mouse before. So for a moment a press
-// works only on that, with everything that follows from it: a click, a menu, a drag.
+// works only on that, with everything that follows from it: a click, a menu, a drag. The same goes for all that is below
+// the notice when it comes, goes or gets other words, as the header then has another height.
 const SEEN_AFTER = 600;
 let mousePlace;
 // Whether a mouse button is down in the list.
 let pressed = false;
-// {aim, until}: what the mouse pointed at, and when a press counts again.
+// {aim, until, areas}: what the mouse pointed at, when a press counts again, and the elements whose content has moved.
 let heldAim;
 let pressIgnored = false;
+// The elements in which the press that is ignored now was made.
+let ignoredAreas = [];
 
 // Names what a press on this element is for: the row, and its button or link.
 function aimOf(element) {
@@ -1641,29 +1649,37 @@ function scrollToRow(id) {
   if (revealedTop !== top) holdAim(aim);
 }
 
-// Rows have moved under the mouse, which pointed at `aim` before.
-function holdAim(aim) {
-  // A second scroll soon after the first still protects what was there before both.
-  const held = {aim: heldAim && performance.now() < heldAim.until ? heldAim.aim : aim, until: Infinity};
+// Rows have moved under the mouse, which pointed at `aim` before. `areas`: the elements whose content has moved.
+function holdAim(aim, areas = [mainElement]) {
+  // A second move soon after the first still protects what was there before both, wherever either of them moved it.
+  const earlier = heldAim && performance.now() < heldAim.until ? heldAim : null;
+  const held = {
+    aim: earlier ? earlier.aim : aim,
+    until: Infinity,
+    areas: earlier ? [...new Set([...earlier.areas, ...areas])] : areas,
+  };
   heldAim = held;
   requestAnimationFrame(() => {
     held.until = performance.now() + SEEN_AFTER;
   });
 }
 
+const isIn = (areas, target) => areas.some(area => area.contains(target));
+
 function onMousePress(event) {
   pressIgnored =
     !!heldAim &&
-    mainElement.contains(event.target) &&
+    isIn(heldAim.areas, event.target) &&
     event.timeStamp < heldAim.until &&
     aimOf(event.target) !== heldAim.aim;
+  if (pressIgnored) ignoredAreas = heldAim.areas;
   pressed = !pressIgnored && mainElement.contains(event.target);
   stopIgnored(event);
 }
 
 function stopIgnored(event) {
   // A click by script or keyboard, such as Enter on a button, comes without a press.
-  if (!pressIgnored || !mainElement.contains(event.target) || (event.type === "click" && !event.detail)) return;
+  if (!pressIgnored || !isIn(ignoredAreas, event.target) || (event.type === "click" && !event.detail)) return;
   event.preventDefault();
   event.stopPropagation();
 }
@@ -2893,39 +2909,76 @@ $("copy-dismiss").onclick = () => {
   void action(() => call("tab.copies.dismiss", {tabId: tab.id}));
 };
 
+function askForContextsLater() {
+  clearTimeout(contextsTimer);
+  contextsTimer = setTimeout(scheduleRender, CONTEXTS_ASK_AGAIN_MS);
+}
+
+// Takes the error of a request that was refused because the saved contexts can't be read, and nothing once they are
+// read again. Until then the sidebar asks again by itself, and shows what it knew of them before, if anything.
+function showContextsRefusal(error) {
+  const text = error?.message ?? "";
+  clearTimeout(contextsTimer);
+  if (text) askForContextsLater();
+  if (text === contextsRefusal) return;
+  // An action that was refused meanwhile said the same in the status line.
+  if (!text && $("status").textContent === contextsRefusal) statusLine.clear();
+  const aim = aimAtMouse();
+  contextsRefusal = text;
+  pageNotice.show("contexts", text);
+  showContextName();
+  // The header has another height now, so its buttons and the rows can have moved under a mouse that rests.
+  if (aimAtMouse() !== aim) holdAim(aim, [$("sidebar-header"), $("pinned-tabs"), mainElement]);
+}
+
 async function render() {
   if (windowId === undefined) return;
   const revision = ++viewRevision;
+  let refusal;
+  // The open tabs need no saved contexts, so each answer is shown without the others: a refused one is undefined.
+  /** @template Value @param {Promise<Value>} asked @returns {Promise<Value | undefined>} */
+  const unlessRefused = asked =>
+    asked.catch(error => {
+      if (!refusesContexts(error)) throw error;
+      refusal = error;
+      return undefined;
+    });
   const [tree, contexts, groups] = await Promise.all([
-    call("tree.get", {appearance: true}),
-    call("context.list"),
-    call("group.list"),
+    unlessRefused(call("tree.get", {appearance: true})),
+    unlessRefused(call("context.list")),
+    unlessRefused(call("group.list")),
   ]);
   if (revision !== viewRevision) return;
-  const current = contexts.find(context => context.windowId === windowId);
-  moveTargets = sortContexts(contexts, uiLanguage).filter(context => context.id !== current?.id);
-  savedContextId = current?.id ?? null;
-  savedContextNote = current?.note ?? "";
-  savedContextLoss = parkLoss(current ?? {});
-  savedContextArchive = current?.archive ?? null;
-  $("older-window").hidden = !current?.older;
-  const contextName = current?.name ?? "";
-  if (savedContextName !== contextName) {
-    savedContextName = contextName;
-    if (!renaming) $("name").value = contextName;
-    showContextName();
-    browser.sidebarAction.setTitle({windowId, title: plainText(contextName) || null}).catch(error => {
-      console.error("Context Tree: could not update the sidebar title", error);
-      titleRefused = true;
-      layoutHeader();
-    });
+  showContextsRefusal(refusal);
+  if (contexts) {
+    const current = contexts.find(context => context.windowId === windowId);
+    moveTargets = sortContexts(contexts, uiLanguage).filter(context => context.id !== current?.id);
+    savedContextId = current?.id ?? null;
+    savedContextNote = current?.note ?? "";
+    savedContextLoss = parkLoss(current ?? {});
+    savedContextArchive = current?.archive ?? null;
+    $("older-window").hidden = !current?.older;
+    const contextName = current?.name ?? "";
+    if (savedContextName !== contextName) {
+      savedContextName = contextName;
+      if (!renaming) $("name").value = contextName;
+      showContextName();
+      browser.sidebarAction.setTitle({windowId, title: plainText(contextName) || null}).catch(error => {
+        console.error("Context Tree: could not update the sidebar title", error);
+        titleRefused = true;
+        layoutHeader();
+      });
+    }
   }
   updateSaveButtons();
-  refreshTree(tree, groups);
-  statusLine.rendered(statusLineSubject(tree, contextName, groups));
+  if (tree && groups) {
+    refreshTree(tree, groups);
+    statusLine.rendered(statusLineSubject(tree, savedContextName, groups));
+  }
   if (renderError !== undefined && $("status").textContent === renderError) statusLine.clear();
   renderError = undefined;
-  await refreshCopies(tree, revision);
+  // Which other tabs have the current tab's page is read from the saved contexts.
+  if (tree && !refusal) await refreshCopies(tree, revision);
 }
 
 // Coalesces bursts of tab events. Each event waits 80 ms for quiet, but a continuous burst
@@ -2949,6 +3002,8 @@ function scheduleRender() {
         othersChanged = true;
         showStatus(error.message, "notice");
         renderError = error.message;
+        // Whatever else fails, the notice stays, and so does the asking.
+        if (contextsRefusal) askForContextsLater();
       });
     },
     Math.max(0, Math.min(80, refreshDeadline - now)),
@@ -3002,7 +3057,7 @@ function updateContextNote() {
   button.hidden = noteButtonHidden();
   if (viewHadFocus && !shown) button.focus();
   else if (buttonHadFocus && button.hidden && shown) $("edit-context-note").focus();
-  button.disabled = windowId === undefined || savingContext || !savedContextId;
+  button.disabled = windowId === undefined || savingContext || !savedContextId || Boolean(contextsRefusal);
   button.classList.toggle("has-note", hasNote);
   const label = !hasNote
     ? t("sidebarAddContextNote")
@@ -3021,19 +3076,31 @@ function noteButtonHidden() {
 }
 
 function updateSaveButtons() {
-  const unavailable = windowId === undefined || savingContext;
+  const unavailable = windowId === undefined || savingContext || Boolean(contextsRefusal);
   $("save").disabled = unavailable || !$("name").value.trim();
   $("park").disabled = unavailable;
   $("rename").disabled = unavailable;
   updateContextNote();
 }
 
+// Without the saved contexts, a window whose name was not read before is not known to have none.
+function nameUnknown() {
+  return Boolean(contextsRefusal) && !savedContextName;
+}
+
+// What the pencil does. While the name is not known, it says only what it is about: the window may have a name.
+function nameButtonLabel() {
+  if (nameUnknown()) return t("paletteContextName");
+  return savedContextName ? t("sidebarRenameContext") : t("sidebarNamePlaceholder");
+}
+
 function showContextName() {
   const heading = $("context-name");
   heading.textContent = savedContextName || t("sidebarUnnamedWindow");
+  heading.hidden = nameUnknown();
   heading.title = savedContextName ?? "";
   heading.classList.toggle("unnamed", !savedContextName);
-  const label = savedContextName ? t("sidebarRenameContext") : t("sidebarNamePlaceholder");
+  const label = nameButtonLabel();
   $("rename").title = label;
   $("rename").setAttribute("aria-label", label);
   updateSaveButtons();
@@ -3056,9 +3123,10 @@ function toolbarHasName() {
 }
 
 // When Firefox's header shows a named context's name, ours is out of view and rename and park sit beside the search.
-// An unnamed window keeps its row, since Firefox's header then just says "Context Tree".
+// An unnamed window keeps its row, since Firefox's header then just says "Context Tree". A window whose name is not
+// known has nothing to show in that row, so its buttons sit beside the search too.
 function layoutHeader() {
-  const inToolbar = toolbarHasName();
+  const inToolbar = toolbarHasName() || nameUnknown();
   const focused = /** @type {HTMLButtonElement} */ (document.activeElement);
   const buttons = [$("rename"), $("context-note"), $("park")];
   const place = inToolbar ? $("toolbar") : $("context-view");
@@ -3077,7 +3145,7 @@ let contextNameDraft;
 let typedContextName;
 // Switches the header between the context name and its edit field.
 function setRenaming(on, park = false) {
-  if (on && (windowId === undefined || savingContext)) return;
+  if (on && (windowId === undefined || savingContext || contextsRefusal)) return;
   const hadFocus = $("name-form").contains(document.activeElement);
   const wasParking = parkingUnnamed;
   clearNameProblem();

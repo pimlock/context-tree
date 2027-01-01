@@ -126,6 +126,7 @@
         "extension/site-icons.js",
         "extension/shortcuts.js",
         "extension/status-line.js",
+        "extension/page-notice.js",
         "extension/tab-actions.js",
         "extension/tab-age.js",
         "extension/tab-audio.js",

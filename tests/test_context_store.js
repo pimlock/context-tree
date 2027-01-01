@@ -2101,6 +2101,55 @@ test("a minute without the saved contexts, with three sidebars open, is one repo
   assertReported(h, [OLD_NOT_REMOVED]);
 });
 
+test("while the saved contexts can't be read, a window's tabs are still read, also with a page that failed to load", async () => {
+  const firefox = createFirefox({contexts: three(), live: ["alpha"], clock: createClock(START)});
+  firefox.fault.storageRemove = keys => keys.includes(OLD);
+  const calls = watchStorage(firefox);
+  const h = loadBackground(firefox);
+  const [windowId] = [...firefox.windows.keys()];
+  const change = (item, changes) => {
+    Object.assign(item, changes);
+    firefox.events.tabs.onUpdated.fire(item.id, changes, structuredClone(item));
+  };
+  // After a restart only the saved context has the title of a page that fails to load.
+  const failed = [...firefox.tabs.values()].find(item => item.url.endsWith("/alpha-1"));
+  change(failed, {title: failed.url.replace(/^https?:\/\//, "")});
+  change(failed, {status: "complete"});
+  change(failed, {title: "Problem loading page"});
+  change(failed, {favIconUrl: "chrome://global/skin/icons/info.svg"});
+
+  const tree = await ok(h, "tree.get", {windowId, appearance: true});
+  assert.deepEqual(
+    tree.map(({id, parentId, failed}) => [id, parentId, failed === true]),
+    [
+      ["alpha-1", null, true],
+      ["alpha-2", "alpha-1", false],
+    ],
+  );
+  assert.equal(tree[0].title, failed.url, "its title is not known without the saved context");
+  assert.deepEqual(await ok(h, "group.list", {windowId}), []);
+  assert.equal((await ok(h, "tab.overview")).length, 2, "Your tabs lists them too");
+  // What needs the saved contexts, or would write them, is refused as before.
+  for (const [method, params] of [
+    ["context.list", {windowId}],
+    ["palette.tabs", {windowId}],
+    ["context.bind", {windowId, name: "Other"}],
+    ["context.save", {windowId}],
+    ["context.park", {windowId}],
+  ]) {
+    assertNotRead(await h.request(method, params), method);
+  }
+  assert.deepEqual(calls.filter(isContextWrite).filter(({name}) => name === "set").length, 1, "only the move wrote");
+  assertReported(h, [OLD_NOT_REMOVED]);
+
+  // Once they are read, the failed page gets its title from its context.
+  firefox.fault.storageRemove = null;
+  firefox.clock.advance(10000);
+  const after = await ok(h, "tree.get", {windowId, appearance: true});
+  assert.deepEqual([after[0].title, after[0].failed], ["alpha-1", true]);
+  assert.equal((await listed(h)).length, 3);
+});
+
 test("a context that the index lists without a value is reported, and the others are there", async () => {
   const firefox = createFirefox({clock: createClock(START)});
   delete firefox.storage[OLD];
