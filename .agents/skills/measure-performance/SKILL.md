@@ -39,9 +39,11 @@ folder in the scratchpad.
   machine that gets slower during the run moves both sides alike, best with an even number. `context.open` and the
   memory metrics, one sample per session, get two. Without it, `bench` measures one folder, and
   `compare BASE.json HEAD.json` compares two results.
-- A full run (`--sizes 100,400,1000 --repeats 5`) takes about 7 minutes in the VM on an M3 Pro, and a bit more than
-  twice that with `--reference`, because each session sets up and warms up on its own. For a quick look use
-  `--sizes 400 --repeats 3`; compare only runs made with the same sizes.
+- A full run (`--sizes 100,400,1000 --repeats 5`) took about 7 minutes in the VM on an M3 Pro, and a bit more than
+  twice that with `--reference`, because each session sets up and warms up on its own. That was before the workload with
+  the parked contexts, which adds 9 s to a session at 100 tabs, 12 s at 400 and 22 s at 1000 with two repeats: 3 of the
+  21 minutes that a run with `--reference` and 4 repeats took while other agents used the VM. The log has a line with
+  its time for each session. For a quick look use `--sizes 400 --repeats 3`; compare only runs made with the same sizes.
 - `vm.mjs bench` takes both places for a browser, so it waits for scenario runs and they wait for it. Desktop sessions
   and builds still run next to it and show up as noise; it names the other containers. Run it again if a
   difference is near its threshold.
@@ -76,7 +78,7 @@ samples, median, MAD (median absolute deviation), min and max.
 | `parked.note.set` | There, `context.note.set` for the open context: a small save. |
 | `parked.autosave` | There, from a new tab in the open window until an auto-save has stored it. 500 ms of it are the time that an auto-save waits after the last change. |
 | `parked.start` | There, the background page loaded again, until it answers a `context.list`. The extension's pages stay open. |
-| `parked.start.move` | The same after all contexts were put back under `contexts.v1`, where versions up to 0.37.0 kept them, so that this start moves each to its own key: the first start after that update. |
+| `parked.start.move` | The same after all contexts were put back under `contexts.v1`, where versions up to 0.37.0 kept them, so that this start moves each to its own key: the first start after that update. A side that still stores `contexts.v1` moves nothing. |
 | `parked.memory.background` | The background's memory there, measured as `memory.background`. One sample per run. |
 
 The env block records Firefox, commit (and whether `extension/` had uncommitted changes), OS, CPU, runner and
@@ -108,13 +110,19 @@ describes. A new Firefox shifts every metric, but on both sides of a night, so i
   page cost; `*.create` mostly shows Firefox itself.
 - A regression at 1000 tabs but not at 100 points at something that grows with the tree (an O(n²) loop, a
   `tree.get` per tab).
+- `parked.*` show what the contexts that are saved and not open cost. Read them next to the same thing without parked
+  contexts, earlier in the run: `parked.refresh` holds a `tree.get` of the same size, and `parked.memory.background` less
+  `memory.background` is the memory for 13 N parked tabs, about 0.35 KB each. Before #552, a refresh, a note and an
+  auto-save read or wrote every saved context: at 1000 tabs a refresh took 2.4 times as long and a note 9 times.
 - Before claiming a regression in a PR or review, rerun both sides and quote both runs.
 
 ## The nightly run
 
 `.github/workflows/perf.yml` measures main and the reference in turns in one job, so on one machine, and compares them. A
 night therefore needs no earlier nights: one on a CPU model that never ran before is compared like any other. The
-benchmark takes about 2.3 times as long as one side alone: 20 minutes on a fast CPU, about 35 on the slowest seen. It is report-only: a regression never fails the run.
+benchmark takes about 2.3 times as long as one side alone: 25 minutes on a fast CPU (an EPYC 9V45), of which the workload
+with the parked contexts takes 3. On the slowest seen, an EPYC 7763, it took 37 and 44 minutes before that workload came in.
+It is report-only: a regression never fails the run.
 
 ### The reference
 
@@ -217,3 +225,28 @@ REGRESSED, and nothing else. The nightly compares two sides of the
 same run. Two CI runs that measured the same extension on both sides (an EPYC 7763 with 5 repeats and an EPYC 9V45 with 4)
 flagged nothing: timings differed by up to 20% (`open.window.queue@1000`), most by less than 10%, and memory by up to 3%.
 Tighten a threshold once more nights in `perf-data` show the same.
+
+### The parked contexts
+
+The thresholds of `parked.*` come from the VM, on the last day of December 2026 with Firefox 163.0b2: two runs with
+`--reference` that had the same extension on both sides, at the nightly's sizes with 4 repeats, while four to seven
+containers of other agents were in the VM. Such a run has four sessions per size, and a night compares the median of two
+sessions with that of two others. "Gap" is the largest difference between any two of the eight sessions of a size and any
+two others, 210 ways for each size. "Before #552" is the commit before #552 against the one after it, in a run of their
+own: what losing that gain looks like, at 100, 400 and 1000 tabs.
+
+| Metric | Largest gap | Threshold (worse by more than both) | Before #552 |
+| --- | --- | --- | --- |
+| `parked.refresh` | 43% (3 ms) at 100, 16% (7.5 ms) at 1000 | 40% and 10 ms | +6.5 ms (+100%), +27 ms (+142%), +65 ms (+137%) |
+| `parked.note.set` | 200% (10 ms) at 100, 62% (16 ms) at 1000 | 75% and 20 ms | +40 ms (+242%), +147 ms (+598%), +324 ms (+799%) |
+| `parked.autosave` | 9% (55 ms) | 15% and 75 ms | +44 ms (+8%), +147 ms (+24%), +336 ms (+50%) |
+| `parked.start` | 38% (54 ms) | 50% and 75 ms, as for every metric without a rule | +7 ms, +24 ms, +24 ms (+13%), and in another such run +108 ms (+63%) at 1000 |
+| `parked.start.move` | 20% (26 ms) at 100, and 40% (434 ms) at 1000, where one session took 1.9 and 2.0 s instead of 1.1 s | the same | it moved nothing |
+| `parked.memory.background` | 3% (0.1 MB) | 10% and 512 KB | the same within 3% |
+
+With these, neither run flags a parked metric, and neither does a run of the workflow with the same extension on both
+sides (an EPYC 9V45: every parked metric within 15% and 24 ms, most within 5%). The commit before #552 is REGRESSED in 7 of
+them in the VM: `parked.note.set` at every size, `parked.refresh` and `parked.autosave` at 400 and 1000. So is the
+reference before this one, cf72d99f, in the same 7 on GitHub's machine (a Xeon Platinum 8573C). At 100 tabs most of what
+was lost is under the absolute floors, so look at 400 and 1000. 500 ms of `parked.autosave` are the time that an auto-save
+waits, whatever the save costs, so its relative threshold is small.

@@ -89,12 +89,12 @@ test("with parked contexts, losing what one key per context gained is a regressi
   const {judge, thresholdFor} = await load();
   // Measured in the VM: the commit before #552 against the one after it, and the same extension against itself.
   const lost = [
-    ["parked.note.set@100", 14, 49],
-    ["parked.note.set@1000", 36, 367],
-    ["parked.refresh@1000", 46, 113],
-    ["parked.autosave@400", 606, 731],
-    ["parked.autosave@1000", 659, 1011],
-    ["parked.start@1000", 173, 281],
+    ["parked.note.set@100", 16.5, 56.5],
+    ["parked.note.set@1000", 40.5, 364],
+    ["parked.refresh@400", 19, 46],
+    ["parked.refresh@1000", 47, 112],
+    ["parked.autosave@400", 600, 746],
+    ["parked.autosave@1000", 665, 1000],
   ];
   for (const [name, after, before] of lost) assert.equal(judge(name, after, before).status, "regressed", name);
   const noise = [
