@@ -231,19 +231,34 @@ interface ContextIndex {
   ids: string[];
   /** IDs of removed contexts whose keys may still be stored. */
   removed?: string[];
-  /** When the backup was made, in milliseconds. Gone once the backup is. */
+  /** When the backup was made or last got a value under `later`, in milliseconds. Gone once the backup is. */
   backupAt?: number;
   /** The SHA-256 of the value of `contexts.v1` that was moved, as hex, while that key is still there. */
   moved?: string;
+  /**
+   * The contexts of that value that are not the same as the stored one under their ID, as the store kept them as a
+   * copy, under another name or in the backup: ID -> the SHA-256 of the old context with its keys sorted, as hex. `of`
+   * is the `moved` that they were stored with, and they count only next to it. Gone when `moved` is.
+   */
+  kept?: {of: string; digests: Record<string, string>};
 }
 
-/** What `contextsBackup.v1` holds for 14 days after the move from `contexts.v1`. Nothing reads it. */
+/**
+ * What `contextsBackup.v1` holds for 14 days after the move from `contexts.v1`, or after it last got a value under
+ * `later`. Nothing reads it.
+ */
 interface ContextsBackup {
-  /** The value of `contexts.v1` when it was first moved: ID -> context, unless it was something else. */
+  /**
+   * The value of `contexts.v1` when it was first moved: ID -> context, unless it was something else. Not there in a
+   * backup that was made only for `later`.
+   */
   contexts?: unknown;
   /** The archive from before the move, if the move repaired a tree in it. */
   archived?: Record<string, SavedContext>;
-  /** What a later `contexts.v1` held that is no context: such a whole value, or {ID: value}. */
+  /**
+   * What a later `contexts.v1` held that is no context: such a whole value, or {ID: value}. And, as {ID: value}, what
+   * the index listed that is no context.
+   */
   later?: unknown[];
 }
 
