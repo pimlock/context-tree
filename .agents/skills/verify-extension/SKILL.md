@@ -199,6 +199,10 @@ git ignores. Commit a scenario under
   still mouse. × on a saved tab that came there waits for a move, however long that takes. Pressing again at the same
   place, or `page.mouse.move` to where it already is, is no move. `node tests/desktop/still-mouse.mjs` checks this in the
   real toolbar popup.
+- To press right when something changes under a mouse that rests, wait for the change in the page (a promise around a
+  `MutationObserver` in `page.evaluate`), then `page.mouse.down()` and `up()` without a move, and compare the time of the
+  change with the `timeStamp` of the `mousedown` that the page got: a press that came late proves nothing. See
+  `contexts-notice-still-mouse.mjs`.
 - `page.setViewport` fails once an extension page has loaded ("privileged scope"). Pass the size to
   `openExtensionPage`, and open a new page for each width.
 - `browser.extension.getViews({type: "sidebar"})` has only the real sidebar panel, not `sidebar.html` in a tab. So the

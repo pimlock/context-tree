@@ -84,6 +84,8 @@ export default async function contextsNotRead(ctx) {
     noMatches: await message("paletteNoMatches"),
     nameWindow: await message("paletteNameWindow"),
     newTab: await message("commandNewTab"),
+    contextName: await message("paletteContextName"),
+    renameContext: await message("sidebarRenameContext"),
   };
   const notice = page => page.evaluate(() => document.getElementById("page-notice").innerText.trim());
   const sidebarState = () =>
@@ -95,6 +97,8 @@ export default async function contextsNotRead(ctx) {
       name: document.getElementById("context-name").hidden ? null : document.getElementById("context-name").textContent,
       rows: [...document.querySelectorAll("#tree [role=treeitem] .tab-title")].map(row => row.textContent),
       off: ["rename", "context-note", "park"].map(id => document.getElementById(id).disabled),
+      // What the pencil is called, for a screen reader and in its tooltip.
+      pencil: [document.getElementById("rename").getAttribute("aria-label"), document.getElementById("rename").title],
       status: document.getElementById("status").textContent,
       filter: document.getElementById("filter").value,
     }));
@@ -111,6 +115,7 @@ export default async function contextsNotRead(ctx) {
   assert.equal(state.name, null);
   assert.ok(!(await ctx.text(sidebar)).includes(texts.unnamed), "nothing calls the window unnamed");
   assert.deepEqual(state.off, [true, true, true]);
+  assert.deepEqual(state.pencil, [texts.contextName, texts.contextName], "nor does the pencil say to name this window");
   assert.equal(state.status, "");
   const inNotice = page => page.evaluate(() => document.getElementById("page-notice").contains(document.activeElement));
   assert.equal(await inNotice(sidebar), false, "the notice took no focus");
@@ -240,6 +245,12 @@ export default async function contextsNotRead(ctx) {
   assert.deepEqual((await sidebarState()).rows, ["Lisbon hotels"], "no tab closed");
   await sidebar.click("#clear-filter");
   await until("all tabs are listed again", async () => lists((await sidebarState()).rows));
+  // A tab that Firefox itself closes, as its own tab bar and its key do, leaves the list all the same.
+  const helperTitle = await helper.title();
+  assert.ok((await sidebarState()).rows.includes(helperTitle), helperTitle);
+  await helper.close();
+  await until("the closed tab left the list", async () => !(await sidebarState()).rows.includes(helperTitle));
+  await sidebar.focus("#filter");
   await sidebar.keyboard.type("lisbon");
   await until("the search finds both tabs", async () => (await sidebarState()).rows.join() === lisbon.join());
 
@@ -267,6 +278,7 @@ export default async function contextsNotRead(ctx) {
   log("sidebar, back", state);
   assert.deepEqual([state.notice, state.status], ["", ""], "nothing is left of the refusal");
   assert.deepEqual(state.off, [false, false, false]);
+  assert.deepEqual(state.pencil, [texts.renameContext, texts.renameContext]);
   assert.equal(state.filter, "lisbon", "the search stays");
   assert.deepEqual(state.rows, lisbon);
   await ctx.refocus(sidebar);

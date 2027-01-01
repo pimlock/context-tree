@@ -3243,6 +3243,8 @@ function showContextsRefusal(error) {
   if (text === contextsRefusal) return;
   // A command that was refused meanwhile said the same in the status line.
   if (!text && statusLine.textContent === contextsRefusal) statusLine.textContent = "";
+  // The notice moves the results and the preview, also on a step whose list is not drawn anew.
+  holdMouse();
   contextsRefusal = text;
   pageNotice.show("contexts", text);
 }
@@ -3264,6 +3266,7 @@ async function initialize(again = false) {
   windowId = (await browser.windows.getCurrent()).id;
   let refusal;
   // Without the saved contexts the palette still has its commands.
+  /** @returns {ContextRow[]} */
   const unlessRefused = error => {
     if (!refusesContexts(error)) throw error;
     refusal = error;

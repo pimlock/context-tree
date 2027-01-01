@@ -5479,3 +5479,41 @@ test("when only the tabs are refused, the palette says so above its contexts and
   assert.deepEqual(h.notice(), []);
   assert.equal(h.labels().length, 4);
 });
+
+test("when the notice goes under a step that is not drawn anew, a still mouse runs nothing that came under it (#556)", async () => {
+  const selection = [{id: "h1", title: "Home page", url: "https://example.com/home"}];
+  const tabGroups = [TRIP, {...TRIP, id: 8, title: "Porto"}];
+  const open = async () => {
+    const h = await paletteWithoutContexts({scope: "commands", tabGroups, selection});
+    h.type("Add selected tab to group");
+    h.key("Enter");
+    await settle();
+    assert.equal(h.run("step.type"), "group");
+    assert.deepEqual(h.labels(), ["Lisbon", "Porto", "New group"]);
+    // The mouse rests on the first group. Without the notice the list is higher, and the second one is there.
+    h.mouse.at(0);
+    const rows = h.get("results").children;
+    h.store.refuses = null;
+    await h.elapse();
+    assert.deepEqual(h.notice(), []);
+    assert.deepEqual(h.get("results").children, rows, "the step's list is not drawn anew");
+    h.mouse.rest(1);
+    h.mouse.stay();
+    return h;
+  };
+  const still = await open();
+  still.mouse.click();
+  await settle();
+  assert.deepEqual(still.sent("group.add"), [], "the tab would be in the wrong group");
+  assert.equal(still.state.closed, false);
+  still.mouse.move();
+  still.mouse.click();
+  await settle();
+  assert.deepEqual(still.sent("group.add"), [{windowId: WINDOW, tabIds: ["h1"], groupId: 8}], "once it moved");
+
+  const later = await open();
+  later.state.now += 600;
+  later.mouse.click();
+  await settle();
+  assert.deepEqual(later.sent("group.add"), [{windowId: WINDOW, tabIds: ["h1"], groupId: 8}], "or was seen");
+});
