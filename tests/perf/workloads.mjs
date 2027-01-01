@@ -4,6 +4,13 @@ const REOPENED = 10;
 const SEARCH = "page 0";
 const LARGE_BRANCH = 300;
 const MANY_WINDOWS = 10;
+const PARKED_FACTOR = 10;
+const PARKED_TABS = 100;
+// auto-save.js stores a change once there was none for 500 ms. After a save it rests for ten times as long as the save
+// took, at most for 5 s.
+const AUTO_SAVE_QUIET = 500;
+const AUTO_SAVE_REST = 10;
+const AUTO_SAVE_LONGEST_REST = 5000;
 
 /** Throws unless every size is a positive multiple of 20 and repeats is a whole number of at least 1. */
 export function checkRunOptions(sizes, repeats) {
@@ -88,6 +95,17 @@ export function largeBranchContext(size, pageUrl) {
     title: `Large ${tab.title}`,
     url: pageUrl(`Large ${tab.title}`, `large-${index}`),
     parentId: index > 1 && index < children + 2 ? "t1" : null,
+  }));
+}
+
+/** The parked contexts next to an open one of `size` tabs: `{name, tabs}` of 100 tabs each, with ten times its tabs in all. */
+export function parkedContexts(size, pageUrl) {
+  return Array.from({length: (size * PARKED_FACTOR) / PARKED_TABS}, (_, index) => ({
+    name: `Parked ${index} of ${size}`,
+    tabs: syntheticContext(PARKED_TABS, pageUrl).map((tab, position) => {
+      const title = `Parked ${index} ${tab.title}`;
+      return {...tab, title, url: pageUrl(title, `parked-${index}-${position}`)};
+    }),
   }));
 }
 
@@ -187,6 +205,16 @@ async function memory(session, hostUrlPart) {
   return JSON.parse(raw);
 }
 
+/** How many tabs of the context are stored. */
+function savedTabs(page, contextId) {
+  // The reference can still store all contexts under one key.
+  return page.evaluate(async id => {
+    const own = `context.v1.${id}`;
+    const stored = await browser.storage.local.get([own, "contexts.v1"]);
+    return (stored[own] ?? stored["contexts.v1"][id]).tabs.length;
+  }, contextId);
+}
+
 /**
  * Waits until an auto-save has stored all `count` tabs of the context. It comes about half a second after the last tab, or
  * some seconds later on a slow machine, and what is stored before it is up to 30% smaller (#443).
@@ -194,12 +222,7 @@ async function memory(session, hostUrlPart) {
 async function waitForSave(page, contextId, count) {
   const deadline = Date.now() + 60000;
   for (;;) {
-    // The reference can still store all contexts under one key.
-    const saved = await page.evaluate(async id => {
-      const own = `context.v1.${id}`;
-      const stored = await browser.storage.local.get([own, "contexts.v1"]);
-      return (stored[own] ?? stored["contexts.v1"][id]).tabs.length;
-    }, contextId);
+    const saved = await savedTabs(page, contextId);
     if (saved >= count) return;
     if (Date.now() > deadline) throw new Error(`Only ${saved} of ${count} tabs were saved`);
     await sleep(100);
@@ -415,6 +438,137 @@ async function closeWithManyWindows(session, page, {size, repeats, sample}) {
   await page.evaluate(ids => Promise.all(ids.map(id => browser.windows.remove(id))), windowIds);
 }
 
+/** One refresh of a sidebar: the three requests that sidebar.js sends at once, until the last one has its answer. */
+function refreshSidebar(page, windowId) {
+  return page.evaluate(async id => {
+    const ask = async (method, params = {}) => {
+      const reply = await browser.runtime.sendMessage({v: 1, method, params: {windowId: id, ...params}});
+      if (!reply?.ok) throw new Error(`${method}: ${reply?.error}`);
+    };
+    const start = performance.now();
+    await Promise.all([ask("tree.get", {appearance: true}), ask("context.list"), ask("group.list")]);
+    return performance.now() - start;
+  }, windowId);
+}
+
+/** Opens a tab in the window, and times until an auto-save has stored the context with one tab more than `saved`. */
+function autoSaveNewTab(page, windowId, contextId, saved) {
+  return page.evaluate(
+    async (id, context, before) => {
+      let listener;
+      let late;
+      const stored = new Promise((done, fail) => {
+        // The reference can still store all contexts under one key.
+        listener = changes => {
+          const value = changes[`context.v1.${context}`]?.newValue ?? changes["contexts.v1"]?.newValue?.[context];
+          if (value?.tabs.length === before + 1) done(performance.now());
+        };
+        late = setTimeout(() => fail(new Error(`No auto-save stored the new tab of window ${id}`)), 60000);
+      });
+      browser.storage.onChanged.addListener(listener);
+      const start = performance.now();
+      await browser.tabs.create({windowId: id, url: "about:blank", active: false});
+      const ms = (await stored.finally(() => browser.storage.onChanged.removeListener(listener))) - start;
+      clearTimeout(late);
+      return ms;
+    },
+    windowId,
+    contextId,
+    saved,
+  );
+}
+
+/**
+ * Loads the background page again, as a start of the browser or an update loads it, and times until it answers a
+ * context.list. The extension's other pages stay open. With `move`, all contexts are first put under the one key that
+ * held them before each had its own (extension/context-store.js), so that this start moves them, as the first start
+ * after that update does. A reference from before that update still has them there, and moves nothing.
+ */
+function restartBackground(page, {move = false} = {}) {
+  return page.evaluate(async old => {
+    const all = old ? await browser.storage.local.get(null) : {};
+    const ids = all["contextIndex.v1"]?.ids;
+    if (ids) {
+      const own = Object.keys(all).filter(key => key.startsWith("context.v1."));
+      await browser.storage.local.set({
+        "contexts.v1": Object.fromEntries(ids.map(id => [id, all[`context.v1.${id}`]])),
+      });
+      await browser.storage.local.remove(["contextIndex.v1", "contextsBackup.v1", ...own]);
+    }
+    const background = await browser.runtime.getBackgroundPage();
+    background.isLeaving = true;
+    const start = performance.now();
+    background.location.reload();
+    while (performance.now() - start < 60000) {
+      // The page that is leaving can still answer.
+      if (!background.isLeaving) {
+        const reply = await browser.runtime.sendMessage({v: 1, method: "context.list", params: {}}).catch(() => null);
+        if (reply?.ok) return performance.now() - start;
+      }
+      await new Promise(done => setTimeout(done, 2));
+    }
+    throw new Error("The background did not answer after it was loaded again");
+  }, move);
+}
+
+/**
+ * An open context of `size` tabs next to parked ones with ten times as many: what a refresh of a sidebar, a small save, an
+ * auto-save of the open window and a start of the background cost then, and the background's memory. It comes last, as
+ * it leaves the parked contexts behind and loads the background again.
+ */
+async function besideParkedContexts(session, page, {size, repeats, sample, log}) {
+  const started = Date.now();
+  const parked = parkedContexts(size, session.pageUrl);
+  // Through the extension, like every context here, so both sides of a comparison store them in their own way.
+  for (const context of parked) await session.call(page, "context.import", context);
+  const imported = Date.now() - started;
+  const tabs = syntheticContext(size, session.pageUrl).map((tab, index) => {
+    const title = `Open ${tab.title}`;
+    return {...tab, title, url: session.pageUrl(title, `open-${index}`)};
+  });
+  const context = await session.call(page, "context.import", {name: `Open ${size}`, tabs});
+  const {windowId} = await session.call(page, "context.open", {contextId: context.id});
+  await waitForTree(page, windowId, size);
+  await waitForSave(page, context.id, size);
+  await sleep(1000);
+  const used = await memory(session, "sidebar.html?perf-host");
+  sample("parked.memory.background", "bytes", used.background);
+
+  for (let round = 0; round <= repeats * 4; round++) {
+    const ms = await refreshSidebar(page, windowId);
+    if (round > 0) sample("parked.refresh", "ms", ms);
+  }
+  for (let round = 0; round <= repeats; round++) {
+    const {ms} = await timed(page, "context.note.set", {contextId: context.id, note: `Round ${round}`});
+    if (round > 0) sample("parked.note.set", "ms", ms);
+    await sleep(300);
+  }
+  // No warm-up: the auto-save that waitForSave waited for was one, and every start of the background is a cold one.
+  let rest = 0;
+  for (let round = 0; round < repeats; round++) {
+    // A change during the rest of the last auto-save is saved only when the rest ends.
+    if (round > 0) await sleep(rest + 300);
+    const ms = await autoSaveNewTab(page, windowId, context.id, await savedTabs(page, context.id));
+    sample("parked.autosave", "ms", ms);
+    rest = Math.min(AUTO_SAVE_LONGEST_REST, AUTO_SAVE_REST * Math.max(0, ms - AUTO_SAVE_QUIET));
+  }
+  for (const [name, move] of [
+    ["parked.start", false],
+    ["parked.start.move", true],
+  ]) {
+    for (let round = 0; round < repeats; round++) {
+      // A pause, so that a start is not timed together with what the auto-save or the start before it still does.
+      await sleep(500);
+      sample(name, "ms", await restartBackground(page, {move}));
+    }
+  }
+  await page.evaluate(id => browser.windows.remove(id), windowId);
+  const seconds = ms => (ms / 1000).toFixed(1);
+  log(
+    `size ${size}: importing ${parked.length} parked contexts took ${seconds(imported)} s, all with them ${seconds(Date.now() - started)} s`,
+  );
+}
+
 /** Sets up `size`-tab workloads in a fresh Firefox `session`, runs each `repeats` times after one warm-up, and records samples. */
 export async function runWorkloads(session, {size, repeats, record, log}) {
   const sample = (name, unit, value) => record(`${name}@${size}`, unit, value);
@@ -580,4 +734,6 @@ export async function runWorkloads(session, {size, repeats, record, log}) {
   await sidebar.evaluate(id => browser.windows.remove(id), largeWindow);
   await sleep(1000);
   await closeWithManyWindows(session, sidebar, {size, repeats, sample});
+  await sleep(1000);
+  await besideParkedContexts(session, sidebar, {size, repeats, sample, log});
 }
