@@ -1,6 +1,6 @@
 // What happens in the window that is being parked while its page asks whether to leave, as the user can cause it in
 // Firefox itself: a closed tab of its group is reopened there, and a new tab opens there. After "Stay on page" the
-// reopened tab is in its group, at its place, and saved so. Then a second park, during which a request from the
+// reopened tab is in its group, at its place, and saved so, also for a request that waited. Then a second park, during which a request from the
 // window's own sidebar and two from the other window wait for the answer, and "Leave page".
 export default async function closingWindowEvents(ctx) {
   const {assert, log} = ctx;
@@ -49,6 +49,22 @@ export default async function closingWindowEvents(ctx) {
       params,
     );
   const sent = page => page.evaluate(() => window.sent ?? {});
+  // The same for the tree of a window, as the request gets it: each tab's title, with * when it is in a group.
+  const sendTree = (page, label, windowId) =>
+    page.evaluate(
+      (name, id) => {
+        window.sent ??= {};
+        window.sent[name] = {pending: true};
+        browser.runtime.sendMessage({v: 1, method: "tree.get", params: {windowId: id}}).then(reply => {
+          const titles = (reply.result ?? []).map(
+            node => `${node.url.endsWith("/sidebar.html") ? "sidebar" : node.title}${node.groupId ? "*" : ""}`,
+          );
+          window.sent[name] = {ok: reply.ok, tree: titles.join(" | ")};
+        });
+      },
+      label,
+      windowId,
+    );
   const until = async (read, expected, tries = 100) => {
     let value = await read();
     for (let i = 0; i < tries && value !== expected; i++) {
@@ -133,7 +149,10 @@ export default async function closingWindowEvents(ctx) {
     draftsWindow,
     ctx.pageUrl("Opened during the prompt"),
   );
-  await ctx.settle(1200);
+  await ctx.settle(600);
+  // A request about the closing window, sent after the tab came back. It waits for the answer to the prompt.
+  await sendTree(notes, "treeOfTheClosingWindow", draftsWindow);
+  await ctx.settle(600);
   const during = {
     sinceThePrompt: Date.now() - first.at,
     strip: await strip(notes, draftsWindow),
@@ -150,6 +169,7 @@ export default async function closingWindowEvents(ctx) {
   );
   assert.equal(during.saved, "Draft reply | Reply two* | Reply four* | sidebar || groups: Replies");
   assert.equal(during.sent.treeOfTheOtherWindow.ok, true, "the other window is answered");
+  assert.equal(during.sent.treeOfTheClosingWindow.pending, true, "a request about the closing window waits");
 
   // 3. Stay on page. The reopened tab is in its group, at its place, and saved so.
   await first.dialog.dismiss();
@@ -157,6 +177,12 @@ export default async function closingWindowEvents(ctx) {
   for (let i = 0; i < 150 && !/Drafts/.test(await status()); i++) await ctx.settle(100);
   assert.match(await status(), /Drafts/, "the window says that it is still open");
   const afterStay = "Draft reply | Reply two* | Reply three* | Reply four* | sidebar | Opened during the prompt";
+  for (let i = 0; i < 100 && (await sent(notes)).treeOfTheClosingWindow.pending; i++) await ctx.settle(50);
+  assert.deepEqual(
+    (await sent(notes)).treeOfTheClosingWindow,
+    {ok: true, tree: afterStay},
+    "the request that waited finds the window as it stays",
+  );
   assert.equal(await until(() => strip(notes, draftsWindow), afterStay), afterStay);
   assert.equal(
     await until(() => saved(notes, "Drafts"), `${afterStay} || groups: Replies`),

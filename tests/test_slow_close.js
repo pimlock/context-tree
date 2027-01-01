@@ -868,6 +868,23 @@ for (const [name, {tabs, group, closes, strip, parents = {}}] of Object.entries(
     strip: "a b* c* c1* d* e",
     parents: {c1: "c"},
   },
+  "a parent whose child has moved away from it, and whose place in the window is no longer known": {
+    tabs: [tab("a", null, {active: true}), tab("p"), tab("k", "p"), tab("x"), tab("b"), tab("c")],
+    group: ["b", "c"],
+    closes: async h => {
+      await h.firefox.browser.tabs.remove(h.native("p").id);
+      h.firefox.finishClosing();
+      await pass(h, 20000);
+      // In Firefox's tab strip, which leaves it the child of the closed tab.
+      await h.firefox.browser.tabs.move(h.native("k").id, {windowId: h.work, index: 2});
+      await pass(h, 20000);
+      assert.equal(h.strip(), "a x k b* c*");
+      // The background has started again since: it has the closed parent stored, and its place only in memory.
+      h.run(`closedPlaces.get(${h.work}).closed.clear()`);
+    },
+    strip: "a p k x b* c*",
+    parents: {k: "p"},
+  },
   "a parent whose child is in the group, apart from it": {
     tabs: [tab("a", null, {active: true}), tab("p"), tab("x"), tab("k", "p"), tab("b")],
     group: ["k", "b"],
@@ -939,4 +956,103 @@ test("a move that is taken back keeps its new window when the only other window 
   await prompt.leave();
   assert.equal(parking.reply.ok, true);
   assert.equal(h.firefox.windows.size, 1, "Firefox has a window left");
+});
+
+test("a job that ends while the turn that it gave away waits to come back lets no job start early", async () => {
+  const h = await setup();
+  // A gives its turn for `wait` and does not wait for it; B has the queue meanwhile.
+  h.run(`var log = [], wait, endA, endB;
+    serialize(async turn => {
+      void outsideQueue(turn, new Promise(resolve => { wait = resolve; }));
+      await new Promise(resolve => { endA = resolve; });
+    });
+    serialize(() => new Promise(resolve => { endB = resolve; })).then(() => log.push("B ends"));`);
+  await flush();
+  h.run("wait()");
+  await flush();
+  h.run("endA()");
+  await flush();
+  h.run(`serialize(() => { log.push("C starts"); })`);
+  await flush();
+  assert.deepEqual([...h.run("log")], [], "C waits for B");
+  h.run("endB()");
+  await flush();
+  assert.deepEqual([...h.run("log")], ["B ends", "C starts"]);
+  await h.idle();
+});
+
+// The five seconds are over with the prompt still open, and another job has the queue. Before the request has its turn
+// again the window closes: by a late Leave, which settles windows.remove, or in another way, which only Firefox's event
+// tells. The request then goes on as for a window that closed in time.
+for (const [method, params, result] of [
+  ["context.park", {}, {id: "work", saved: true, tabs: 4}],
+  ["context.switch", {contextId: "home"}, {saved: true, tabs: 4}],
+  ["context.archive", {contextId: "work"}, {id: "work", name: "Work", tabs: 4}],
+]) {
+  for (const how of ["a late Leave", "another close"]) {
+    test(`${method}: ${how} while another job has the queue is answered as a window that closed`, async () => {
+      const h = await setup();
+      const sent = [];
+      h.firefox.browser.runtime.sendMessage = async message => {
+        if ("windowStillOpen" in message) sent.push(message);
+      };
+      const {prompt, parking} = await parkWithPrompt(h, method, params);
+      // A tab of the other window asks whether to leave it too: its close holds the queue up until the answer.
+      const {remove} = h.firefox.browser.tabs;
+      let answerTab;
+      const tabAnswered = new Promise(resolve => {
+        answerTab = resolve;
+      });
+      const {id} = h.native("h2");
+      h.firefox.browser.tabs.remove = ids =>
+        [ids].flat().includes(id) ? tabAnswered.then(() => remove(ids)) : remove(ids);
+      const closing = started(h.request("tab.close", {windowId: h.home, tabIds: ["h2"]}));
+      await pass(h, WAIT);
+      assert.equal(parking.reply, undefined, "the five seconds are over, and the request waits for its turn");
+      if (how === "a late Leave") await prompt.leave();
+      else {
+        await prompt.close();
+        h.firefox.events.windows.onRemoved.fire(h.work);
+      }
+      assert.equal(h.firefox.windows.has(h.work), false);
+      answerTab();
+      await pass(h, 1000);
+      assert.equal(closing.reply.ok, true);
+      assert.equal(parking.reply.ok, true, parking.reply.error);
+      assert.deepEqual(parking.reply.result, method === "context.switch" ? {windowId: h.home, ...result} : result);
+      assert.deepEqual(sent, [], "no page is told that the window is still open");
+      assert.deepEqual([...h.run("stillOpenNotices.keys()")], [], "and no notice is kept for it");
+      assert.equal(h.firefox.storage["closedGroups.v1"].length, 1, "its group is still recorded");
+      assert.equal(h.run("slowCloses.size"), 0);
+      const archived = h.firefox.storage["archivedContexts.v1"]?.work;
+      assert.equal(Boolean(archived), method === "context.archive");
+      assert.equal((archived ?? h.saved()).groups.length, 1);
+    });
+  }
+}
+
+test("a request that waited for the closing window sees a tab that was reopened there in its group", async () => {
+  const h = await setup();
+  await h.firefox.browser.tabs.remove(h.native("c").id);
+  h.firefox.finishClosing();
+  await pass(h, 20000);
+  const {parking} = await parkWithPrompt(h, "context.park", {}, "a b d");
+  const [closed] = (await h.firefox.browser.sessions.getRecentlyClosed({})).filter(entry => entry.tab);
+  await h.firefox.browser.sessions.restore(closed.tab.sessionId);
+  await pass(h, 500);
+  // The closing window's own sidebar, and a save of it, asked for after the tab came back. On main both come after
+  // the check for reopened tabs in the queue.
+  const tree = started(h.request("tree.get", {windowId: h.work}));
+  let saved;
+  const save = h.request("context.save", {windowId: h.work}).then(() => {
+    saved = h
+      .saved()
+      .tabs.map(node => `${node.id}${node.groupId ? "*" : ""}`)
+      .join(" ");
+  });
+  await pass(h, WAIT);
+  assert.equal(parking.reply.code, "windowNotClosed");
+  await save;
+  assert.equal(tree.reply.result.map(node => `${node.id}${node.groupId ? "*" : ""}`).join(" "), "a b* c* d");
+  assert.equal(saved, "a b* c* d");
 });

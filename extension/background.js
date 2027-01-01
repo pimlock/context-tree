@@ -78,7 +78,8 @@ function serialize(action) {
   const work = queueTurn(own, action);
   const end = () => {
     own.isDone = true;
-    own.end();
+    // A turn that the job has given away, or that waits to come back, is ended by `outsideQueue`.
+    if (own.hasTurn) own.end();
   };
   work.then(end, end);
   return work;
@@ -147,13 +148,14 @@ async function waitForClose(turn, windowId, contextId, going, wait) {
     return await outsideQueue(turn, wait);
   } finally {
     slowCloses.delete(windowId);
+    // What was left out for the window meanwhile: a tab that was reopened in it gets its group and its place, and a
+    // window that waits for its pages is saved. Queued before the requests that waited go on, which so find the window
+    // as it will stay.
+    placeReopened({parents: true});
     end();
     // A window that has closed meanwhile has nothing to save.
     const open = await browser.windows.getAll().catch(reportUnlessGone("waitForClose: look for the windows", []));
     for (const {id} of open) if (close.putOff.has(id)) noteWindowChange(id);
-    // What was left out for the window meanwhile: a tab that was reopened in it gets its group and its place, and a
-    // window that waits for its pages is saved.
-    placeReopened({parents: true});
   }
 }
 
@@ -908,13 +910,20 @@ async function closeCapturedWindow(
   // parked. Only the start of the wait holds the queue up (waitForClose).
   const timers = [];
   const after = ms => new Promise(resolve => timers.push(setTimeout(() => resolve(false), ms)));
-  const removed = browser.windows.remove(windowId).then(() => true);
+  let isRemoved = false;
+  const removed = browser.windows.remove(windowId).then(() => {
+    isRemoved = true;
+    return true;
+  });
   const [early, late] = [after(WINDOW_CLOSE_QUEUE_MS), after(WINDOW_CLOSE_WAIT_MS)];
   let closed;
   try {
     closed =
       (await Promise.race([removed, early])) ||
-      (await waitForClose(turn, windowId, contextId, going, Promise.race([removed, late])));
+      (await waitForClose(turn, windowId, contextId, going, Promise.race([removed, late]))) ||
+      // The user can have chosen to leave after the wait ended, while the request waited for the queue's turn again.
+      isRemoved ||
+      hasClosed(windowId);
   } catch (error) {
     await regroup();
     throw error;
@@ -1145,7 +1154,9 @@ async function contextsAfterWait(windowId, items) {
 
 // Firefox quits without any window, so a blank one opens when the last `count` are about to close.
 async function openSpareWindow(count) {
-  // A window that a page keeps from closing goes when its user chooses to leave the page.
+  // A window that a page keeps from closing goes when its user chooses to leave the page, so it does not count. If the
+  // user stays on the page after all, the blank window is left next to that one, as it is after any park that a page
+  // stopped.
   if ((await openWindows()).filter(win => !isGoing(win.id)).length > count) return null;
   const blank = await browser.windows.create({url: "about:blank"});
   await markSpareWindow(blank.id).catch(reportUnlessGone("openSpareWindow"));
