@@ -181,7 +181,10 @@ export default async function paletteStillMouse(ctx) {
     if (text) await still.type("#search", text);
     await still.waitForSelector(`#results [role=option]:nth-child(${nth}):hover`);
     await ctx.settle(wait);
-    const title = await still.$eval(".option:hover .label", label => label.textContent);
+    // With Parked contexts on, the results are drawn again when the parked tabs arrive, a few ms after the first ones,
+    // and no row is hovered until Firefox has looked at the mouse at rest again.
+    const hovered = await still.waitForFunction(() => document.querySelector(".option:hover .label")?.textContent);
+    const title = await hovered.jsonValue();
     assert.match(title, /duplicates/);
     const moves = await still.evaluate(() => window.moves);
     await press(still);
