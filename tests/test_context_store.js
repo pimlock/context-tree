@@ -2129,10 +2129,11 @@ test("while the saved contexts can't be read, a window's tabs are still read, al
   assert.equal(tree[0].title, failed.url, "its title is not known without the saved context");
   assert.deepEqual(await ok(h, "group.list", {windowId}), []);
   assert.equal((await ok(h, "tab.overview")).length, 2, "Your tabs lists them too");
-  // What needs the saved contexts, or would write them, is refused as before.
+  // What needs the saved contexts, or would write them, is refused as before: also the palette's whole list of tabs,
+  // which has those of the parked contexts (tests/test_contexts_refused.js has what works).
   for (const [method, params] of [
     ["context.list", {windowId}],
-    ["palette.tabs", {windowId}],
+    ["palette.tabs", {windowId, all: true}],
     ["context.bind", {windowId, name: "Other"}],
     ["context.save", {windowId}],
     ["context.park", {windowId}],
@@ -2688,14 +2689,23 @@ test("palette.tabs answers for one context with its window's tabs or its saved o
   assert.deepEqual(await viewed({parked: "only"}), ["gamma-1"]);
 });
 
-test("while the saved contexts can't be read, every part of the palette's tabs is refused as the whole list is", async () => {
+test("while the saved contexts can't be read, the parts of the palette's tabs that have parked ones are refused as the whole list is", async () => {
   const firefox = createFirefox({contexts: three(), live: ["alpha"], clock: createClock(START)});
   firefox.fault.storageRemove = keys => keys.includes(OLD);
   const h = loadBackground(firefox);
   const [windowId] = [...firefox.windows.keys()];
-  for (const params of [PALETTE, {...PALETTE, parked: false}, {...PALETTE, parked: "only"}, {contextId: "gamma"}]) {
+  for (const params of [PALETTE, {...PALETTE, parked: "only"}, {contextId: "gamma"}]) {
     assertNotRead(await h.request("palette.tabs", {windowId, ...params}), JSON.stringify(params));
   }
+  // The open tabs need no saved context (#583). Their window is not known to have no name.
+  const open = await ok(h, "palette.tabs", {windowId, ...PALETTE, parked: false});
+  assert.deepEqual(
+    open.map(row => [row.tabId, row.contextId, row.contextName, row.contextUnknown]),
+    [
+      ["alpha-1", null, null, true],
+      ["alpha-2", null, null, true],
+    ],
+  );
   assertReported(h, [OLD_NOT_REMOVED]);
 });
 

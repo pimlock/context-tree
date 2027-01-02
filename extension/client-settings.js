@@ -23,7 +23,7 @@ let clientExpiry;
 /** @param {keyof ApiSettingsActions} action @param {ApiSettingsActions[keyof ApiSettingsActions]} [params] */
 async function clientCall(action, params = {}) {
   const reply = await browser.runtime.sendMessage({apiSettings: action, ...params});
-  if (!reply.ok) throw new Error(replyError(reply));
+  if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
   return reply.result;
 }
 
@@ -527,10 +527,18 @@ async function renderClients() {
   if (Number.isFinite(next)) clientExpiry = setTimeout(refreshClients, Math.max(0, next - Date.now()));
 }
 
+// The tools are listed with the contexts that each may use. While the saved contexts can't be read, the background
+// lists no tool, request or batch, and the notice above every page of Settings says why, Getting started included,
+// whose steps name, park and move to contexts. Settings asks again by itself (page-notice.js).
+const contextsNotice = createContextsNotice(document.getElementById("page-notice"), () => refreshClients());
 function refreshClients() {
-  return renderClients().catch(error => {
-    clientStatus.textContent = error.message;
-  });
+  return renderClients().then(
+    () => contextsNotice.show(),
+    error => {
+      if (refusesContexts(error)) contextsNotice.show(error);
+      else clientStatus.textContent = error.message;
+    },
+  );
 }
 
 watchStorage(changes => {

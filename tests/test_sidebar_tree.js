@@ -4878,3 +4878,112 @@ test("dismissing the note about a page's copies passes the focus on (#517)", asy
   assert.equal(document.activeElement, get("filter"), "while the search shows no row");
   await settle();
 });
+
+// ---------- Actions on open tabs while the saved contexts can't be read (#583) ----------
+
+test("while the saved contexts can't be read, the sidebar closes tabs, and turns off every move to a context (#583)", async () => {
+  const page = sidebarWithoutContexts({replies: {"tab.close": () => ({closed: 1, record: null})}});
+  const {get, run} = page;
+  await run("render()");
+  const enabled = () =>
+    Object.fromEntries(
+      JSON.parse(
+        run("JSON.stringify(tabMenuSections(orderedTabs[0]).flat().map(item => [item.id, item.enabled !== false]))"),
+      ),
+    );
+  assert.equal(enabled().move, false, "Move tab to… is off: the notice above says why");
+  for (const id of ["close", "reload", "pin", "duplicate", "rename", "note", "copy-url", "new-tab-below"]) {
+    assert.equal(enabled()[id], true, id);
+  }
+  const groupMenu = `groupMenuSections({id: 5, title: "Trip", color: "blue", collapsed: false, note: ""})`;
+  const groupEnabled = () =>
+    Object.fromEntries(
+      JSON.parse(run(`JSON.stringify(${groupMenu}.flat().map(item => [item.id, item.enabled !== false]))`)),
+    );
+  assert.deepEqual(
+    [groupEnabled()["move-group"], groupEnabled()["close-group"], groupEnabled().ungroup],
+    [false, true, true],
+  );
+  run("toggleSelected(orderedTabs[0])");
+  assert.deepEqual([get("move-selected").disabled, get("close-selected").disabled], [true, false]);
+  // Nothing opens the dialog, whatever asks for it.
+  let opened = 0;
+  get("move-dialog").showModal = () => opened++;
+  run("showMoveDialog([orderedTabs[0]])");
+  assert.equal(opened, 0);
+
+  await run("action(() => closeTabs([orderedTabs[0]]))");
+  const closes = page.messages.filter(message => message.method === "tab.close");
+  assert.equal(closes.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(closes[0].params.tabIds)), ["t0"]);
+  assert.equal(get("status").textContent, "Closed 1 tab.", "the close is not refused");
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNotRead]);
+
+  page.store.refuses = null;
+  await page.elapse();
+  assert.equal(enabled().move, true);
+  assert.equal(groupEnabled()["move-group"], true);
+  assert.equal(get("move-selected").disabled, false);
+  run("showMoveDialog([orderedTabs[0]])");
+  assert.equal(opened, 1);
+});
+
+test("a Move dialog that was open before the store refused says why, keeps the typed name, and is back with the contexts (#583)", async () => {
+  // Chrome can start its background again under an open sidebar.
+  const contexts = [
+    {id: "work", windowId: 7, name: "Work"},
+    {id: "trip", windowId: null, name: "Trip", tabs: 2},
+  ];
+  const page = sidebarWithoutContexts({contexts, replies: {"tab.move": () => refused()}});
+  const {get, run} = page;
+  page.store.refuses = null;
+  await run("render()");
+  const dialog = get("move-dialog");
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  run("showMoveDialog([orderedTabs[0]])");
+  const options = () => get("move-context").childNodes.map(option => option.title ?? option.getAttribute("title"));
+  assert.deepEqual(options(), ["Trip"]);
+  get("move-search").value = "Porto";
+  get("move-search").oninput();
+  assert.deepEqual(options(), ["New context “Porto”"]);
+
+  page.store.refuses = "contextsNotRead";
+  await run("render()");
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNotRead]);
+  assert.deepEqual(options(), [], "no destination is known, and no context can be made");
+  assert.deepEqual([get("move-empty").hidden, get("move-empty").textContent], [false, REFUSALS.contextsNotRead]);
+  assert.equal(get("move-submit").disabled, true);
+  assert.equal(get("move-search").value, "Porto", "the typed name stays");
+  run("commitMove()");
+  assert.equal(dialog.open, true, "Enter neither sends the move nor closes the dialog");
+  assert.equal(page.messages.filter(message => message.method === "tab.move").length, 0);
+
+  page.store.refuses = null;
+  await page.elapse();
+  assert.deepEqual(page.notice(), []);
+  assert.deepEqual(options(), ["New context “Porto”"]);
+  assert.equal(get("move-submit").disabled, false);
+  assert.equal(get("move-search").value, "Porto");
+});
+
+test("an action that is refused for the saved contexts brings the notice to a sidebar that had none (#583)", async () => {
+  const page = sidebarWithoutContexts();
+  const {get, run} = page;
+  page.store.refuses = null;
+  await run("render()");
+  assert.deepEqual(page.notice(), []);
+  page.store.refuses = "contextsNotRead";
+  await run(`action(() => call("context.bind", {name: "Other"}))`);
+  assert.equal(get("status").textContent, REFUSALS.contextsNotRead);
+  await page.elapse();
+  assert.deepEqual(page.notice(), [REFUSALS.contextsNotRead], "with the refresh that the refusal asks for");
+  page.store.refuses = null;
+  await page.elapse();
+  assert.deepEqual(page.notice(), []);
+  assert.equal(get("status").textContent, "", "and nothing of it stays");
+});

@@ -28,7 +28,7 @@ const toggled = new Map();
 /** @param {MethodName} method @param {object} [params] */
 async function call(method, params = {}) {
   const reply = await browser.runtime.sendMessage({v: 1, method, params});
-  if (!reply.ok) throw new Error(replyError(reply));
+  if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
   return reply.result;
 }
 
@@ -155,8 +155,20 @@ async function refresh() {
   const pressed = document.activeElement;
   archive = await call("archive.list");
   loaded = true;
+  showContextsRefusal();
   render();
   if (pressed?.isConnected === false) search.focus();
+}
+
+// The archive is stored with the saved contexts. While those can't be read, the notice says so where the archived
+// contexts would be listed, instead of them or of the line that says they are loading, and the page asks again by
+// itself (page-notice.js). What is typed in the search stays.
+const contextsNotice = createContextsNotice($("page-notice"), () => reload());
+/** @param {Error} [error] */
+function showContextsRefusal(error) {
+  contextsNotice.show(error);
+  $("archive-list").hidden = Boolean(error);
+  if (error) $("archive-empty").hidden = true;
 }
 
 async function run(work) {
@@ -166,7 +178,8 @@ async function run(work) {
   try {
     await work();
   } catch (error) {
-    $("archive-status").textContent = error.message;
+    if (refusesContexts(error)) showContextsRefusal(error);
+    else $("archive-status").textContent = error.message;
   } finally {
     busy = false;
   }
@@ -203,7 +216,8 @@ search.oninput = () => {
 };
 const reload = () =>
   refresh().catch(error => {
-    $("archive-status").textContent = error.message;
+    if (refusesContexts(error)) showContextsRefusal(error);
+    else $("archive-status").textContent = error.message;
   });
 watchStorage((changes, area) => {
   if (area === "local" && changes["archivedContexts.v1"] && !busy) void reload();

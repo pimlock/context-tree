@@ -75,6 +75,7 @@ async function harness({live = ["source", "destination"], focus = "source", glob
       vm.runInContext(source("split-view.js"), sandbox);
       vm.runInContext(source("shortcuts.js"), sandbox);
       vm.runInContext(source("search-preferences.js"), sandbox);
+      vm.runInContext(source("page-notice.js"), sandbox);
       const script = source("contexts.js");
       vm.runInContext(script.slice(0, script.indexOf("// ---------- Steps ----------")), sandbox);
       await vm.runInContext('commandEntries().find(entry => entry.id === "approve-action").run()', sandbox);

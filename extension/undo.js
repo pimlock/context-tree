@@ -39,6 +39,7 @@ async function branchSessions(windowId, tabs, earlier) {
 // What Undo close branch, or the sidebar's undo, needs to bring `tabs` back.
 // When the branch was every tab of its window, Firefox closed the window and recorded it as a closed window instead
 // of closed tabs: the newest closed window that was not there before the close.
+// `isUnread`: the close went on without the saved contexts (closeTabs), so the record has no time of a save.
 async function closeRecord(
   id,
   branch,
@@ -51,12 +52,13 @@ async function closeRecord(
   earlierWindows,
   groups = [],
   emptied = false,
+  isUnread = false,
 ) {
   const sessions = await branchSessions(windowId, tabs, earlier);
   const windowSession = earlierWindows
     ? ((await closedWindowSessions()).find(sessionId => !earlierWindows.has(sessionId)) ?? null)
     : null;
-  const context = contextId ? (await contexts())[contextId] : null;
+  const context = contextId && !isUnread ? (await contexts())[contextId] : null;
   const order = tree.map(({id, parentId, pinned}) => ({id, parentId, pinned}));
   const restoredIds = new Set(tabs.map(tab => tab.id));
   const promoted = new Map(pruneTree(order, id => !closed.has(id)).map(node => [node.id, node.parentId]));
@@ -253,12 +255,21 @@ async function undoClosedBranch(record) {
     tabs: stored.tabs.filter(node => !open.has(node.id)),
     groups: stored.groups?.map(group => closed.get(group.id) ?? group),
   };
-  const windows = await openWindows();
-  const live = windows.find(win => (undo.contextId ? win.contextId === undo.contextId : win.id === undo.windowId));
+  // While the saved contexts can't be read, the tabs come back only into the window that they closed in, if it is open
+  // and has the context's ID that it had then: as new tabs of it, with nothing read or saved of a context. A close
+  // that emptied its context, or whose window is gone, needs the saved tabs, and is refused like all that needs them.
+  const {refusal} = await contextsIfRead();
+  const windows = refusal ? [] : await openWindows();
+  const sameWindow = async ({id}) => id === undo.windowId && ((await contextIdOf(id)) ?? null) === undo.contextId;
+  const [unread] = refusal ? (await tabWindows()).filter(({id}) => id === undo.windowId) : [];
+  const live = refusal
+    ? unread && (await sameWindow(unread)) && {...unread, contextId: null}
+    : windows.find(win => (undo.contextId ? win.contextId === undo.contextId : win.id === undo.windowId));
+  if (refusal && (!live || stored.emptied)) throw refusal;
   // A reopened window that still waits is saved first, so that the branch joins its latest tabs.
-  if (live) await saveReturnedContexts();
-  const items = await contexts();
-  const context = undo.contextId ? contextById(items, undo.contextId) : null;
+  if (live && !refusal) await saveReturnedContexts();
+  const items = refusal ? null : await contexts();
+  const context = undo.contextId && items ? contextById(items, undo.contextId) : null;
   const restoredEntireWindow = stored.tabs.length === undo.order.length && context?.savedAt === undo.savedAt;
   /** @type {(TreeTab | SavedTab)[]} */
   const current = live ? await windowTree(live.id) : restoredEntireWindow ? [] : (context?.tabs ?? []);

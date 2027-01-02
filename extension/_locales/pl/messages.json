@@ -821,6 +821,9 @@
   "paletteCurrentWindow": {
     "message": "Bieżące okno"
   },
+  "paletteOtherWindow": {
+    "message": "Inne okno"
+  },
   "paletteOpen": {
     "message": "Otwórz"
   },

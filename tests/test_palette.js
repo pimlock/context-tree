@@ -5335,28 +5335,41 @@ const REFUSALS = {
   },
 };
 
-// A palette that opens while requests for saved contexts fail with the code in `store.refuses`. `store.only` limits that
-// to one method.
-async function paletteWithoutContexts({replies = {}, only = null, ...options} = {}) {
-  const store = {refuses: "contextsNotRead", only};
-  const tabs = defaultTabs();
-  const unlessRefused = (method, result) => params =>
-    store.refuses && (!store.only || store.only === method)
-      ? {ok: false, error: REFUSALS.en[store.refuses], code: store.refuses}
-      : {ok: true, result: result(params)};
+// A palette whose background answers as it does while its store refuses with the code in `store.refuses`: what reads
+// or saves a context is refused, and the open tabs are listed without their contexts (tests/test_contexts_refused.js).
+// `refuses: null` opens it with a store that works, which a test can make refuse later, as Chrome's background can
+// when it starts again under an open palette.
+async function paletteWithoutContexts({
+  replies = {},
+  refuses = "contextsNotRead",
+  store = {refuses},
+  tabs = defaultTabs(),
+  ...options
+} = {}) {
+  const refusal = () => ({ok: false, error: REFUSALS[options.locale ?? "en"][store.refuses], code: store.refuses});
+  const answer = result => ({ok: true, result});
+  const unlessRefused = result => params => (store.refuses ? refusal() : answer(result(params)));
+  const unknown = row => ({...row, contextId: null, contextName: null, contextUnknown: true});
   const needed = {
     "context.list": defaultContexts,
-    "palette.tabs": params => (params.all ? tabs : tabs.filter(tab => tab.windowId === WINDOW)),
-    "palette.groups": () => [],
     "tab.copies": () => ({tabId: null, copies: []}),
-    "tab.close": () => ({closed: 1}),
+    "tab.move": () => ({moved: 1}),
+    "context.rename": () => ({}),
+    "branch.undo": () => ({restored: 1}),
     ...replies,
   };
   const h = await palette({
     ...options,
+    tabs,
     replies: {
-      "palette.notice": () => ({ok: true, result: null}),
-      ...Object.fromEntries(Object.entries(needed).map(([method, result]) => [method, unlessRefused(method, result)])),
+      "palette.notice": () => answer(null),
+      "palette.tabs": params => {
+        if (!store.refuses) return answer(paletteTabs(tabs, params));
+        const opensOnly = !params.contextId && (!params.all || params.parked === false);
+        return opensOnly ? answer(paletteTabs(tabs, params).map(unknown)) : refusal();
+      },
+      "tab.close": () => answer({closed: 1}),
+      ...Object.fromEntries(Object.entries(needed).map(([method, result]) => [method, unlessRefused(result)])),
     },
   });
   return {
@@ -5398,24 +5411,39 @@ test("while the saved contexts can't be read, the palette says so where the resu
   h.type("");
   h.type("#");
   assert.equal(h.run("scope"), "tabs");
-  assert.deepEqual(h.listed(), [], "the tabs of other windows are read with the saved contexts");
+  // The open tabs of every window need no saved context (#583). Those of parked contexts are not listed.
+  assert.deepEqual(h.labels(), ["Home page", "Child page", "Docs index", "Docs child"]);
+  assert.deepEqual(
+    [...h.run("matches.map(item => item.meta)")],
+    ["Current window", "Current window", "Another window", "Another window"],
+    "no window is called unnamed: each can have a context",
+  );
+  assert.deepEqual(emptyText(h), []);
+  h.type("flight");
+  assert.deepEqual(h.listed(), [], "a search that finds no open tab can still have a parked one");
+  h.type("");
   assert.equal(h.get("status").textContent, "");
 
-  // The commands need no saved contexts, but for those that name, make or park a context.
+  // The commands need no saved contexts, but for those that read or save one.
   h.key("Backspace");
   h.type(">");
   assert.equal(h.run("scope"), "commands");
   const commands = h.labels();
-  for (const label of ["New tab", "Toggle sidebar", "Settings"]) assert.ok(commands.includes(label), label);
+  for (const label of ["New tab", "Toggle sidebar", "Settings", "Close tab", "Search archive"]) {
+    assert.ok(commands.includes(label), label);
+  }
   for (const label of ["Name this window", "New context…", "Park context"]) {
     assert.ok(!commands.includes(label), `${label}: the window is not known to have no name`);
+  }
+  for (const label of ["Move tab to…", "Save contexts…", "Load contexts…"]) {
+    assert.ok(!commands.includes(label), `${label}: it would be refused`);
   }
   h.type("nothing like it");
   assert.deepEqual(emptyText(h), ["No matches."], "every command was searched");
   h.type("");
   h.key("Backspace");
   assert.equal(h.run("scope"), "all");
-  assert.deepEqual(h.groups(), ["Commands"]);
+  assert.deepEqual(h.groups(), ["Tabs", "Commands"]);
 });
 
 test("the palette's notice is a live region above the results, empty until there is something to say (#556)", () => {
@@ -5437,19 +5465,12 @@ test("the palette is back by itself once the saved contexts are read, and keeps 
   assert.deepEqual(h.sent("context.list").length, 2);
   assert.deepEqual(h.waiting(), [5000]);
 
-  // A command that needs the saved contexts is refused in the status line, where a command says what it did.
-  h.type("close tab");
-  assert.equal(h.labels()[0], "Close tab");
-  h.key("Enter");
-  await settle();
-  assert.equal(h.get("status").textContent, REFUSALS.en.contextsNotRead);
-
   h.type("docs");
   h.get("settings").focus();
   h.store.refuses = null;
   await h.elapse();
   assert.deepEqual(h.notice(), []);
-  assert.equal(h.get("status").textContent, "", "nothing is left of the refusal");
+  assert.equal(h.get("status").textContent, "");
   assert.equal(h.search.value, "docs");
   assert.equal(h.run("scope"), "all");
   assert.deepEqual(h.groups(), ["Contexts", "Tabs"]);
@@ -5475,16 +5496,28 @@ test("a step that is open stays when the saved contexts are read again (#556)", 
   assert.deepEqual(h.labels(), choices);
 });
 
-test("when only the tabs are refused, the palette says so above its contexts and reads the tabs later (#556)", async () => {
-  // As in the Chrome build, where the background can start again between two requests.
-  const h = await paletteWithoutContexts({scope: "tabs", only: "palette.tabs"});
+test("when the store refuses only from the tabs on, the palette says so and lists no context (#556)", async () => {
+  // As in the Chrome build, where the background can start again between two requests: the contexts were answered,
+  // and the tabs come without theirs.
+  const store = {refuses: null, asked: 0};
+  const h = await paletteWithoutContexts({
+    scope: "all",
+    store,
+    replies: {
+      "context.list": () => {
+        if (!store.asked++) store.refuses = "contextsNotRead";
+        return defaultContexts();
+      },
+    },
+  });
   assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead]);
-  assert.deepEqual(h.listed(), [], "not that the tabs are loading");
+  assert.deepEqual(h.groups(), ["Tabs", "Commands"], "no context that a request would be refused for");
   assert.equal(h.get("status").textContent, "");
   h.store.refuses = null;
   await h.elapse();
   assert.deepEqual(h.notice(), []);
-  assert.equal(h.labels().length, 4);
+  assert.deepEqual(h.groups(), ["Contexts", "Tabs", "Commands"]);
+  assert.equal(h.run("tabs.length"), 4);
 });
 
 test("when the notice goes under a step that is not drawn anew, a still mouse runs nothing that came under it (#556)", async () => {
@@ -6359,3 +6392,153 @@ for (const [what, {change, gone = false, found, tree, again = false}] of Object.
     }
   });
 }
+
+test("while the saved contexts can't be read, the commands for the current tab run, and each is listed once (#583)", async () => {
+  const open = () => paletteWithoutContexts({scope: "commands"});
+  const listed = await open();
+  const labels = listed.labels();
+  assert.ok(labels.includes("Pin tab"));
+  assert.ok(!labels.includes("Unpin tab"), "the tab is known, and is not pinned");
+  assert.ok(labels.includes("Mute tab") && !labels.includes("Unmute tab"));
+  for (const label of ["Move tab to…", "Move branch to…", "Undo close branch", "Go to the other tab with this page"]) {
+    assert.ok(!labels.includes(label), `${label} needs a saved context`);
+  }
+  const ran = {
+    "Duplicate tab": ["tab.duplicate", {tabIds: ["h1"]}],
+    "Pin tab": ["tab.pin", {tabIds: ["h1"], pinned: true}],
+    "Close tab": ["tab.close", {tabIds: ["h1"], includeFoldedBranches: true}],
+    "New tab below": ["tab.open", {url: "about:newtab", afterId: "h1"}],
+    "New child tab": ["tab.open", {url: "about:newtab", parentId: "h1"}],
+    "Reload tab": ["tab.reload", {tabIds: ["h1"]}],
+    "Mute tab": ["tab.mute", {tabIds: ["h1"], muted: true}],
+  };
+  for (const [label, [method, params]] of Object.entries(ran)) {
+    const h = await open();
+    h.type(label);
+    assert.equal(h.labels()[0], label);
+    assert.match(h.get("preview").textContent, /Applies to the active tab:Home page$/, label);
+    h.key("Enter");
+    await settle();
+    assert.deepEqual(h.sent(method), [{windowId: WINDOW, ...params}], label);
+    assert.equal(h.get("status").textContent, "", `${label}: nothing is refused`);
+    assert.equal(h.state.closed, true, label);
+  }
+  for (const label of ["Copy tab URL", "Copy tab as Markdown"]) {
+    const h = await open();
+    h.type(label);
+    h.key("Enter");
+    await settle();
+    assert.match(h.state.clipboard, /example\.com\/home/, label);
+  }
+  // The steps of the three commands that open one.
+  const renamed = await open();
+  renamed.type("Rename tab…");
+  renamed.key("Enter");
+  await settle();
+  assert.equal(renamed.run("step.type"), "tab-name");
+  renamed.type("Start");
+  renamed.key("Enter");
+  await settle();
+  assert.deepEqual(renamed.sent("tab.name.set"), [{windowId: WINDOW, tabId: "h1", contextId: null, name: "Start"}]);
+  const noted = await open();
+  noted.type("Add note…");
+  noted.key("Enter");
+  await settle();
+  assert.equal(noted.run("step.type"), "note");
+  assert.deepEqual(noted.sent("tab.note.get"), [{windowId: WINDOW, tabId: "h1", contextId: null}]);
+  const grouped = await open();
+  grouped.type("Add current tab to group…");
+  grouped.key("Enter");
+  await settle();
+  assert.equal(grouped.run("step.type"), "group");
+  assert.deepEqual(grouped.labels(), ["New group"]);
+});
+
+test("while the saved contexts can't be read, an open tab can be gone to and closed, and has no move among its actions (#583)", async () => {
+  const h = await paletteWithoutContexts({scope: "tabs"});
+  h.type("docs index");
+  h.key("ArrowRight");
+  const actions = h.labels();
+  assert.equal(actions[0], "Go to tab");
+  assert.ok(actions.includes("Close tab") && actions.includes("Pin tab"));
+  assert.ok(!actions.includes("Move to…"), "there is nowhere to move it to");
+  h.key("Escape");
+  // Closing asks by the window alone, and the palette stays open with its notice.
+  h.run("matches[active].close()");
+  await settle();
+  assert.deepEqual(h.sent("tab.close"), [{windowId: 73, tabIds: ["d1"], contextId: null, includeFoldedBranches: true}]);
+  assert.equal(h.get("status").textContent, "Closed 1 tab.");
+  assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead]);
+  assert.ok(!h.labels().includes("Docs index"));
+  h.type("docs child");
+  h.key("Enter");
+  await settle();
+  assert.deepEqual(h.sent("tab.reveal"), [{windowId: 73, tabId: "d2", contextId: null}]);
+});
+
+test("a palette that was open before the store refused shows the notice with the refused action, and nothing of it stays (#583)", async () => {
+  // Chrome can start its background again under an open palette.
+  const h = await paletteWithoutContexts({scope: "all", refuses: null});
+  assert.deepEqual(h.notice(), []);
+  assert.deepEqual(h.groups(), ["Contexts", "Tabs", "Commands"]);
+  h.type(">rename this context");
+  h.key("Enter");
+  assert.equal(h.run("step.type"), "rename");
+  h.type("Lisbon in May");
+  h.store.refuses = "contextsNotRead";
+  h.key("Enter");
+  await settle();
+  assert.equal(h.get("status").textContent, REFUSALS.en.contextsNotRead, "the action says why it did not run");
+  assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead], "and the notice is there from now on");
+  assert.equal(h.run("step.type"), "rename");
+  assert.equal(h.search.value, "Lisbon in May", "the typed name stays");
+  assert.deepEqual(h.waiting(), [5000], "and the palette asks again by itself");
+  assert.equal(h.state.closed, false);
+
+  h.store.refuses = null;
+  await h.elapse();
+  assert.deepEqual(h.notice(), []);
+  assert.equal(h.get("status").textContent, "", "nothing of the refusal is left in the status line");
+  assert.equal(h.search.value, "Lisbon in May");
+  h.key("Enter");
+  await settle();
+  assert.deepEqual(h.sent("context.rename"), [
+    {windowId: WINDOW, contextId: "here", name: "Lisbon in May"},
+    {windowId: WINDOW, contextId: "here", name: "Lisbon in May"},
+  ]);
+  assert.equal(h.state.closed, true);
+});
+
+test("a move that was open before the store refused lists no destination and offers no new context, and keeps its text (#583)", async () => {
+  const h = await paletteWithoutContexts({scope: "commands", refuses: null});
+  h.type("Move tab to…");
+  h.key("Enter");
+  await settle();
+  assert.equal(h.run("step.type"), "move");
+  assert.deepEqual(h.labels(), ["Docs", "Trip"]);
+  h.type("Porto");
+  assert.deepEqual(h.labels(), ["New context “Porto”"]);
+  h.store.refuses = "contextsNotRead";
+  h.key("Enter");
+  await settle();
+  assert.deepEqual(h.notice(), [REFUSALS.en.contextsNotRead]);
+  assert.equal(h.run("step.type"), "move");
+  assert.equal(h.search.value, "Porto");
+  assert.deepEqual(h.listed(), [], "nothing to choose, and no line that asks for a name");
+  h.key("Enter");
+  await settle();
+  assert.equal(h.sent("tab.move").length, 1, "Enter has nothing to run");
+  // Back in the list, the move is not offered again.
+  h.store.refuses = null;
+  await h.elapse();
+  assert.deepEqual(h.notice(), []);
+  assert.deepEqual(h.labels(), ["New context “Porto”"]);
+  assert.equal(h.search.value, "Porto");
+});
+
+test("a command for the current tab says what it applies to only once the tab is known (#583)", async () => {
+  const h = await palette({scope: "commands", tabs: []});
+  h.type("Duplicate tab");
+  assert.equal(h.labels()[0], "Duplicate tab");
+  assert.doesNotMatch(h.get("preview").textContent, /Applies to/);
+});

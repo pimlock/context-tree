@@ -123,6 +123,9 @@ async function action(callback) {
     await render();
   } catch (error) {
     showStatus(error.message, "notice");
+    // The notice comes with the next refresh, also where nothing else asks for one: Chrome can start its background
+    // again under an open sidebar, and the store can then refuse what it gave before.
+    if (refusesContexts(error) && !contextsRefusal) scheduleRender();
   }
 }
 
@@ -209,7 +212,8 @@ function selectionChanged() {
   $("copy-url-selected").disabled = !hasLinks;
   $("copy-selected").disabled = !hasLinks;
   $("close-selected").disabled = count === 0;
-  $("move-selected").disabled = count === 0;
+  // There is nowhere to move a tab to while the saved contexts can't be read.
+  $("move-selected").disabled = count === 0 || Boolean(contextsRefusal);
   $("group-selected").disabled = !count || orderedTabs.some(tab => selection.has(tab.id) && tab.pinned);
   $("select-visible").textContent = allVisibleSelected() ? t("sidebarDeselectVisible") : t("sidebarSelectVisible");
   $("select-visible").disabled = !hasVisibleTabs();
@@ -440,7 +444,7 @@ $("group-form").onsubmit = async event => {
 
 // With `group`, the tabs are the whole group, which stays one.
 function showMoveDialog(tabs, includeDescendants = false, group = undefined) {
-  if (!tabs.length) return;
+  if (!tabs.length || contextsRefusal) return;
   requestedGroup = group;
   $("move-children-option").hidden = !!group;
   requestedMove = tabs.map(tab => tab.id);
@@ -471,7 +475,21 @@ function newMoveContext() {
   return usedName(contextNames(), name) !== undefined ? [] : [{newName: name, name}];
 }
 
+// What the dialog last showed of `contextsRefusal`.
+let moveRefusal = "";
+// While the saved contexts can't be read, a dialog that was open before lists nothing and says why, with what is typed
+// left in its field: no destination is known, and a new context can't be made. It is back with the contexts.
 function renderMoveDestinations() {
+  moveRefusal = contextsRefusal;
+  if (contextsRefusal) {
+    moveMatches = [];
+    $("move-context").replaceChildren();
+    $("move-empty").hidden = false;
+    $("move-empty").textContent = contextsRefusal;
+    $("move-submit").disabled = true;
+    highlightMove(0);
+    return;
+  }
   const items = moveTargets.map(context => ({
     context,
     label: context.name,
@@ -547,7 +565,7 @@ function highlightMove(index) {
 
 function commitMove() {
   const context = moveMatches[moveActive];
-  if (!context) return;
+  if (!context || contextsRefusal) return;
   const params = {
     ...(context.newName ? {newContextName: context.newName} : {contextId: context.id}),
     ...(requestedGroup
@@ -973,6 +991,7 @@ function tabMenuSections(tab) {
       selected: selection.has(tab.id),
       groups: tabGroups.filter(group => tabs.some(item => item.groupId !== group.id)),
       containers: Containers.any(),
+      contextsUnknown: Boolean(contextsRefusal),
     },
     {
       newTabBelow: target => call("tab.open", {url: "about:newtab", afterId: target.id}),
@@ -1102,8 +1121,15 @@ function openGroupMenu(event, group, anchor) {
 
 function groupMenuSections(group) {
   const id = groupRowId(group);
+  // A group can't move to another context while the saved contexts can't be read.
   const sections = groupActionSections(group, groupTabs(group).length, groupOperations).map(items =>
-    items.map(item => (item.id === "group-color" ? {...item, colors: group} : item)),
+    items.map(item =>
+      item.id === "group-color"
+        ? {...item, colors: group}
+        : item.id === "move-group"
+          ? {...item, enabled: !contextsRefusal}
+          : item,
+    ),
   );
   if (group.note && !alwaysShowNotes) {
     sections[1].push({
@@ -1517,7 +1543,8 @@ function dropTarget(dragEvent) {
   if (draggedGroupId !== undefined) return groupDropTarget(dragEvent);
   const event = levelWithRow(dragEvent);
   if (hasDragType(event.dataTransfer, GROUP_DRAG_TYPE)) {
-    if (!Number.isInteger(windowId)) return {};
+    // A group of another window would move between two contexts, which can't be read while the store refuses.
+    if (!Number.isInteger(windowId) || contextsRefusal) return {};
     const target = groupDropTarget(dragEvent);
     const last = treeElement.lastElementChild;
     const isBelow = !last || dragEvent.clientY >= last.getBoundingClientRect().bottom;
@@ -1526,6 +1553,8 @@ function dropTarget(dragEvent) {
   const crossWindow =
     draggedTabId === undefined && Number.isInteger(windowId) && hasDragType(event.dataTransfer, TAB_DRAG_TYPE);
   if (draggedTabId === undefined && !crossWindow) return {};
+  // A tab of another window would move between two contexts, which can't be read.
+  if (crossWindow && contextsRefusal) return {};
   const pinned = crossWindow
     ? hasDragType(event.dataTransfer, TAB_PINNED_DRAG_TYPE)
     : tabsById.get(draggedTabId)?.pinned;
@@ -2927,6 +2956,7 @@ function showContextsRefusal(error) {
   contextsRefusal = text;
   pageNotice.show("contexts", text);
   showContextName();
+  selectionChanged();
   // The header has another height now, so its buttons and the rows can have moved under a mouse that rests.
   if (aimAtMouse() !== aim) holdAim(aim, [$("sidebar-header"), $("pinned-tabs"), mainElement]);
 }
@@ -2972,6 +3002,8 @@ async function render() {
     }
   }
   updateSaveButtons();
+  // A dialog that is open lists nothing while the contexts can't be read, and what was just read once they are.
+  if ($("move-dialog").open && moveRefusal !== contextsRefusal) renderMoveDestinations();
   if (tree && groups) {
     refreshTree(tree, groups);
     statusLine.rendered(statusLineSubject(tree, savedContextName, groups));

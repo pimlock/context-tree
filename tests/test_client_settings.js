@@ -26,7 +26,11 @@ class Element {
     Element.focused = this;
   }
   append(...children) {
+    for (const child of children) if (child instanceof Element) child.parent = this;
     this.children.push(...children);
+  }
+  remove() {
+    this.parent.children = this.parent.children.filter(child => child !== this);
   }
   replaceChildren(...children) {
     const removed = this.children;
@@ -76,9 +80,15 @@ function page(files, browser, document = {}, globals = {}) {
     clearTimeout: () => {},
     // What consent-settings.js defines: Firefox has the user's permission.
     askFirefox: async () => true,
+    // For the notice that client-settings.js shows while the saved contexts can't be read (page-notice.js).
+    window: {addEventListener() {}},
+    requestAnimationFrame: () => 0,
+    performance,
     ...globals,
   });
-  for (const file of files) vm.runInContext(source(file), sandbox);
+  // As options.html loads them.
+  const loaded = files.flatMap(file => (file === "client-settings.js" ? ["page-notice.js", file] : [file]));
+  for (const file of loaded) vm.runInContext(source(file), sandbox);
   return {get, sandbox};
 }
 
@@ -1362,4 +1372,53 @@ test("a pairing request says that Don’t ask still asks before it creates conte
     await button(request, "Approve").onclick();
     assert.deepEqual(messages.find(message => message.apiSettings === "approve-pairing").autoApprove, wanted);
   }
+});
+
+test("Settings says above its pages that the saved contexts can't be read, not in a message that goes, and is back by itself (#583)", async () => {
+  const refusal =
+    "Your saved contexts could not be read just now. They are still stored, so don't remove Context Tree. Free some disk space or restart your browser, then try again.";
+  const store = {refuses: true};
+  const state = {clients: [], actions: [], contexts: [{id: "a", name: "Alpha"}]};
+  const timers = [];
+  const browser = {
+    runtime: {
+      sendMessage: async () =>
+        store.refuses
+          ? {ok: false, error: refusal, code: "contextsNotRead"}
+          : {ok: true, result: structuredClone(state)},
+    },
+    storage: {onChanged: {addListener: () => {}}},
+  };
+  const {get} = page(
+    ["action-settings.js", "client-settings.js"],
+    browser,
+    {},
+    {
+      setTimeout: (run, ms) => timers.push({run, ms}),
+      clearTimeout: id => {
+        if (id) timers[id - 1] = null;
+      },
+    },
+  );
+  // The element that options.html has above every page of Settings, Getting started included.
+  assert.match(
+    source("options.html"),
+    /<main id="settings-main">\s*<div id="page-notice" role="status"><\/div>/,
+    "a live region before the first page",
+  );
+  const shown = () => get("page-notice").children.map(line => line.textContent);
+  const waiting = () => timers.flatMap(timer => (timer?.ms === 5000 ? [timer] : []));
+  await settle();
+  assert.deepEqual(shown(), [refusal]);
+  assert.equal(get("clients-status").textContent, "", "not in the message at the bottom as well");
+  assert.equal(waiting().length, 1, "it asks again by itself");
+
+  store.refuses = false;
+  const [timer] = waiting();
+  timers[timers.indexOf(timer)] = null;
+  timer.run();
+  await settle();
+  assert.deepEqual(shown(), []);
+  assert.equal(get("clients-empty").hidden, false, "the tools are listed: there are none");
+  assert.equal(waiting().length, 0);
 });

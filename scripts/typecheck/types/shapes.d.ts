@@ -398,6 +398,11 @@ interface PaletteTab {
   /** The context of the window, null in a window without a name. */
   contextId: string | null;
   contextName: string | null;
+  /**
+   * The saved contexts can't be read, so `contextId` and `contextName` are null whatever the window has: it is not
+   * known to have no name. Only rows of open tabs come like this.
+   */
+  contextUnknown?: true;
   groupId?: number;
   splitId?: number;
   cookieStoreId?: string;
