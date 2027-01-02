@@ -108,7 +108,7 @@ Firefox's own pages, such as its settings, and files from your computer can't be
 
 **When a context doesn't close or can't be parked**
 
-- **A page asks whether to leave.** The tabs are saved already. Choose **Leave page**, and the window closes. If you stay, the window stays open and the sidebar tells you so. If you were archiving, nothing is archived yet.
+- **A page asks whether to leave.** The tabs are saved already. Choose **Leave page**, and the window closes. If you stay, the window stays open and the sidebar tells you so. If you were archiving, nothing is archived yet. Firefox doesn't tell Context Tree which answer you gave. So when you park your last other window while this one is open, a blank window opens, and Firefox keeps a window if this one closes after all. The blank window closes when you open a context and have opened nothing in it.
 - **A tab hasn't loaded yet.** Context Tree doesn't know its address, so it waits two seconds and then stops with a message that names the tab. Nothing is closed. Wait for the page or close the tab, then park again.
 - **A page can't be reached.** Its tab keeps the title it had before.
 
