@@ -118,9 +118,18 @@ so each has its own value, and `setup` writes only the file of the browser you n
 
 On Linux, `CHROME_CONFIG_HOME` or `XDG_CONFIG_HOME` replaces `~/.config`, as it does for the browser.
 
+`setup` waits for the browser. When Settings says that it found no host, its help gives the two commands for your
+browser: while the second one, `setup`, waits, choose **Try again** below them.
+
 Run `setup` again to repair the registration, add `--remove` to remove it, and use
 `context-tree doctor --browser chrome` (or `chromium`) to check it. A manifest you wrote by hand is replaced if it
 starts a program named `context-tree`; `setup` leaves one that starts anything else, such as a wrapper script.
+
+While the browser is not connected, no command knows which browser you use. An error of `contexts` or `status` then
+points at `context-tree doctor`, which checks Firefox, and says to add `--browser chrome` or `--browser chromium`.
+
+When Settings says that the local host needs a newer Context Tree, update the extension on `chrome://extensions`. It
+connects by itself once it is updated: nothing is left to press.
 
 ## Keeping Firefox unaffected
 
@@ -202,7 +211,8 @@ Chromium quits is read only with DevTools on the worker: nothing can be asked of
 | `gone-errors` | what Chromium answers for a tab, window, group or closed tab that is gone counts as gone, and so does a tab that it does not unload for `tabs.discard`; any other failure is reported, also one that `compat.js` goes on after |
 | `quit` | a user quits with two windows open, by Exit in Chromium's menu: the worker reports nothing and leaves no rejection without a catch |
 | `refusals` | what `compat.js` refuses shows in the page's language (`--locale pl`), and the worker reports none of it |
-| `host-not-found` | Settings' help when Chrome finds no host, or one that does not allow the extension, and when the host fails; when the extension is too old for the host, it names Chrome's extensions page; `setup --browser chromium` connects it, and `doctor` names Chromium |
+| `host-not-found` | Settings' help when Chrome finds no host, or one that does not allow the extension, which names **Try again** as the button below it is labelled, and when the host fails; when the extension is too old for the host, it names Chrome's extensions page; `setup --browser chromium` connects it, and `doctor` names Chromium |
+| `firefox-extension-outdated` | a host that is too new for the extension: Settings says to update the extension and names no control, and **Try again** gets the same answer; once the extension starts again, as after an update, it connects by itself; while no host runs, `contexts` says what to add to `doctor` for Chrome and Chromium |
 | `firefox-setup-after-outdated-host` | after the extension refused a host as too old, Settings' help names **Try again**, and `setup --browser chromium` and `doctor` name the switch and that button as Settings shows them; once `setup` has registered the new host, no command repeats the old host's advice to update; pressing the button connects the new host, and `setup` pairs |
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
 | `new-tab` | Ctrl+T opens a top-level tab, a link a child; Settings' place for new tabs, also after a worker stop |

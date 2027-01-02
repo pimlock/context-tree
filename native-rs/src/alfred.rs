@@ -11,7 +11,7 @@ use crate::cli::tree_order;
 use crate::client::{
     ApiError, call, call_ok, connect_hint, idempotency_key, load_token, pending_pairing, request_pairing,
 };
-use crate::host::{browser_in_messages, read_status, running_host};
+use crate::host::{browser_in_messages, read_status, running_browser, running_host};
 use crate::program::program_path;
 use crate::protocol::{Error, Result, str_field};
 use crate::render::{Outcome, action_summary, ago, clean, date_time, host_of, now_ms};
@@ -130,8 +130,10 @@ fn not_reachable(message: &str) -> bool {
     running_host().is_none() || message.ends_with(&connect_hint())
 }
 
+/// `doctor` for the browser whose host runs. While none runs it is Firefox's, and what to add for another browser is
+/// not here: a notification has room for one command, and the row shows the same sentence.
 fn doctor_command() -> String {
-    format!("{} doctor", program_path())
+    crate::client::doctor_command(&program_path(), running_browser().as_deref()).0
 }
 
 /// Ends with the command, which is easier to copy by hand there.

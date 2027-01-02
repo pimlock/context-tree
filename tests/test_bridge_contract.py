@@ -34,6 +34,7 @@ from bridge_fixture import (
     CONNECT_AGAIN,
     CONNECT_PLACE,
     CONNECT_SWITCH,
+    DOCTOR_HINT,
     EXTENSION,
     FRAME,
     REPO,
@@ -974,7 +975,7 @@ class SetupTests(BridgeTestCase):
         """Its reason ends with "then reconnect" and names no control, and the extension waits for the button."""
         reason = self.refused_as_too_old()["message"]
         how = f"To reconnect, turn on {CONNECT_SWITCH}, or {CONNECT_AGAIN}."
-        how = f"{how} If it still fails, run `context-tree doctor`.\n"
+        how = f"{how} {DOCTOR_HINT}\n"
         for command in ("contexts", "status"):
             with self.subTest(command):
                 result = self.cli(command)
@@ -1021,7 +1022,7 @@ class SetupTests(BridgeTestCase):
                     self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
                     self.assertIn(
                         f"The last host to start {said} Start your browser with Context Tree. If it runs, {steps}. "
-                        "If it still fails, run `context-tree doctor`.",
+                        f"{DOCTOR_HINT}\n",
                         result.stderr,
                     )
                     shown.append(result.stderr)
@@ -1090,7 +1091,7 @@ class SetupTests(BridgeTestCase):
             return subprocess.run([str(binary), *args], capture_output=True, text=True, env=env, timeout=WAIT)
 
         self.assertIn(f"Run `{binary} setup`.", run("doctor").stdout)
-        self.assertIn(f"run `{binary} doctor`", run("status").stderr)
+        self.assertIn(f"run `{binary} doctor`. For Google Chrome or Chromium, add `--browser", run("status").stderr)
         self.firefox()
         self.assertIn(f"Run `{binary} pair --write --no-wait`", run("doctor").stdout)
         self.assertIn(f"Run `{binary} status`", run("pair", "--wait", "0").stderr)
@@ -1421,6 +1422,51 @@ class ChromeSetupTests(BridgeTestCase):
         outdated.send({"type": "incompatible", "protocols": [2]})
         self.assertNotEqual(outdated.process.wait(WAIT), 0)
         self.assertIn("The last one stopped: Context Tree in Firefox speaks protocol 2", self.cli("doctor").stdout)
+
+    def test_no_command_guesses_the_browser_for_doctor_while_no_host_runs(self):
+        """Plain `doctor` checks Firefox. The status file names only the browser of the last host that connected."""
+        firefox_only = "run `context-tree doctor`.\n"
+        ends = []
+
+        def said() -> list[str]:
+            shown = []
+            for command in ("contexts", "status"):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                self.assertTrue(result.stderr.endswith(f" {DOCTOR_HINT}\n"), result.stderr)
+                self.assertNotIn(firefox_only, result.stderr)
+                shown.append(result.stderr)
+            ends.append(shown[0].split("Context Tree is not connected ")[1])
+            return shown
+
+        # No host has run: the browser may be any of the three.
+        for text in said():
+            self.assertIn("Start your browser with Context Tree; it connects by itself once", text)
+        for browser, name in self.NAMES.items():
+            with self.subTest(browser):
+                # The last host served this browser, and the file still says so after the host stopped.
+                host = self.running(browser)
+                self.assertIn(f"in {name} speaks protocol 3", self.cli("doctor", "--browser", browser).stdout)
+                named = (self.root / "api.status").read_text()
+                host.close()
+                self.assertEqual((self.root / "api.status").read_text(), named)
+                said()
+                self.assertEqual(ends[-1], ends[0], "as when no host has run")
+
+                # A host that stops at the handshake leaves its reason, and no browser.
+                refused = self.firefox(CHROME_ORIGIN, connect=False)
+                refused.hello()
+                refused.send({"type": "incompatible", "protocols": [4]})
+                self.assertNotEqual(refused.process.wait(WAIT), 0)
+                status = json.loads((self.root / "api.status").read_text())
+                self.assertEqual(sorted(status), ["at", "hostVersion", "message", "ok"])
+                for text in said():
+                    self.assertIn(f"The host stopped: {status['message']} To reconnect, turn on {CONNECT_SWITCH}", text)
+
+                # Another version's reason is left out, and the advice ends the same way.
+                (self.root / "api.status").write_text(json.dumps(status | {"hostVersion": "0.37.0"}))
+                for text in said():
+                    self.assertIn("so why it stopped says nothing about this one. Start your browser", text)
 
     def test_setup_pairs_with_chrome_once_it_connects(self):
         host = self.running("chrome")

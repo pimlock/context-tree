@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::browser::capitalized;
-use crate::host::{Stopped, browser_in_messages, last_stop};
+use crate::browser::{Browser, capitalized};
+use crate::host::{Stopped, browser_in_messages, last_stop, running_browser};
 use crate::paths::{check_private_directory, clients_dir, private_directory, root_dir, socket_dir, socket_path, uid};
 use crate::peercred::peer_uid;
 use crate::program::program;
@@ -32,13 +32,34 @@ pub fn data_problem(status: &Value) -> Option<String> {
     })
 }
 
+/// What to add to `doctor` for the browsers that need it, when a message cannot name the flag itself.
+const OTHER_BROWSERS: &str = "For Google Chrome or Chromium, add `--browser chrome` or `--browser chromium`.";
+
+/// `program`'s `doctor` for the browser whose host runs, and what to say after it when that browser is not one `doctor`
+/// knows. `doctor` checks one browser's registration, and Firefox's without `--browser`. While no host runs, no command
+/// knows the browser, and the last host's status file is no basis for a guess: it names the browser of the last host
+/// that connected, no browser once a host has stopped at the handshake, and never a browser that has not connected
+/// yet, such as one that `setup` was just run for.
+pub fn doctor_command(program: &str, running: Option<&str>) -> (String, Option<&'static str>) {
+    match running.and_then(Browser::named) {
+        Some(browser) => (format!("{program} doctor{}", browser.flag()), None),
+        None => (format!("{program} doctor"), Some(OTHER_BROWSERS)),
+    }
+}
+
+/// Where every message about a host that cannot be reached sends the user next.
+fn doctor_hint() -> String {
+    let (command, note) = doctor_command(&program(), running_browser().as_deref());
+    let note = note.map_or_else(String::new, |note| format!(" {note}"));
+    format!("If it still fails, run `{command}`.{note}")
+}
+
 /// The end of every message about a host that cannot be reached, unless it stopped with a reason of its own.
 pub fn connect_hint() -> String {
     format!(
-        "Start {} with Context Tree; it connects by itself once tools are turned on in its Settings. \
-         If it still fails, run `{} doctor`.",
+        "Start {} with Context Tree; it connects by itself once tools are turned on in its Settings. {}",
         browser_in_messages(),
-        program()
+        doctor_hint()
     )
 }
 
@@ -162,7 +183,7 @@ pub fn call_ok(method: &str, params: Value, auth: Option<&str>) -> Result<Value>
 /// again by itself.
 pub fn unavailable_message() -> String {
     let path = socket_path();
-    let doctor = format!("If it still fails, run `{} doctor`.", program());
+    let doctor = doctor_hint();
     match last_stop() {
         Some(Stopped { message, other: None }) => format!(
             "Context Tree is not connected at {}. The host stopped: {message} To reconnect, {}. {doctor}",
@@ -434,6 +455,30 @@ pub fn idempotency_key() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_gets_the_flag_of_the_browser_whose_host_runs_and_else_says_what_to_add() {
+        let command = |running| doctor_command("context-tree", running);
+        assert_eq!(command(Some("Firefox")), ("context-tree doctor".to_owned(), None));
+        assert_eq!(
+            command(Some("Google Chrome")),
+            ("context-tree doctor --browser chrome".to_owned(), None)
+        );
+        assert_eq!(
+            command(Some("Chromium")),
+            ("context-tree doctor --browser chromium".to_owned(), None)
+        );
+        // `doctor` knows no registration of another browser, and nothing about a browser while no host runs.
+        for unknown in [Some("a Chromium-based browser"), None] {
+            let (doctor, note) = command(unknown);
+            assert_eq!(doctor, "context-tree doctor");
+            let note = note.expect("what to add for another browser");
+            for browser in [Browser::Chrome, Browser::Chromium] {
+                assert!(note.contains(browser.name()), "{note}");
+                assert!(note.contains(&format!("`{}`", browser.flag().trim())), "{note}");
+            }
+        }
+    }
 
     #[test]
     fn only_an_extension_without_create_is_called_too_old() {
