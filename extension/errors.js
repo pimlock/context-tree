@@ -97,7 +97,7 @@ const ERROR_MESSAGES = Object.freeze({
   hostFileError: "The local host cannot use $1 (system error $2).",
   hostOutdated: "Update the local host with `$1`, then run `$2`.",
   extensionOutdated:
-    "The local host needs a newer Context Tree. Update the extension in the Firefox Add-ons Manager, then connect again.",
+    "The local host needs a newer Context Tree. Update the extension in the Firefox Add-ons Manager. It connects by itself once it is updated.",
   hostNotFound:
     'Firefox could not find a Context Tree host for this extension. Install it with `$3`, then run `$4`. If it is installed, $1 must list "$2" in allowed_extensions; `$5` checks this.',
   eventLogReadOnly: "The action event log is read-only.",

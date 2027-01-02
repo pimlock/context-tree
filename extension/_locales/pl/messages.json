@@ -4290,7 +4290,7 @@
     }
   },
   "error_extensionOutdated": {
-    "message": "Lokalny host wymaga nowszego Context Tree. Zaktualizuj rozszerzenie w Menedżerze dodatków Firefoksa, a następnie połącz ponownie."
+    "message": "Lokalny host wymaga nowszego Context Tree. Zaktualizuj rozszerzenie w Menedżerze dodatków Firefoksa. Po aktualizacji połączy się samo."
   },
   "error_apiInvalidRequest": {
     "message": "Nieprawidłowe żądanie."

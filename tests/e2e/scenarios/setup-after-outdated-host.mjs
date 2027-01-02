@@ -120,7 +120,9 @@ export default async function setupAfterOutdatedHost(ctx) {
     names(`${command} after setup`, text);
     if (/Update the host|newer than this host|brew upgrade/.test(text)) problems.push(`${command} repeats: ${text}`);
     if (!/was an older version, not this one/.test(text)) problems.push(`${command} does not say whose reason it was`);
-    if (command !== "doctor" && !/ doctor`\.\n$/.test(text)) problems.push(`${command} does not end with doctor`);
+    // No host runs, so no command knows the browser: plain `doctor`, which checks Firefox, and what to add otherwise.
+    const ending = / doctor`\. For Google Chrome or Chromium, add `--browser chrome` or `--browser chromium`\.\n$/;
+    if (command !== "doctor" && !ending.test(text)) problems.push(`${command} does not end with doctor`);
   }
 
   // Keyboard only: the button while `setup` waits again.

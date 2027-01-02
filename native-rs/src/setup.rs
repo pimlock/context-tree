@@ -161,8 +161,8 @@ fn reconnect(browser: Browser) -> String {
     format!("{TURN_ON} in {}, or {TRY_AGAIN}", browser.name())
 }
 
-/// The same without the browser's name, for a message that has it already or cannot know it: while no host runs,
-/// nothing says which browser the last one served.
+/// The same without the browser's name, for a message that has it already or cannot know it: while no host runs, no
+/// command knows which browser is to connect (see `doctor_command` in client.rs).
 pub fn connect_steps() -> String {
     format!("{TURN_ON}, or {TRY_AGAIN}")
 }

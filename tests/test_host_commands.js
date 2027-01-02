@@ -188,6 +188,91 @@ test("the help for an outdated host names the button below it as Settings labels
   assert.ok(read("native-rs/src/setup.rs").includes('"Waiting for {} to connect: {}. {PLACE}{}"'));
 });
 
+test("Chrome's help for a host that is not installed names the button below it as Settings labels it", async () => {
+  const {chromeMessages} = await import("../chrome/build.mjs");
+  const quotes = {en: "“”", pl: "„”"};
+  for (const locale of localeNames()) {
+    const messages = JSON.parse(read(`extension/_locales/${locale}/messages.json`));
+    const shown = chromeMessages(messages, locale);
+    const [open, close] = quotes[locale];
+    const help = shown.bridgeInstallHelp.message;
+    assert.ok(help.includes(`${open}${shown.bridgeTryAgain.message}${close}`), `${locale}: ${help}`);
+    // The same words as after an update of the host: both helps are above the same two commands and the same button.
+    assert.equal(help, shown.bridgeUpdateHostHelp.message, locale);
+    // Firefox's help names no control: there the extension tries again by itself until the host is installed.
+    const own = messages.bridgeInstallHelp.message;
+    assert.ok(!own.toLowerCase().includes(messages.bridgeTryAgain.message.toLowerCase()), `${locale}: ${own}`);
+  }
+
+  // The help is the one of that state, above its commands and the button, and the second command is `setup`.
+  const options = read("extension/options.js");
+  const texts = 'notInstalled: ["", t("bridgeInstall"), t("bridgeInstallHelp")],';
+  assert.ok(options.includes(texts), texts);
+  assert.ok(options.includes("notInstalled: [HOST_INSTALL, HOST_SETUP],"));
+  assert.match(JSON.parse(read("chrome/messages.json")).en.bridgeInstallHelp, /While the second one waits, choose /);
+  assert.match(read("chrome/host-commands.js"), /^const HOST_SETUP = `\$\{HOST_PROGRAM\} setup --browser /m);
+});
+
+test("the error for an extension that is too old names no control, as an updated extension connects by itself", async () => {
+  const {chromeMessages} = await import("../chrome/build.mjs");
+  const said = {en: /\. It connects by itself once it is updated\.$/, pl: /\. Po aktualizacji połączy się samo\.$/};
+  for (const locale of localeNames()) {
+    const messages = JSON.parse(read(`extension/_locales/${locale}/messages.json`));
+    for (const [build, shown] of Object.entries({Firefox: messages, Chrome: chromeMessages(messages, locale)})) {
+      const error = shown.error_extensionOutdated.message;
+      assert.match(error, said[locale], `${build} ${locale}`);
+      // Neither the button below the error, nor the switch, nor the palette's command.
+      for (const key of ["bridgeTryAgain", "toolsConnect", "commandConnectLocalClients"]) {
+        const name = shown[key].message.toLowerCase();
+        assert.ok(!error.toLowerCase().includes(name), `${build} ${locale} names ${key}: ${error}`);
+      }
+      assert.doesNotMatch(error, /connect again|połącz ponownie/i, `${build} ${locale}`);
+    }
+  }
+  // Settings shows the error alone: no help and no command above the button.
+  const options = read("extension/options.js");
+  assert.ok(options.includes('extensionOutdated: ["", "", ""],'));
+  assert.doesNotMatch(options.split("function bridgeCommands")[1].split("\n}")[0], /extensionOutdated/);
+
+  // The host is too new for this extension, which then waits: it does not try again by itself.
+  const timers = [];
+  const globals = {setTimeout: (_run, ms) => timers.push(ms), clearTimeout: () => {}};
+  const firefox = createFirefox();
+  const old = loadBackground(firefox, {globals});
+  await old.idle();
+  await settle();
+  const refused = fakePort();
+  firefox.browser.runtime.connectNative = () => refused;
+  const pressed = old.message("options.html", {bridge: "connect"});
+  await settle();
+  refused.onMessage.fire({type: "hello", protocols: [4], hostVersion: "9.0.0"});
+  assert.equal((await pressed).code, "extensionOutdated");
+  await settle();
+  const {bridge} = await old.message("options.html", {bridge: "status"});
+  assert.deepEqual([bridge.state, bridge.retryAt], ["extensionOutdated", undefined]);
+  assert.deepEqual(
+    timers.filter(ms => ms !== 6000),
+    [],
+    "nothing is set to try again",
+  );
+
+  // An update keeps what is stored and starts the background again. This one speaks the host's protocol.
+  const updated = createFirefox({storage: structuredClone(firefox.storage)});
+  const ports = [];
+  updated.browser.runtime.connectNative = () => {
+    ports.push(fakePort());
+    return ports.at(-1);
+  };
+  const h = loadBackground(updated);
+  await h.idle();
+  await settle();
+  assert.equal(ports.length, 1, "the updated extension starts the host, and nobody pressed anything");
+  ports[0].onMessage.fire({type: "hello", protocols: [3], hostVersion: "9.0.0"});
+  ports[0].onMessage.fire({type: "ready", protocol: 3});
+  await settle();
+  assert.equal((await h.message("options.html", {bridge: "status"})).bridge.state, "connected");
+});
+
 test("setup and doctor say where the switch is, for a Settings page in another language", () => {
   const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"];
   const html = read("extension/options.html");
