@@ -374,6 +374,8 @@ function sessionCopy(chrome, prefix, sessionKey, unlessGone) {
   return {
     owns: key => key.startsWith(COPY_KEY),
     saveSoon,
+    // For a task that moves values of tabs, so that it runs after the values were given back.
+    inTurn,
     // Until then, the values of the window and its tabs are not known.
     async ready(windowId) {
       await restored;

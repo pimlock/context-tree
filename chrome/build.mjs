@@ -80,7 +80,7 @@ export function storeManifest(manifest, version) {
 }
 
 export function serviceWorker(scripts) {
-  return `"use strict";\nimportScripts(${["session-copy.js", "compat.js", ...scripts].map(name => JSON.stringify(name)).join(", ")});\n`;
+  return `"use strict";\nimportScripts(${["session-copy.js", "replaced-tabs.js", "compat.js", ...scripts].map(name => JSON.stringify(name)).join(", ")});\n`;
 }
 
 // compat.js has to run before the page's own scripts, which are all deferred.
@@ -165,6 +165,7 @@ export function build(out) {
     "host-commands.js",
     "keep-keyboard.js",
     "menu-keys.js",
+    "replaced-tabs.js",
     "session-copy.js",
     "site-icons.js",
   ])

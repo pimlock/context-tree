@@ -104,10 +104,19 @@ const browser = (() => {
   };
   const ensureWindow = id =>
     chrome.windows.get(id).catch(asFirefox(`No window with id: ${id}.`, `Invalid window ID: ${id}`));
-  const ensureTab = id => chrome.tabs.get(id).catch(asFirefox(`No tab with id: ${id}.`, `Invalid tab ID: ${id}`));
   const copy =
     // biome-ignore lint/correctness/noUndeclaredVariables: session-copy.js, which only the worker loads, has it.
     inWorker && typeof sessionCopy === "function" ? sessionCopy(chrome, SESSION_PREFIX, sessionKey, unlessGone) : null;
+  // A tab that Chrome unloads gets a new ID, and replaced-tabs.js, in the worker, moves its values to that one.
+  const replaced =
+    // biome-ignore lint/correctness/noUndeclaredVariables: replaced-tabs.js, which only the worker loads, has it.
+    inWorker && typeof replacedTabs === "function" ? replacedTabs(chrome, SESSION_PREFIX, unlessGone, copy) : null;
+  // A tab that has just got its ID has its values only once they are there.
+  const ensureTab = async id => {
+    const tab = await chrome.tabs.get(id).catch(asFirefox(`No tab with id: ${id}.`, `Invalid tab ID: ${id}`));
+    await replaced?.arrived(id);
+    return tab;
+  };
   const sessionValues = (kind, ensure) => ({
     async set(id, key, value) {
       await ensure(id);
@@ -131,6 +140,8 @@ const browser = (() => {
   const tabValues = sessionValues("tab", ensureTab);
 
   async function forgetValues(kind, id) {
+    // A tab that closes right after it got this ID: its values are forgotten once they are under it.
+    if (kind === "tab") await replaced?.arrived(id);
     const prefix = `${SESSION_PREFIX}${kind}.${id}.`;
     const stored = await chrome.storage.session.get(null);
     const keys = Object.keys(stored).filter(key => key.startsWith(prefix));
@@ -188,6 +199,12 @@ const browser = (() => {
       [NEW_TABS_KEY]: isNew ? [...newTabs, id] : newTabs.filter(other => other !== id),
     });
   }
+  // A tab that Chrome unloads gets a new ID (replaced-tabs.js).
+  async function noteReplacedTab(added, removed) {
+    const newTabs = (await sessionRecord(NEW_TABS_KEY)) ?? [];
+    if (!newTabs.includes(removed)) return;
+    await chrome.storage.session.set({[NEW_TABS_KEY]: newTabs.map(id => (id === removed ? added : id))});
+  }
   function queueNote(note = noteClosedTabs) {
     noted = noted.then(note).catch(unlessGone("compat.js: note closed tabs"));
   }
@@ -202,6 +219,10 @@ const browser = (() => {
     chrome.tabs.onRemoved.addListener((id, {windowId}) => {
       closedIn.push({id, windowId: strayTabs.delete(id) ? null : windowId});
       queueNote();
+    });
+    chrome.tabs.onReplaced.addListener((added, removed) => {
+      if (strayTabs.delete(removed)) strayTabs.add(added);
+      queueNote(() => noteReplacedTab(added, removed));
     });
   }
 
@@ -365,7 +386,12 @@ const browser = (() => {
   // that opener when the user then goes to a page. Firefox gives it none. The extension opens its own child tabs with a
   // stored parent, so none of them needs the opener of a new-tab page.
   const newTabIds = new Set();
-  if (inWorker) chrome.tabs.onRemoved.addListener(id => newTabIds.delete(id));
+  if (inWorker) {
+    chrome.tabs.onRemoved.addListener(id => newTabIds.delete(id));
+    chrome.tabs.onReplaced.addListener((added, removed) => {
+      if (newTabIds.delete(removed)) newTabIds.add(added);
+    });
+  }
 
   function withoutNewTabOpener(tab) {
     if (tab.openerTabId === undefined || !(newTabIds.has(tab.id) || showsNewTabPage(tab))) return tab;
@@ -452,11 +478,17 @@ const browser = (() => {
 
   // Firefox leaves out a tab that it does not unload. Chrome fails for one, such as a tab that is unloaded already
   // (kCannotDiscardTab). A tab that fails in another way is left out too, and reported unless it is gone: the extension
-  // looks afterwards which tabs are unloaded.
+  // looks afterwards which tabs are unloaded. Chrome answers with the tab as it is now, which has a new ID when it got
+  // new contents (replaced-tabs.js). tabs.onReplaced tells that too, and came before the answer whenever that was tried.
   const discardTab = id =>
-    chrome.tabs.discard(id).catch(error => {
-      if (error?.message !== `Cannot discard tab with id: ${id}.`) unlessGone("compat.js: tabs.discard")(error);
-    });
+    chrome.tabs.discard(id).then(
+      tab => {
+        if (tab && tab.id !== id) replaced?.replace(tab.id, id);
+      },
+      error => {
+        if (error?.message !== `Cannot discard tab with id: ${id}.`) unlessGone("compat.js: tabs.discard")(error);
+      },
+    );
 
   const tabs = extend(chrome.tabs, {
     remove: removeTabs,

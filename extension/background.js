@@ -1812,8 +1812,9 @@ async function unloadTabs({windowId, tabIds}) {
   if (!targets.length) return {unloaded: 0, skipped: selection.size};
 
   await browser.tabs.discard(targets.map(tab => tab.tabId));
-  const discarded = new Set((await browser.tabs.query({windowId, discarded: true})).map(tab => tab.id));
-  const unloaded = targets.filter(tab => discarded.has(tab.tabId)).length;
+  // By their stable IDs: Chrome gives a tab that it unloads a new native ID.
+  const discarded = new Set((await windowTree(windowId, true)).filter(tab => tab.discarded).map(tab => tab.id));
+  const unloaded = targets.filter(tab => discarded.has(tab.id)).length;
   return {unloaded, skipped: selection.size - unloaded};
 }
 

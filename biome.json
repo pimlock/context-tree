@@ -75,6 +75,16 @@
       }
     },
     {
+      "includes": ["chrome/replaced-tabs.js"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "extension/archive.js",
         "extension/context-store.js",

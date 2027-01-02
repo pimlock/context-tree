@@ -22,6 +22,7 @@ a fork. `chrome/build.mjs` writes `dist/chrome` with these changes:
   | Firefox | Chrome stand-in |
   | --- | --- |
   | `sessions.get/setWindowValue`, `get/setTabValue` | `storage.session`, checked against live IDs and cleared on close; `session-copy.js` keeps a copy for restarts |
+  | an unloaded tab keeps its ID | Chrome gives it a new one; `replaced-tabs.js` moves the tab's values there, and what the extension's scripts keep by the ID ([A tab that Chrome unloads](#a-tab-that-chrome-unloads)) |
   | `runtime.onMessage` returning a promise | `sendResponse`; a rejection becomes an error for the sender |
   | `port.error` on native disconnect | copied from `runtime.lastError`; Chrome's "not found" and "forbidden" become Firefox's one message for both |
   | `sidebarAction.toggle` | `sidePanel.open` for the page's window (it can only open the panel) |
@@ -50,6 +51,30 @@ snapshots with `JSON.stringify`, so every approved CLI or agent action was rejec
 key order, and `tests/helpers/firefox.js` gained `sortsStoredKeys` to test this. The native host (`native-rs`) also
 recognizes Chrome's launch arguments (`chrome-extension://<id>/`).
 
+### A tab that Chrome unloads
+
+Chrome gives a tab a new ID when it unloads it: for `tabs.discard`, which **Unload tab** calls, and when it unloads a tab
+by itself, as Memory Saver does. Only `tabs.onReplaced` tells, with the old ID and the new one. The tab neither closes nor
+opens, and keeps its window, index, group, opener and pin. A tab that loads again keeps the ID that it has. In Firefox an
+unloaded tab keeps its ID, so the extension's scripts know a tab by it, and no event of Firefox's says what this one
+says. `replaced-tabs.js`, which only the worker loads, therefore moves to the new ID what is kept by the old one:
+
+- **The tab's values**, in `storage.session`: its stable ID, parent, name, note and folding. Whoever asks for the values of
+  the new ID waits until they are there, so the tab is never read as a new one. They move in the queue of
+  `session-copy.js`, and so after it has given values back to the old ID.
+- **What the extension's scripts have in memory**, such as the cache of those values, the page's last title and the
+  tab's group. These collections are named in `replaced-tabs.js`. `tests/chrome/test_replaced_tabs.mjs` fails for a
+  collection of a background script that is neither there nor in the test's list of those that need nothing, so add a
+  new one that is by a tab's native ID to `followReplacedTab`.
+- **What `compat.js` itself notes by the ID**: the new-tab pages.
+
+A command that is under way for a tab when Chrome unloads it still has the old ID, and fails for that tab as for one
+that closed. `tabs.discard` of `compat.js` also takes the new ID from Chrome's answer, in case the event comes later.
+
+With the feature `WebContentsDiscard` a tab keeps its ID, and none of this runs. Chromium has it off on desktop and
+tries it out there (`content/public/common/content_features.cc`, `testing/variations/fieldtrial_testing_config.json`);
+the scenario `unload-tab-same-id` runs with it. The sources are named in `replaced-tabs.js`.
+
 ### What the shim refuses
 
 When Chrome cannot do what a call asks for, `compat.js` refuses it the way the extension refuses: with an error that
@@ -72,14 +97,15 @@ thing, and of no other failure.
 
 ### What the shim goes on after
 
-In a few places `compat.js` and `session-copy.js` go on after a call that failed: a closed tab's values are not
-forgotten, a tab that was reopened in the wrong window is not closed again, the copy of the session values is not
-saved. Such a failure is reported as the worker's own scripts report theirs, with `reportUnlessGone` of `errors.js`
+In a few places `compat.js`, `session-copy.js` and `replaced-tabs.js` go on after a call that failed: a closed tab's
+values are not forgotten, a tab that was reopened in the wrong window is not closed again, the copy of the session
+values is not saved, the values of an unloaded tab are not moved to its new ID. Such a failure is reported as the
+worker's own scripts report theirs, with `reportUnlessGone` of `errors.js`
 ([Errors in the background](../CONTRIBUTING.md#architecture--testing-notes)): nothing when it says that a tab or a
 window is gone or that Chrome is quitting ("The browser is shutting down.", its answer to every call then), and
-anything else in the console and in `error.list`, as `compat.js: <what>` or `session-copy.js: <what>`. `compat.js`
-loads before `errors.js`, so it looks the function up when a call has failed (`unlessGone`), and hands it to
-`session-copy.js`. A page has no `errors.js`. Of these places it runs only the one that asks for its own window,
+anything else in the console and in `error.list`, as `compat.js: <what>`, `session-copy.js: <what>` or
+`replaced-tabs.js: <what>`. `compat.js` loads before `errors.js`, so it looks the function up when a call has failed
+(`unlessGone`), and hands it to the other two. A page has no `errors.js`. Of these places it runs only the one that asks for its own window,
 and a failure there goes to the page's console.
 
 Three places report nothing on purpose. The queue of the session copy goes on after a task that failed, whose failure
@@ -207,6 +233,8 @@ Chromium quits is read only with DevTools on the worker: nothing can be asked of
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
 | `new-tab` | Ctrl+T opens a top-level tab, a link a child; Settings' place for new tabs, also after a worker stop |
 | `duplicate-tab` | Duplicate tab from the sidebar and the palette: after the branch, unpinned, in the group, and a selection |
+| `unload-tab` | a tab that is unloaded gets a new ID and stays the tab that it was: Unload tab from the sidebar, for one tab and a selection, and from the palette, and Chrome's own unloading (`chrome://discards`) leave its name, note, branch, folding, group and pin, the status line counts it, its context has it saved once, and so it is for a worker that starts anew |
+| `unload-tab-same-id` | the same in a Chromium that keeps the ID of an unloaded tab (`WebContentsDiscard`) |
 | `firefox-other-tabs-with-page` | a new tab whose page another tab has: the note in the sidebar, its menu, going to an open and a saved one |
 | `reopen-closed-tab` | Reopen closed tab from the sidebar and the palette brings back the last closed tab, at its place |
 | `reopen-own-window` | Reopen closed tab leaves tabs of another open window alone, also when tabs of both closed at once |
@@ -247,6 +275,8 @@ Chromium quits is read only with DevTools on the worker: nothing can be asked of
   for no saved tab.
 - **The note about another tab with the page can go away early, or show for a reopened tab.** Which tabs are new is known only
   until Chrome stops the worker, and Chrome's own Ctrl+Shift+T and Duplicate open tabs that look new.
+- **A tab that is unloaded before its site answered has no address.** Chrome then gives neither an address nor where the
+  tab was going. Its row keeps its name and note, and the context keeps the address that it had saved.
 - **Closed items cannot be forgotten.** `forgetClosedTab/Window` do nothing, so the approval popup and branches that
   were undone stay in Chrome's recently closed list and its History menu.
 - **Pages that failed to load are not marked.** Context Tree knows them by the icon of Firefox's error pages, and Chrome's have
@@ -255,7 +285,7 @@ Chromium quits is read only with DevTools on the worker: nothing can be asked of
 ### Windows, panel and palette
 
 - **Tabs reopen loaded.** Chrome cannot create a discarded tab, so reopening a large context loads every tab. One
-  option is to discard each tab after it is created, which may change its ID.
+  option is to discard each tab after it is created.
 - **An address opened with Alt+Enter makes a child tab.** Chrome reports it like a link opened from the page.
 - **Copies show for a moment.** Chrome shows every copy that Duplicate tab makes, so of several, the earlier ones flash
   by and count as just viewed.
@@ -294,8 +324,6 @@ Chromium quits is read only with DevTools on the worker: nothing can be asked of
 
 ### Not yet verified
 
-- **Tab IDs across discards.** If Chrome replaces a tab when it discards it, as Memory Saver may, values stored under
-  the old ID are lost. Nothing listens to `tabs.onReplaced`.
 - **Service worker idle.** When the native host is installed, its port keeps the worker alive, so most users never
   hit worker restarts. Without the host, Chrome stops the worker after 30 s idle, and the in-memory caches are
   rebuilt on the next event. `lifecycle` covers this case. Timers that wait for approvals or deadlines do not survive

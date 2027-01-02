@@ -21,3 +21,4 @@ You don't have to do anything for this update, unless a tool still connects thro
 - When Settings says that the installed host is too old and you have updated it, `context-tree setup` and `context-tree doctor` now say what connects the new one: **Try again**, below the switch in **Settings → Tools and agents**. Before, `setup` waited and named only the switch, which was already on.
 - In the experimental Chrome build, two messages show in your language and no longer only in English: that a closed tab can be reopened only in a normal window, and that Chrome has no containers.
 - Chrome build: a window is not called parked while its page asks, and staying no longer freezes it.
+- Chrome build: an unloaded tab keeps its name, note, place.
