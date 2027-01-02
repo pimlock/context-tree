@@ -249,9 +249,15 @@ async function regroupReopenedTabs() {
   const reopened = new Map(tabs.map((tab, index) => [nodes[index]?.id, tab]));
   const windows = new Map((await browser.tabGroups.query({})).map(group => [group.id, group.windowId]));
   // Context Tree makes the record of a group it closes `open: false`, so an open one that is gone was ungrouped.
-  // One whose window is closed can still come back.
+  // One whose window is closed can still come back. While a request waits for a page's answer (waitForClose), a group
+  // can be gone that the request has taken apart for the close and not recorded yet (closeTabs), so its record stays
+  // until the check that follows the wait.
+  const isRecorded = !slowCloses.size;
   const valid = stored
-    .filter(({group, open, windowClosed}) => !open || windowClosed || windows.has(group.id) || goneGroups.has(group.id))
+    .filter(
+      ({group, open, windowClosed}) =>
+        !open || windowClosed || windows.has(group.id) || goneGroups.has(group.id) || !isRecorded,
+    )
     .map(({windowClosed, ...item}) => (windowClosed && !windows.has(item.group.id) ? {...item, windowClosed} : item));
   // Each tab is handled once, so one that the user ungroups later stays ungrouped.
   const left = valid
@@ -636,9 +642,9 @@ async function ungroup({windowId, groupId}) {
   return removeFromGroup({windowId, tabIds: await groupTabIds(windowId, groupId), includeDescendants: false});
 }
 
-/** @param {MethodParams<"group.close">} params */
-async function closeGroup({windowId, groupId, record}) {
-  return closeTabs({windowId, tabIds: await groupTabIds(windowId, groupId), undoable: true, record});
+/** @param {MethodParams<"group.close">} params @param {QueueTurn} [turn] */
+async function closeGroup({windowId, groupId, record}, turn) {
+  return closeTabs({windowId, tabIds: await groupTabIds(windowId, groupId), undoable: true, record}, turn);
 }
 
 // Moves a whole group to another context or window, like tab.move, which takes the same destinations. In a window it can go

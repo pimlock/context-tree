@@ -1036,7 +1036,8 @@ for (const [method, params, result] of [
         if ("windowStillOpen" in message) sent.push(message);
       };
       const {prompt, parking} = await parkWithPrompt(h, method, params);
-      // A tab of the other window asks whether to leave it too: its close holds the queue up until the answer.
+      // A tab of the other window asks whether to leave it too. Closed without the turn of a page's request, as a tool's
+      // batch closes it, that close holds the queue up until the answer.
       const {remove} = h.firefox.browser.tabs;
       let answerTab;
       const tabAnswered = new Promise(resolve => {
@@ -1045,7 +1046,7 @@ for (const [method, params, result] of [
       const {id} = h.native("h2");
       h.firefox.browser.tabs.remove = ids =>
         [ids].flat().includes(id) ? tabAnswered.then(() => remove(ids)) : remove(ids);
-      const closing = started(h.request("tab.close", {windowId: h.home, tabIds: ["h2"]}));
+      const closing = started(h.run(`serialize(() => closeTabs({windowId: ${h.home}, tabIds: ["h2"]}))`));
       await pass(h, WAIT);
       assert.equal(parking.reply, undefined, "the five seconds are over, and the request waits for its turn");
       if (how === "a late Leave") await prompt.leave();
@@ -1056,7 +1057,7 @@ for (const [method, params, result] of [
       assert.equal(h.firefox.windows.has(h.work), false);
       answerTab();
       await pass(h, 1000);
-      assert.equal(closing.reply.ok, true);
+      assert.ok(closing.reply, "the close of the tab is over");
       assert.equal(parking.reply.ok, true, parking.reply.error);
       assert.deepEqual(parking.reply.result, method === "context.switch" ? {windowId: h.home, ...result} : result);
       assert.deepEqual(sent, [], "no page is told that the window is still open");

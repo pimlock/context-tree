@@ -108,8 +108,8 @@ async function dismissTabCopies({windowId, tabId}) {
 
 // Goes to a copy and then closes the tab. The copy can have gone on to another page or closed since it was listed, and then
 // the tab is the only one with the page, so it stays.
-/** @param {MethodParams<"tab.copies.go">} params */
-async function goToTabCopy({windowId, tabId, copy}) {
+/** @param {MethodParams<"tab.copies.go">} params @param {QueueTurn} [turn] */
+async function goToTabCopy({windowId, tabId, copy}, turn) {
   const tab = (await windowTree(windowId)).find(node => node.id === tabId);
   invariant(tab, "tabMissing");
   const copies = (await copiesOf({...tab, windowId})).filter(other => other.tabId === copy?.tabId);
@@ -120,6 +120,6 @@ async function goToTabCopy({windowId, tabId, copy}) {
   invariant(found, "tabCopyGone");
   const target = found.windowId === null ? {contextId: found.contextId} : {windowId: found.windowId};
   const shown = await revealTab({...target, tabId: found.tabId});
-  const {closed, record} = await closeTabs({windowId, tabIds: [tabId], record: true});
+  const {closed, record} = await closeTabs({windowId, tabIds: [tabId], record: true}, turn);
   return {...shown, closed, record};
 }

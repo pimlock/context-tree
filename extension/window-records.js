@@ -28,6 +28,13 @@ const windowRecords = new Map();
 /** @type {Set<number>} */
 const closedWindowIds = new Set();
 const CLOSED_WINDOW_LIMIT = 1000;
+// How many windows the browser has reported as gone since the background started.
+let closedWindows = 0;
+
+/** That number, for work that asks later whether a window has closed since. */
+function closedWindowCount() {
+  return closedWindows;
+}
 
 /**
  * Whether the browser has reported that the window is gone.
@@ -109,6 +116,15 @@ function windowRecord(windowId) {
 
       // The native ID of the tab that the window shows.
       activeTabId: undefined,
+      // A request asked Firefox to close the window, a page of it asked its user whether to leave, and the wait for the
+      // answer ended with the window open (closeCapturedWindow). Firefox still closes it if the user chooses to leave,
+      // and tells nobody if the user stays. So it is true until the window closes, and is not told apart from a window
+      // whose user stayed (isGoing).
+      closePending: false,
+      // Native IDs of tabs that a request asked the browser to close and that the browser stopped waiting for, as the
+      // Chrome build does while a page still asks whether to leave (removeTabs). A window with no other tabs left goes
+      // with them (mayGo). They go from here when the browser says that the tabs are gone.
+      closingTabs: undefined,
     };
     windowRecords.set(windowId, record);
   }
@@ -122,6 +138,7 @@ function windowRecord(windowId) {
 function forgetWindow(windowId) {
   windowRecords.delete(windowId);
   closedWindowIds.add(windowId);
+  closedWindows++;
   for (const oldest of closedWindowIds) {
     if (closedWindowIds.size <= CLOSED_WINDOW_LIMIT) break;
     closedWindowIds.delete(oldest);

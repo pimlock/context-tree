@@ -530,7 +530,7 @@ async function moveTabs(
       const isNeeded = (await Promise.all(tree.map(tabClosed))).every(Boolean);
       if (placeholder && !isNeeded) await closeOwnBlank(placeholder.id);
       // The source window is gone when its last tab closed. Firefox quits without any window, so the new one then stays.
-      if (fillsEmpty && (await browser.windows.getAll()).filter(win => !isGoing(win.id)).length > 1) {
+      if (fillsEmpty && (await windowsThatStay(await browser.windows.getAll())).length > 1) {
         await closeOwnWindow(destinationWindowId, {blankId}).catch(reportUnlessGone("moveTabs: close the new window"));
       }
     } catch (error) {
