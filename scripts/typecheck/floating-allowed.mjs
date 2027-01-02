@@ -23,10 +23,4 @@ export const ALLOWED_FLOATING = {
     ],
   ],
   "shortcuts.js": [["void setPopup(`contexts.html#", "setPopup ends in a catch: the window is gone (SWALLOWS)"]],
-  "background.js": [
-    [
-      'if (command === "previous-tab") void request({v: 1, method: "tab.previous", params: {windowId: tab.windowId}});',
-      "request answers every error as a reply, and reports the ones that are no answer",
-    ],
-  ],
 };

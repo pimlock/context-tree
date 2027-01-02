@@ -51,7 +51,7 @@ test("the background's scripts as they are have no such promise outside the list
     output,
     new RegExp(`^Type check passed: 2 projects .*, ${entries.length} listed promises without a catch, `, "m"),
   );
-  assert.ok(entries.length >= 7);
+  assert.ok(entries.length >= 6);
   for (const [text, reason] of entries) {
     assert.ok(text.length >= 10 && reason.length >= 10, `${text}: each entry has the line and the reason`);
   }

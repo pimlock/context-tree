@@ -2756,7 +2756,10 @@ browser.windows.onFocusChanged.addListener(windowId => recordTabUse(windowId));
 
 browser.commands.onCommand.addListener((command, tab) => {
   if (tab?.windowId === undefined) return;
-  if (command === "previous-tab") void request({v: 1, method: "tab.previous", params: {windowId: tab.windowId}});
+  if (command === "previous-tab")
+    void request({v: 1, method: "tab.previous", params: {windowId: tab.windowId}}).catch(
+      reportUnlessGone("commands.onCommand: previous tab"),
+    );
   const scope = SHORTCUT_SCOPES.get(command);
   if (!scope) return;
   // Firefox opens the popup only in the window that is in front, and not while another add-on's popup is open there.

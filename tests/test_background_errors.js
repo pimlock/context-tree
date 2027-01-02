@@ -345,6 +345,28 @@ for (const [where, started, start, before] of STARTED) {
   });
 }
 
+test("a request that a shortcut starts and that rejects is reported (commands.onCommand)", async () => {
+  const {firefox, run, request, idle, expectReports} = background();
+  // A request answers an error as a reply. It has none for a rejection without an error, and rejects itself.
+  const failure = "TypeError: Cannot read properties of undefined (reading 'message')";
+  expectReports("request tab.previous: undefined", `commands.onCommand: previous tab: ${failure}`);
+  await idle();
+  const [windowId] = firefox.windows.keys();
+  run("var working = showPreviousTab; showPreviousTab = async () => { throw undefined; }");
+  firefox.events.commands.onCommand.fire("previous-tab", {windowId});
+  await idle();
+  await settle();
+  run("showPreviousTab = working");
+  const {result} = await request("error.list");
+  assert.deepEqual(
+    result.errors.map(({where, error}) => [where, error]),
+    [
+      ["request tab.previous", "undefined"],
+      ["commands.onCommand: previous tab", failure],
+    ],
+  );
+});
+
 test("what the listener of the host's messages throws is reported (port.onMessage)", async () => {
   const h = background();
   const {firefox, request, idle, expectReports} = h;
