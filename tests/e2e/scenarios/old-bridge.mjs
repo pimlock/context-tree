@@ -164,6 +164,9 @@ export default async function oldBridge(ctx) {
   for (const command of expected) assert.ok(message.includes(`\`${command}\``), message);
   assert.match(message, await settings.evaluate(() => new RegExp(browser.i18n.getMessage("bridgeStateHostOutdated"))));
   assert.equal(await settings.$eval("#bridge-help", block => block.checkVisibility()), true);
+  // The help names the button below it as the button is labelled.
+  const button = await ctx.text(settings, "#bridge-connect");
+  assert.ok(button && (await ctx.text(settings, "#bridge-help-text")).includes(button), help);
   assert.equal(await settings.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await settings.$eval("#bridge-help", block => block.scrollIntoView({block: "center"}));
   await ctx.shot(settings, "host-outdated");

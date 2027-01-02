@@ -959,6 +959,81 @@ class SetupTests(BridgeTestCase):
         self.assertIn(f"then reconnect. {reconnect}", doctor)
         self.assertEqual(doctor.count(CONNECT_PLACE), 1, doctor)
 
+    def refused_as_too_old(self) -> JSONObject:
+        """The status file of a host that stopped because the extension is newer than it."""
+        refused = self.firefox(connect=False)
+        refused.hello()
+        refused.send({"type": "incompatible", "protocols": [4]})
+        self.assertNotEqual(refused.process.wait(WAIT), 0)
+        status: JSONObject = json.loads((self.root / "api.status").read_text())
+        update = "Update the host (brew upgrade context-tree, or run install.sh again), then reconnect."
+        self.assertTrue(status["message"].endswith(update), status)
+        return status
+
+    def test_commands_say_how_to_reconnect_after_the_host_stopped(self):
+        """Its reason ends with "then reconnect" and names no control, and the extension waits for the button."""
+        reason = self.refused_as_too_old()["message"]
+        how = f"To reconnect, turn on {CONNECT_SWITCH}, or {CONNECT_AGAIN}."
+        how = f"{how} If it still fails, run `context-tree doctor`.\n"
+        for command in ("contexts", "status"):
+            with self.subTest(command):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                self.assertIn(f"Context Tree is not connected at {self.root / 'api.sock'}. ", result.stderr)
+                self.assertTrue(result.stderr.endswith(f"The host stopped: {reason} {how}"), result.stderr)
+
+    def test_no_command_repeats_the_advice_of_a_host_that_was_updated_since(self):
+        """A reason is about the version that gave it. `setup` leaves the file: each command tells by the version."""
+        status = self.refused_as_too_old()
+        version = self.cli("--version").stdout.strip()
+        self.assertEqual(status["hostVersion"], version)
+        steps = f"turn on {CONNECT_SWITCH}, or {CONNECT_AGAIN}"
+        # Hosts up to 0.37.0 wrote no version with their reason.
+        for written, called in ((None, "an older version"), ("0.37.0", "version 0.37.0"), ("9.0.0", "version 9.0.0")):
+            with self.subTest(written):
+                old = {key: value for key, value in status.items() if key != "hostVersion"}
+                if written:
+                    old["hostVersion"] = written
+                before = json.dumps(old)
+                (self.root / "api.status").write_text(before)
+                last = f"was {called}, not this one ({version})"
+
+                # The browser starts another copy, which may be that version: doctor has its reason, and whose it is.
+                self.manifest_path().parent.mkdir(parents=True, exist_ok=True)
+                elsewhere = {"name": "context_tree", "path": str(self.root / "elsewhere/context-tree")}
+                self.manifest_path().write_text(json.dumps(elsewhere))
+                reason = f"{last}, and stopped: {status['message']} To reconnect, {steps}."
+                self.assertIn(f"No host is running. The last one to start {reason}", self.cli("doctor").stdout)
+
+                setup = self.cli("setup", "--no-pair")
+                self.assertIn("Replaced an outdated registration", setup.stdout)
+                self.assertEqual((self.root / "api.status").read_text(), before, "setup leaves the file")
+                said = f"{last}, so why it stopped says nothing about this one."
+                doctor = self.cli("doctor").stdout
+                self.assertIn(
+                    f"No host is running. The last one to start {said} Start Firefox with Context Tree. "
+                    f"If it runs, {steps}. {CONNECT_PLACE}",
+                    doctor,
+                )
+                shown = [doctor]
+                for command in ("contexts", "status"):
+                    result = self.cli(command)
+                    self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                    self.assertIn(
+                        f"The last host to start {said} Start your browser with Context Tree. If it runs, {steps}. "
+                        "If it still fails, run `context-tree doctor`.",
+                        result.stderr,
+                    )
+                    shown.append(result.stderr)
+                for text in shown:
+                    self.assertNotRegex(text, "Update the host|newer than this host|brew upgrade")
+
+        # This version's own reason still applies after `setup`, which cannot update the host.
+        (self.root / "api.status").write_text(json.dumps(status))
+        self.cli("setup", "--no-pair")
+        self.assertIn(f"The last one stopped: {status['message']} To reconnect, {steps}.", self.cli("doctor").stdout)
+        self.assertIn(f"The host stopped: {status['message']} To reconnect, {steps}.", self.cli("contexts").stderr)
+
     def test_pair_suggests_alfred_only_on_macos(self):
         text = self.cli("pair", "--help").stdout
         self.assertIn("Client to pair: cli", text)

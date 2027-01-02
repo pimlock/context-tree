@@ -3572,7 +3572,7 @@
     "message": "Update the host"
   },
   "bridgeUpdateHostHelp": {
-    "message": "Run these commands in a terminal, then connect again."
+    "message": "Run these commands in a terminal. While the second one waits, choose “Try again”."
   },
   "bridgeCheck": {
     "message": "Check the installation"

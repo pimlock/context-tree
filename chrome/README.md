@@ -172,7 +172,7 @@ catch, and a report from before Chrome stopped the worker by itself, after 30 se
 | `extension-errors` | the run's list of errors has each error of a page, the popup and the worker once, and what the worker reported |
 | `refusals` | what `compat.js` refuses shows in the page's language (`--locale pl`), and the worker reports none of it |
 | `host-not-found` | Settings' help when Chrome finds no host, or one that does not allow the extension, and when the host fails; when the extension is too old for the host, it names Chrome's extensions page; `setup --browser chromium` connects it, and `doctor` names Chromium |
-| `firefox-setup-after-outdated-host` | after the extension refused a host as too old, `setup --browser chromium` and `doctor` name the switch and **Try again** as Settings shows them; pressing the button connects the new host, and `setup` pairs |
+| `firefox-setup-after-outdated-host` | after the extension refused a host as too old, Settings' help names **Try again**, and `setup --browser chromium` and `doctor` name the switch and that button as Settings shows them; once `setup` has registered the new host, no command repeats the old host's advice to update; pressing the button connects the new host, and `setup` pairs |
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
 | `new-tab` | Ctrl+T opens a top-level tab, a link a child; Settings' place for new tabs, also after a worker stop |
 | `duplicate-tab` | Duplicate tab from the sidebar and the palette: after the branch, unpinned, in the group, and a selection |

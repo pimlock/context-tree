@@ -8,7 +8,7 @@ const {readdirSync, readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
 const {createFirefox, loadBackground, loadScript, settle} = require("./helpers/firefox");
-const {fakeI18n} = require("./helpers/i18n");
+const {fakeI18n, localeNames} = require("./helpers/i18n");
 const {fakePort} = require("./helpers/native");
 
 const INSTALL_SCRIPT = "curl -fsSL https://pimlock.github.io/context-tree/install.sh | sh";
@@ -156,6 +156,36 @@ test("the button that setup and doctor name is the one Settings shows below the 
   const docs = read("docs/src/content/docs/integrations/cli-and-read-only.mdx");
   const inDocs = [...docs.matchAll(/click \*\*(.+?)\*\* below (?:it|the switch)/g)].map(match => match[1]);
   assert.deepEqual(inDocs, [button, button, button], "after the Python bridge, an update, and when nothing connects");
+});
+
+test("the help for an outdated host names the button below it as Settings labels it, in every language and in the Chrome build", async () => {
+  const {chromeMessages} = await import("../chrome/build.mjs");
+  const quotes = {en: "“”", pl: "„”"};
+  for (const locale of localeNames()) {
+    const messages = JSON.parse(read(`extension/_locales/${locale}/messages.json`));
+    const [open, close] = quotes[locale];
+    // The Chrome build shows the texts of chrome/messages.json in place of some.
+    for (const [build, shown] of Object.entries({Firefox: messages, Chrome: chromeMessages(messages, locale)})) {
+      const help = shown.bridgeUpdateHostHelp.message;
+      assert.ok(help.includes(`${open}${shown.bridgeTryAgain.message}${close}`), `${build} ${locale}: ${help}`);
+    }
+  }
+
+  // The help and the button are the ones of that state, in this order on the page.
+  const options = read("extension/options.js");
+  const texts = 'hostOutdated: [t("bridgeStateHostOutdated"), t("bridgeUpdateHost"), t("bridgeUpdateHostHelp")],';
+  assert.ok(options.includes(texts), texts);
+  assert.ok(options.includes('$("bridge-help-text").textContent = helpText;'));
+  const help = read("extension/options.html").split('<div id="bridge-help"')[1].split("</div>\n            <div")[0];
+  const order = ["bridge-help-text", "bridge-commands", "bridge-connect"].map(id => help.indexOf(`id="${id}"`));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], help);
+  assert.match(help, /<button id="bridge-connect" type="button" data-i18n="bridgeTryAgain">/);
+
+  // "While the second one waits": the second command is `setup`, which waits for the browser to connect.
+  const english = JSON.parse(read("extension/_locales/en/messages.json")).bridgeUpdateHostHelp.message;
+  assert.match(english, /While the second one waits, choose /);
+  assert.ok(options.includes("hostOutdated: [HOST_UPDATE, HOST_SETUP],"));
+  assert.ok(read("native-rs/src/setup.rs").includes('"Waiting for {} to connect: {}. {PLACE}{}"'));
 });
 
 test("setup and doctor say where the switch is, for a Settings page in another language", () => {

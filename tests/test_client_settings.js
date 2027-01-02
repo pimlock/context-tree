@@ -908,6 +908,11 @@ test("Settings gives the reported command in doctor and pair, and says once that
     helpParts.map(id => get(id).hidden),
     [false, false, false],
   );
+  assert.equal(
+    get("bridge-help-text").textContent,
+    "Run these commands in a terminal. While the second one waits, choose “Try again”.",
+    "it names the button below (#566)",
+  );
 });
 
 test("a connection retry keeps the help, the focused button and Copied; a different state moves focus to the switch", async () => {

@@ -4232,7 +4232,7 @@
     "message": "Zaktualizuj host"
   },
   "bridgeUpdateHostHelp": {
-    "message": "Uruchom te polecenia w terminalu, a następnie połącz ponownie."
+    "message": "Uruchom te polecenia w terminalu. Gdy drugie będzie czekać, wybierz „Spróbuj ponownie”."
   },
   "bridgeCheck": {
     "message": "Sprawdź instalację"
