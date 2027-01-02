@@ -1443,7 +1443,11 @@ It checks whether Firefox knows the program, whether the program runs and for wh
 
 This is exit code 3. Run `context-tree doctor` first, and then `context-tree setup`. In Firefox, turn on the first switch in **Settings → Tools and agents**. If it is already on, click **Try again** below it.
 
+Without `--browser`, both commands are for Firefox, and the error can't name your browser while it is not connected. For the [experimental Chrome version](https://github.com/pimlock/context-tree/blob/main/chrome/README.md#native-host), add `--browser chrome` or `--browser chromium` to both.
+
 If Settings says that the program is too old, update it with `brew upgrade context-tree`, or run the install script again, then run `context-tree setup`. Context Tree doesn't start the new program by itself after that: while `setup` waits, click **Try again** below the switch.
+
+If Settings says that the program needs a newer Context Tree, update Context Tree in Firefox's **Add-ons Manager**. It connects by itself once it is updated.
 
 ### Not paired or not allowed
 
