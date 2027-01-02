@@ -53,3 +53,31 @@ jobs:
           path: tests/e2e/artifacts
           if-no-files-found: ignore
           retention-days: 3
+
+  flaky:
+    name: palette-context-counts before and after, 60 times each
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CT_MAX_FIREFOXES: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.15
+          install_args: node
+      - run: |
+          mkdir -p "$RUNNER_TEMP/before"
+          git fetch --quiet --depth 1 origin main
+          git show FETCH_HEAD:tests/e2e/scenarios/palette-context-counts.mjs > "$RUNNER_TEMP/before/palette-context-counts.mjs"
+          ! diff "$RUNNER_TEMP/before/palette-context-counts.mjs" tests/e2e/scenarios/palette-context-counts.mjs
+      - name: Before
+        run: |
+          node tests/e2e/vm.mjs run "$RUNNER_TEMP/before/palette-context-counts.mjs" --repeat 60 --jobs 4 \
+            --out "$RUNNER_TEMP/out-before" --summary "$GITHUB_STEP_SUMMARY" || echo "before: failed"
+      - name: After
+        run: |
+          node tests/e2e/vm.mjs run palette-context-counts --repeat 60 --jobs 4 \
+            --out "$RUNNER_TEMP/out-after" --summary "$GITHUB_STEP_SUMMARY" || echo "after: failed"
