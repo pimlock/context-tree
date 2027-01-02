@@ -6,7 +6,8 @@ export const SCHEMA = 1;
 // 3: storage and memory are measured once the open context is saved.
 // 4: a last workload measures an open context next to parked ones (parked.*).
 // 5: parked.refresh asks for the contexts as the sidebar does since then, with `others: "brief"`.
-export const WORKLOAD_VERSION = 5;
+// 6: the workload with the parked contexts ends with opening the palette (parked.palette.open).
+export const WORKLOAD_VERSION = 6;
 
 const COARSE = [
   {pattern: /^memory\.extensionProcess@/, note: "the whole extension process, shared with Firefox's built-in add-ons"},
@@ -36,6 +37,7 @@ export const THRESHOLDS = [
   {pattern: /^parked\.note\.set@/, pct: 0.75, abs: 20},
   // Half a second of it is the time that an auto-save waits, whatever the save costs.
   {pattern: /^parked\.autosave@/, pct: 0.15, abs: 75},
+  {pattern: /^parked\.palette\./, pct: 0.3, abs: 15},
   {pattern: /./, pct: 0.5, abs: 75},
 ];
 

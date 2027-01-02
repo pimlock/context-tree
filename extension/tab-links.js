@@ -7,8 +7,10 @@ function markdownLink(tab) {
   return `[${text}](<${url}>)`;
 }
 
+// Copies the links of the tabs that have one, and returns how many. Without any, the clipboard stays as it is.
 async function writeTabLinks(tabs, markdown) {
   const links = tabs.filter(tab => tab.url);
+  if (!links.length) return 0;
   await navigator.clipboard.writeText(links.map(tab => (markdown ? markdownLink(tab) : tab.url)).join("\n"));
   return links.length;
 }

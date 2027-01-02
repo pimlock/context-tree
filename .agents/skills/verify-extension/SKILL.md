@@ -170,6 +170,10 @@ git ignores. Commit a scenario under
   `ctx.inFirefox`. That closes the extension's pages, and a page opened right after it can find no background yet: wait
   until a request such as `error.list` is answered. A call of the browser fails for the background when a page replaces it
   through `browser.runtime.getBackgroundPage()`. See `contexts-not-read.mjs`.
+- A scenario can hold back an answer of the background by replacing the function behind it through
+  `browser.extension.getBackgroundPage()`, as `palette-early-typing.mjs` and `palette-parked-tabs.mjs` do. The request
+  keeps its turn in the background's queue meanwhile, so no `ctx.call` is answered until the scenario lets go: read
+  what you need from the page, or from the browser (`browser.windows.getAll()`).
 - `page.goto()` to `moz-extension://` never resolves under Firefox BiDi; `openExtensionPage` works
   around it. Don't call `goto` on extension URLs yourself.
 - `ctx.browser.pages()` can miss an extension page that the extension opened itself: Firefox sometimes sends no

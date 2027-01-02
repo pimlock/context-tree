@@ -49,6 +49,19 @@ let groups = [];
 /** @type {PaletteGroup[]} */
 let allGroups = [];
 let tabsLoad;
+// The tabs of the parked contexts are not read with those of the windows, as they take far longer to arrive: only for
+// results that list them (wantParkedTabs), and then they are in `tabs` too. "no", "loading", "listed" or "failed".
+let parkedTabs = "no";
+let parkedLoad;
+// What the status line says of a reading of them that failed.
+let parkedFailure = "";
+// The tabs of a parked context whose preview or links were asked for before that, by the context's ID.
+/** @type {Map<string, PaletteTab[]>} */
+const previewTabs = new Map();
+/** @type {Map<string, Promise<void>>} */
+const previewLoads = new Map();
+// The context whose tabs could not be read, while its preview is drawn without them.
+let unreadContext = null;
 let sidebar;
 let selection = [];
 /** @type {MethodResult<"palette.usage">} */
@@ -213,7 +226,7 @@ function terms() {
 }
 
 function contextTabs(context) {
-  return tabs.filter(tab => tab.contextId === context.id);
+  return previewTabs.get(context.id) ?? tabs.filter(tab => tab.contextId === context.id);
 }
 
 function treeSiblings(tab) {
@@ -424,6 +437,7 @@ function contextItem(context) {
 
 async function copyContext(context) {
   await tabsLoad;
+  await loadContextTabs(context);
   const count = await writeTabLinks(contextTabs(context), true);
   if (!count) throw new Error(t("paletteNoLinks"));
 }
@@ -1942,6 +1956,7 @@ async function toggleTabSource(source) {
       ++closedRevision;
       closedEntries = [];
     }
+    retryParkedTabs();
     if (showsTabSources()) render();
     if (revision === viewRevision) search.focus();
   } catch (error) {
@@ -1952,6 +1967,7 @@ async function toggleTabSource(source) {
     updateSourceToggles();
   }
   if (source === "closed" && enabled) await refreshRecentlyClosed();
+  if (source === "saved" && enabled) await parkedLoad;
 }
 
 function shortcutCaps(shortcut) {
@@ -2062,6 +2078,11 @@ function computeMatches() {
 const renderBatch = 100;
 let renderedCount = 0;
 let renderTerms = [];
+// Whether the results wait for the tabs of parked contexts, which can still match and add to what is listed. Tabs then
+// ends with a line that says so, and All says it in the header of its Tabs group, where the line would often be out of
+// view and would move the commands when it goes.
+let awaitsParked = false;
+let loadingLine = null;
 
 // Results are built anew each time, so the same one is found by what it stands for.
 function resultKey({kind, source, id, tab, context, label, url, closedAt}) {
@@ -2094,6 +2115,8 @@ function render({keepActive = false, from = null} = {}) {
   const previous = keepActive ? matches[active] : undefined;
   lastValue = search.value;
   if (!loaded) return renderChrome();
+  wantParkedTabs();
+  awaitsParked = parkedTabs === "loading" && listsParked();
   holdMouse();
   matches = computeMatches();
   if (!keepActive && !from) moved = false;
@@ -2106,6 +2129,7 @@ function render({keepActive = false, from = null} = {}) {
   renderChrome();
   renderTerms = terms();
   renderedCount = 0;
+  loadingLine = null;
   results.replaceChildren();
   results.hidden = step?.type === "rename" || step?.type === "tab-name" || step?.type === "note";
   if (hasNoContexts()) results.append(element("li", "empty", t("paletteNoContexts")));
@@ -2115,6 +2139,9 @@ function render({keepActive = false, from = null} = {}) {
   // While the saved contexts can't be read, the notice says why contexts and tabs are missing. Only a search of the
   // commands, or of what a step lists, is then known to find nothing.
   const unknown = Boolean(contextsRefusal) && !step && scope !== "commands";
+  loadingLine =
+    awaitsParked && scope === "tabs" && matches.length ? element("li", "empty", t("paletteLoadingTabs")) : null;
+  if (loadingLine) results.append(loadingLine);
   if (!matches.length && !results.hidden && alike === undefined && !unknown) {
     results.append(
       element(
@@ -2124,7 +2151,7 @@ function render({keepActive = false, from = null} = {}) {
           ? search.value.trim()
             ? t("paletteNoDestinations")
             : t("paletteTypeContextName")
-          : tabsLoad && !tabs.length && scope === "tabs"
+          : awaitsParked || (tabsLoad && !tabs.length && scope === "tabs")
             ? t("paletteLoadingTabs")
             : t("paletteNoMatches"),
       ),
@@ -2211,25 +2238,38 @@ function renderMore(upTo) {
   const start = renderedCount;
   renderedCount = target;
   const rows = [];
+  const lone = loneTabsHeader();
   for (let index = start; index < target; index++) {
     const item = matches[index];
-    if (!step && scope === "all" && item.group !== matches[index - 1]?.group) rows.push(groupHeader(item.group));
+    if (!step && scope === "all" && item.group !== matches[index - 1]?.group) {
+      if (index === lone) rows.push(groupHeader("tabs"));
+      rows.push(groupHeader(item.group));
+    }
     rows.push(resultOption(item, index, now));
   }
-  results.append(...rows);
+  if (lone === matches.length && target === lone) rows.push(groupHeader("tabs"));
+  loadingLine?.remove();
+  results.append(...rows, ...(loadingLine ? [loadingLine] : []));
+}
+
+// While All waits for the tabs of parked contexts and lists no tab yet, the header of its Tabs group stands alone where
+// they will be listed, before the commands: its place in `matches`, or -1.
+function loneTabsHeader() {
+  if (!awaitsParked || scope !== "all" || matches.some(item => item.group === "tabs")) return -1;
+  const commands = matches.findIndex(item => item.group === "commands");
+  return commands < 0 ? matches.length : commands;
 }
 
 function groupHeader(group) {
   const header = element("li", "group");
   header.setAttribute("role", "presentation");
   const shown = matches.filter(item => item.group === group).length;
+  const more = groupTotals[group] > shown ? t("paletteGroupMore", formatNumber(groupTotals[group])) : "";
+  // The number of tabs is not known before those of the parked contexts are there.
+  const waits = group === "tabs" && awaitsParked;
   header.append(
     element("span", "", SCOPE_LABELS[group]),
-    element(
-      "span",
-      "group-more",
-      groupTotals[group] > shown ? t("paletteGroupMore", formatNumber(groupTotals[group])) : "",
-    ),
+    element("span", "group-more", waits ? t("paletteLoadingTabs") : more),
   );
   return header;
 }
@@ -2613,11 +2653,14 @@ function contextPreview(context, out, buttons) {
   );
   if (context.older) out.push(element("p", "sub", `${t("olderWindow")}. ${t("olderWindowDetail")}`));
   if (context.note) out.push(notePreview(context.note));
-  if (!tabs.length && tabsLoad) {
-    out.push(element("p", "sub", t("paletteLoadingTabs")));
+  const list = contextTabs(context);
+  const asked = lacksTabs(context) && unreadContext !== context.id;
+  if (asked || (!list.length && !tabs.length && tabsLoad)) {
+    // A tree that is asked for has its room already, so that going through parked contexts moves nothing (contexts.css).
+    out.push(element("p", asked ? "sub awaited" : "sub", t("paletteLoadingTabs")));
+    if (asked) void loadContextTabs(context);
     return;
   }
-  const list = contextTabs(context);
   const lost = context.windowId === null ? list.filter(Containers.isLost).length : 0;
   if (lost) {
     const text = tp("containersWillBeLost", lost);
@@ -2977,6 +3020,7 @@ function setScope(next) {
   viewRevision++;
   active = 0;
   if (loaded) statusLine.textContent = "";
+  retryParkedTabs();
   render();
   search.focus();
   void refreshBookmarks();
@@ -3212,22 +3256,130 @@ function windowName(tab) {
   return tab.contextName ?? (tab.windowId === windowId ? t("paletteCurrentWindow") : t("sidebarUnnamedWindow"));
 }
 
+// A tab as the results have it. `place` keeps the order of the tab bar.
+/** @param {PaletteTab} tab @param {number} place */
+function listedTab(tab, place) {
+  return {...tab, place, contextName: windowName(tab)};
+}
+
+// Open tabs before parked ones, and of each the last viewed first.
+/** @param {PaletteTab} a @param {PaletteTab} b */
+function byLastUse(a, b) {
+  return (
+    Number(a.windowId === null) - Number(b.windowId === null) ||
+    compareUses(a.lastUsedAt, b.lastUsedAt) ||
+    // The current tab has the time at which the one before it was left.
+    Number(b.active === true) - Number(a.active === true)
+  );
+}
+
+// Reads the tabs of the windows, and with them those of the parked contexts once the results list them.
 async function loadTabs() {
-  const [list, found] = await Promise.all([
-    call("palette.tabs", {all: true, includeNotes: true, includeUnnamed: true}),
-    call("palette.groups").catch(() => []),
-  ]);
+  // A reading of the parked ones that is under way ends first, so that its tabs are not lost to this one's.
+  if (parkedLoad) await parkedLoad;
+  await readTabs(parkedTabs === "listed");
+}
+
+// Reads the tabs of the windows and the groups, in one answer with the tabs of the parked contexts or without them.
+async function readTabs(withParked) {
+  /** @type {WindowParams<"palette.tabs">} */
+  const params = {all: true, includeNotes: true, includeUnnamed: true};
+  if (!withParked) params.parked = false;
+  const [list, found] = await Promise.all([call("palette.tabs", params), call("palette.groups").catch(() => [])]);
   allGroups = found;
-  // `place` keeps the order of the tab bar.
-  tabs = list
-    .map((tab, place) => ({...tab, place, contextName: windowName(tab)}))
-    .sort(
-      (a, b) =>
-        Number(a.windowId === null) - Number(b.windowId === null) ||
-        compareUses(a.lastUsedAt, b.lastUsedAt) ||
-        // The current tab has the time at which the one before it was left.
-        Number(b.active === true) - Number(a.active === true),
-    );
+  previewTabs.clear();
+  tabs = list.map(listedTab).sort(byLastUse);
+}
+
+// Whether the results list the tabs of parked contexts.
+function listsParked() {
+  return tabSources.saved && showsTabSources();
+}
+
+// Reads the tabs of the parked contexts for results that list them. While the answer arrives nothing is drawn and no key
+// is taken, for a quarter of a second with 13,000 of them, so it is asked for after the frame that shows the open tabs.
+function wantParkedTabs() {
+  if (parkedTabs !== "no" || contextsRefusal || !listsParked()) return;
+  parkedTabs = "loading";
+  parkedLoad = (async () => {
+    try {
+      await tabsLoad;
+      await new Promise(requestAnimationFrame);
+      const list = await call("palette.tabs", {all: true, parked: "only", includeNotes: true});
+      // A context that was parked from here meanwhile has its tabs listed already.
+      const known = new Set(tabs.map(tab => tab.contextId));
+      const rows = list.filter(tab => !known.has(tab.contextId));
+      tabs = [...tabs, ...rows.map((tab, place) => listedTab(tab, tabs.length + place)).sort(byLastUse)];
+      previewTabs.clear();
+      // A context that is listed as parked and has a tab in neither answer was opened, deleted or archived between the
+      // two, so a tab of it would be missed. Then all tabs are read again in one answer, which is of one moment.
+      const listed = new Set(tabs.map(tab => tab.contextId));
+      const missed = ({id, windowId: open, tabs: count}) => open === null && count > 0 && !listed.has(id);
+      if (contexts.some(missed)) await readTabs(true);
+      parkedTabs = "listed";
+    } catch (error) {
+      parkedTabs = refusesContexts(error) ? "no" : "failed";
+      parkedFailure = t("paletteSourceError", [t("searchSourceSaved"), error.message]);
+      if (refusesContexts(error)) showContextsRefusal(error);
+      else statusLine.textContent = parkedFailure;
+    }
+    parkedLoad = null;
+    if (!step || step.type === "actions" || step.type === "move") renderLoaded();
+  })();
+}
+
+// After a reading that failed, the next view or source that the user chooses asks again, and the line about the failure
+// goes.
+function retryParkedTabs() {
+  if (parkedTabs !== "failed") return;
+  parkedTabs = "no";
+  if (statusLine.textContent === parkedFailure) statusLine.textContent = "";
+}
+
+// Whether the tabs of a context are still to be asked for: it is parked, and nothing has read the tabs of parked contexts.
+function lacksTabs(context) {
+  return (
+    context.windowId === null &&
+    context.tabs > 0 &&
+    parkedTabs !== "listed" &&
+    !previewTabs.has(context.id) &&
+    !tabs.some(tab => tab.contextId === context.id)
+  );
+}
+
+// Reads the tabs of a parked context that lacks them, for its preview and its links, in the order in which the results
+// have them, so that both are the same whichever answer they come from. Then the preview is drawn again if it is still
+// this context's, and the results stay as they are. Fails when they can't be read. Nothing is kept of that: the next
+// time the context is highlighted or its links are copied, they are asked for again.
+function loadContextTabs(context) {
+  if (!lacksTabs(context)) return Promise.resolve();
+  let load = previewLoads.get(context.id);
+  if (load) return load;
+  load = call("palette.tabs", {contextId: context.id, includeNotes: true}).then(list => {
+    if (parkedTabs !== "listed") previewTabs.set(context.id, list.map(listedTab).sort(byLastUse));
+  });
+  previewLoads.set(context.id, load);
+  load
+    .then(
+      () => false,
+      error => {
+        if (refusesContexts(error)) showContextsRefusal(error);
+        else statusLine.textContent = t("paletteSourceError", [t("paletteScopeTabs"), error.message]);
+        return true;
+      },
+    )
+    .then(failed => {
+      previewLoads.delete(context.id);
+      const shown = step?.type === "actions" ? step.item : matches[active];
+      if (shown?.context?.id !== context.id || (step && step.type !== "actions" && step.type !== "move")) return;
+      // Without tabs the preview is lower, which moves the results above it and the highlighted row.
+      holdMouse();
+      unreadContext = failed ? context.id : null;
+      renderPreview();
+      unreadContext = null;
+      showActiveRow();
+    });
+  return load;
 }
 
 // The notice above the results (page-notice.js).

@@ -115,6 +115,27 @@ test("with parked contexts, losing what one key per context gained is a regressi
   assert.ok(thresholdFor("parked.memory.background@400").pct < thresholdFor("memory.background@400").pct);
 });
 
+test("with parked contexts, a palette that waits for their tabs again is a regression, and a run's noise is not", async () => {
+  const {judge} = await load();
+  // Measured in the VM, twice: the commit before the palette read the tabs of parked contexts apart, against the one
+  // after it. Then the largest gaps between two pairs of sessions of the same extension.
+  const lost = [
+    ["parked.palette.open@100", 53.5, 82.5],
+    ["parked.palette.open@400", 73, 193.5],
+    ["parked.palette.open@1000", 106.5, 467],
+  ];
+  for (const [name, after, before] of lost) assert.equal(judge(name, after, before).status, "regressed", name);
+  const noise = [
+    ["parked.palette.open@100", 82.5, 95],
+    ["parked.palette.open@100", 48.5, 54.5],
+    ["parked.palette.open@400", 193.5, 204],
+    ["parked.palette.open@400", 70, 75],
+    ["parked.palette.open@1000", 455.5, 475.5],
+    ["parked.palette.open@1000", 102.5, 106.5],
+  ];
+  for (const [name, one, other] of noise) assert.equal(judge(name, one, other).status, "ok", name);
+});
+
 test("comparing two results lists every metric, new and missing ones too", async () => {
   const {compareMetrics} = await load();
   const rows = compareMetrics(
