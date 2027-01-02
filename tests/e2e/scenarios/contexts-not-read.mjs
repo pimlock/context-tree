@@ -383,6 +383,8 @@ export default async function contextsNotRead(ctx) {
   );
   assert.equal(await ctx.text(settings, "#clients-status"), "", "not in a message at the bottom");
   assert.ok((await ctx.text(settings, "#welcome-title")).includes(texts.welcomeNav));
+  // It stays in view when Settings is scrolled, as a page that Firefox brings back can be.
+  assert.equal(await settings.$eval("#page-notice", notice => getComputedStyle(notice).position), "sticky");
   await ctx.shot(settings, "getting-started-newer");
 
   // Back to the contexts, with a search that a context will match.
