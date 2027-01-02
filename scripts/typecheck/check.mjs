@@ -7,7 +7,7 @@
 // and the script tags of each HTML page. A name that a page's script uses and no script of that page declares is an
 // error there, also when the background declares it. The Chrome build swaps a few files (chrome/*.js), so every
 // project with such a file is checked a second time with Chrome's. The scripts that only the Chrome build has
-// (compat.js, session-copy.js) call Chrome's own API and are not checked.
+// (compat.js, session-copy.js, replaced-tabs.js) call Chrome's own API and are not checked.
 //
 // Declarations are in types/, outside extension/, so nothing new ships: types/*.d.ts for every project, and
 // types/<project>/*.d.ts for one.

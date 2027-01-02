@@ -143,7 +143,7 @@ node scripts/typecheck/check.mjs --list    # the projects and their scripts
 
   What only the Chrome build's shim adds to `browser` goes in `chrome-build.d.ts` beside it.
 - **Turning the check off.** `@ts-nocheck` and `@ts-ignore` fail the check, in a line comment and in a block comment. `// @ts-expect-error` needs its reason on the same line, and is for what TypeScript cannot follow, such as booleans that subtract in a sort. It is never for a name that TypeScript cannot find. The check prints how many there are.
-- **Not checked.** `strict` is off, so a parameter without a type is `any`, and `null` and `undefined` pass for everything. The scripts that only the Chrome build has (`chrome/compat.js`, `chrome/session-copy.js`) are not checked, as they need the types of Chrome's own API. Nor are `tests/` and `scripts/`.
+- **Not checked.** `strict` is off, so a parameter without a type is `any`, and `null` and `undefined` pass for everything. The scripts that only the Chrome build has (`chrome/compat.js`, `chrome/session-copy.js`, `chrome/replaced-tabs.js`) are not checked, as they need the types of Chrome's own API. Nor are `tests/` and `scripts/`.
 
 ### The internal API
 

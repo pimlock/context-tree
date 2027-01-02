@@ -8,17 +8,17 @@
 // extension's scripts have in memory.
 //
 // Chromium, main at 27f0a221 of github.com/chromium/chromium: TabLifecycleUnit::FinishDiscard in
-// chrome/browser/resource_coordinator/tab_lifecycle_unit.cc makes the new contents, and TabsEventRouter::
+// chrome/browser/resource_coordinator/tab_lifecycle_unit.cc makes the new contents, ExtensionTabUtil::GetTabId in
+// chrome/browser/extensions/extension_tab_util.cc takes the ID from the contents, and TabsEventRouter::
 // OnWebContentsReplaced in chrome/browser/extensions/api/tabs/tabs_event_router.cc sends the one event.
 // PageDiscarder::DiscardPageNode in chrome/browser/performance_manager/mechanisms/page_discarder.cc, for Chrome's own
 // unloading, ends in the same place. With the feature WebContentsDiscard the contents stay, and so does the ID
 // (FinishDiscardAndPreserveWebContents): content/public/common/content_features.cc has it off for desktop, and
 // testing/variations/fieldtrial_testing_config.json tries it there. Nothing here runs then.
 
-// What the extension's scripts keep by a tab's native ID while the worker runs, which Chrome stops after about 30
-// seconds without work: all of it is made again from the tabs and their values. They share the worker's scope with this
-// file, and are loaded after it. tests/chrome/test_replaced_tabs.mjs fails for a collection of theirs that is neither
-// here nor in its list of those that need nothing.
+// Moves what the extension's scripts keep in memory by a tab's native ID. They share the worker's scope with this file,
+// and are loaded after it. tests/chrome/test_replaced_tabs.mjs fails for a collection of theirs that is neither here
+// nor in its list of those that need nothing.
 function followReplacedTab(added, removed) {
   // Without the extension's scripts, as in a test of compat.js alone.
   if (typeof tabNodeCache === "undefined") return;
