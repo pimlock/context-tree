@@ -810,7 +810,7 @@ test("closing every tab of a window while one asks: the window counts as one tha
   const h = await setup();
   const {prompt, closing} = await closeWithPrompt(h, ["a"], {tabIds: ["a", "b", "c", "d"]});
   assert.equal(h.strip(), "a");
-  assert.equal(h.run(`isGoing(${h.work})`), true);
+  assert.equal(await h.run(`mayGo(${h.work})`), true);
   assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
   assert.equal(h.firefox.windows.size, 2, "the window that asks and a spare one");
   await prompt.leave();
@@ -820,13 +820,185 @@ test("closing every tab of a window while one asks: the window counts as one tha
     [["about:blank"]],
     "Firefox has a window left",
   );
-  assert.equal(h.run(`isGoing(${h.work})`), false);
+  assert.equal(await h.run(`mayGo(${h.work})`), false);
+});
+
+test("the window's other tabs are closed in Firefox while its closing tab asks, and the only other window is parked: Firefox has a window", async () => {
+  const h = await setup();
+  const {prompt, closing} = await closeWithPrompt(h, ["d"], {tabIds: ["d"]});
+  assert.equal(await h.run(`mayGo(${h.work})`), false, "the window has tabs that stay");
+  // The user closes the other tabs in Firefox's tab strip, so the tab that asks is the window's last.
+  await h.firefox.closeAnimated(["a", "b", "c"].map(id => h.native(id).id));
+  assert.equal(await h.run(`mayGo(${h.work})`), true, "asked now, it goes with the tab, also while the others fade");
+  h.firefox.finishClosing();
+  h.firefox.events.sessions.onChanged.fire();
+  await pass(h, 1000);
+  assert.equal(h.strip(), "d");
+  assert.equal(await h.run(`mayGo(${h.work})`), true);
+  assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
+  await pass(h, 1000);
+  await prompt.leave();
+  await pass(h, 1000);
+  assert.deepEqual(closing.reply, {ok: true, result: {closed: 1}});
+  assert.deepEqual(
+    [...h.firefox.windows.keys()].map(id => h.firefox.windowTabs(id).map(item => item.url)),
+    [["about:blank"]],
+    "Firefox has a window left",
+  );
+});
+
+test("a tab that opens in a window whose tabs all close while one asks: the window stays, and counts so", async () => {
+  const h = await setup();
+  const {prompt} = await closeWithPrompt(h, ["a"], {tabIds: ["a", "b", "c", "d"]});
+  assert.equal(await h.run(`mayGo(${h.work})`), true);
+  const created = await h.firefox.browser.tabs.create({windowId: h.work, url: "https://example.com/new", title: "New"});
+  h.firefox.events.tabs.onCreated.fire(created);
+  await pass(h, 1000);
+  assert.equal(await h.run(`mayGo(${h.work})`), false);
+  assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
+  assert.deepEqual([...h.firefox.windows.keys()], [h.work], "no spare window");
+  await prompt.leave();
+  assert.equal(h.firefox.windowTabs(h.work).length, 1);
+});
+
+test("a move that is taken back keeps its new window when the only other window goes with a tab that asks", async () => {
+  const h = await setup();
+  await h.ask("tab.close", {windowId: h.home, tabIds: ["h2"]});
+  await pass(h, 20000);
+  const {prompt} = await closeWithPrompt(h, ["a"], {tabIds: ["a", "b", "c", "d"]});
+  // The tab closes as the new context's window opens, and its window with it.
+  const {windows, tabs} = h.firefox.browser;
+  const {create: createWindow} = windows;
+  windows.create = async options => {
+    const created = await createWindow(options);
+    await prompt.remove(h.native("h1").id);
+    h.firefox.finishClosing();
+    return created;
+  };
+  h.firefox.fault.tabsMove = id => {
+    if (!h.firefox.tabs.has(id)) throw new Error(`Invalid tab ID: ${id}`);
+  };
+  const {create: createTab} = tabs;
+  tabs.create = async options => {
+    if (!h.firefox.windows.has(options.windowId)) throw new Error(`Invalid window ID: ${options.windowId}`);
+    return createTab(options);
+  };
+  const reply = await h.request("tab.move", {windowId: h.home, newContextName: "New", tabIds: ["h1"]});
+  assert.equal(reply.code, "moveTabClosed");
+  assert.equal(h.firefox.windows.has(h.home), false);
+  assert.equal(h.firefox.windows.size, 2, "the window that asks and the new one");
+  await prompt.leave();
+  assert.equal(h.firefox.windows.size, 1, "Firefox has a window left");
+});
+
+// The Chrome build's tabs.remove stops waiting for a page's answer: it then says so, and gives what settles when the tabs
+// are gone after all (chrome/compat.js). The prompt can still be open then.
+test("a window whose last tab the browser has stopped waiting for still counts as one that goes, until the tab is answered for", async () => {
+  for (const answer of ["leave", "stay"]) {
+    const h = await setup();
+    const {remove} = h.firefox.browser.tabs;
+    const asking = h.native("a").id;
+    let leave;
+    const closed = new Promise(resolve => {
+      leave = resolve;
+    });
+    h.firefox.browser.tabs.remove = async ids => {
+      const all = [ids].flat();
+      if (!all.includes(asking)) return remove(ids);
+      await remove(all.filter(id => id !== asking));
+      h.firefox.finishClosing();
+      return new Promise(resolve => {
+        h.timers.push({ms: WAIT, at: h.firefox.clock.now() + WAIT, run: () => resolve({closed})});
+      });
+    };
+    const closing = started(h.request("tab.close", {windowId: h.work, tabIds: ["a", "b", "c", "d"]}));
+    await pass(h, WAIT + 1000);
+    assert.deepEqual(
+      closing.reply,
+      {ok: true, result: {closed: 3}},
+      "the close is answered with the prompt still open",
+    );
+    assert.equal(h.run("slowCloses.size"), 0);
+    assert.equal(await h.run(`mayGo(${h.work})`), true);
+    assert.equal((await h.request("tree.get", {windowId: h.work})).ok, true, "the window is answered again");
+    if (answer === "stay") {
+      // The user opens a tab there: the window has one that stays.
+      const created = await h.firefox.browser.tabs.create({windowId: h.work, url: "https://example.com/new"});
+      h.firefox.events.tabs.onCreated.fire(created);
+      await pass(h, 1000);
+      assert.equal(await h.run(`mayGo(${h.work})`), false);
+      await remove(created.id);
+      h.firefox.finishClosing();
+      await pass(h, 1000);
+    }
+    assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
+    assert.equal(h.firefox.windows.size, 2, "the window that asks and a spare one");
+    if (answer === "leave") {
+      await remove(asking);
+      h.firefox.events.windows.onRemoved.fire(h.work);
+      leave();
+      await pass(h, 1000);
+      assert.deepEqual(
+        [...h.firefox.windows.keys()].map(id => h.firefox.windowTabs(id).map(item => item.url)),
+        [["about:blank"]],
+        "Firefox has a window left",
+      );
+      assert.equal(h.run(`Boolean(knownWindow(${h.work}))`), false, "and nothing is left about the one that is gone");
+    } else {
+      // The tab is closed later in another way than by that request, in a window with another tab: Chrome answers then.
+      const other = await h.firefox.browser.tabs.create({windowId: h.work, url: "https://example.com/other"});
+      await remove(asking);
+      h.firefox.finishClosing();
+      leave();
+      await pass(h, 1000);
+      assert.deepEqual(
+        [...h.run(`knownWindow(${h.work}).closingTabs`)],
+        [],
+        "nothing is kept about a tab that is gone",
+      );
+      assert.equal(h.firefox.tabs.has(other.id), true);
+    }
+  }
+});
+
+test("children of a tab that closes in a window whose park waits for its page stay where they are until the answer", async () => {
+  const h = await setup({
+    tabs: [
+      tab("x", null, {pinned: true}),
+      tab("a", null, {active: true}),
+      tab("k", "x"),
+      tab("p"),
+      tab("p1", "p"),
+      tab("p2", "p1"),
+      tab("d"),
+    ],
+    group: ["p1", "p2"],
+  });
+  const {remove} = h.firefox.browser.tabs;
+  promptOnWindow(h);
+  const parking = started(h.request("context.park", {windowId: h.work}));
+  await pass(h, 1000);
+  assert.equal(h.run("slowCloses.size"), 1);
+  await h.firefox.browser.tabs.update(h.native("p1").id, {pinned: true});
+  await flush();
+  await remove(h.native("p").id);
+  h.firefox.finishClosing();
+  h.firefox.events.sessions.onChanged.fire();
+  await pass(h, 500);
+  const tree = started(h.request("tree.get", {windowId: h.work}));
+  await pass(h, WAIT);
+  assert.equal(parking.reply.code, "windowNotClosed");
+  assert.equal(
+    marked(tree.reply.result),
+    "x a k p1* p2* d",
+    "as before #585, when the check for strays waited behind the park",
+  );
 });
 
 test("closing some tabs of a window while one asks: the window stays, and counts so", async () => {
   const h = await setup();
   const {prompt} = await closeWithPrompt(h, ["a"], {tabIds: ["a", "b", "c"]});
-  assert.equal(h.run(`isGoing(${h.work})`), false);
+  assert.equal(await h.run(`mayGo(${h.work})`), false);
   assert.equal((await h.request("context.park", {windowId: h.home})).ok, true);
   assert.deepEqual([...h.firefox.windows.keys()], [h.work], "no spare window");
   await prompt.leave();

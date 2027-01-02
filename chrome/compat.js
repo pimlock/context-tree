@@ -407,14 +407,16 @@ const browser = (() => {
   }
 
   // Firefox answers tabs.remove when the user has answered, also with "Stay on page". Chrome answers when the tabs are
-  // gone, so never if the user stays, and does not tell that. So the wait ends by itself: the tabs that are still open
-  // then count as tabs whose user stayed. If that user leaves later, the tab closes as if Chrome had closed it.
+  // gone, so never if the user stays, and does not tell that. So the wait ends by itself, and the answer is then
+  // {closed}: Chrome's own answer, for the extension to know that the tabs that are still open can still close. Until
+  // that one comes, they count as tabs whose page may still ask.
   function removeTabs(ids) {
     let timer;
+    const closed = chrome.tabs.remove(ids);
     const late = new Promise(resolve => {
-      timer = setTimeout(resolve, LEAVE_PROMPT_WAIT_MS);
+      timer = setTimeout(() => resolve({closed}), LEAVE_PROMPT_WAIT_MS);
     });
-    return Promise.race([chrome.tabs.remove(ids), late]).finally(() => clearTimeout(timer));
+    return Promise.race([closed.then(() => undefined), late]).finally(() => clearTimeout(timer));
   }
 
   const tabs = extend(chrome.tabs, {

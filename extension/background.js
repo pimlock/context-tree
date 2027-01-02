@@ -112,20 +112,45 @@ const turns = new WeakMap();
 // outside the queue for the answer to the leave prompt (waitForClose): window ID -> {contextId, going, ended, putOff}.
 // `contextId` is null for a window without a context, which is no context that a request names, so such a window
 // stands for no other one. `going` has the windows that the request closes: this one, and for an archive the context's
-// other ones; none when tabs close and others stay. `ended` resolves when the request has the queue's turn again, and
-// `putOff` has the windows whose save waits for that. Not in the windows' records
+// other ones; none when it closes tabs. `tabIds` then has the native IDs of those tabs: the window goes with them if no
+// other tab is left in it (mayGo). `ended` resolves when the request has the queue's turn again, and `putOff` has the
+// windows whose save waits for that. Not in the windows' records
 // (window-records.js): an entry also stands for the window's context, and has to last until the request goes on, which
 // is after the window has gone.
-/** @type {Map<number, {contextId: string | null, going: number[], ended: Promise<void>, putOff: Set<number>}>} */
+/**
+ * @type {Map<number, {contextId: string | null, going: number[], tabIds?: Set<number>, ended: Promise<void>,
+ *   putOff: Set<number>}>}
+ */
 const slowCloses = new Map();
 
-// Whether the window can be gone once its user answers a page's leave prompt: one that such a request closes, or one
-// that stayed open when the wait for it ended, with the prompt still there (`closePending` of its record). Whoever
-// counts the windows that Firefox has left must not count it.
+// Whether the window is one that a request has asked Firefox to close, so that it can be gone once its user answers a
+// page's leave prompt: one that such a request closes, or one that stayed open when the wait for it ended, with the
+// prompt still there (`closePending` of its record).
 /** @param {number} windowId */
 function isGoing(windowId) {
   for (const {going} of slowCloses.values()) if (going.includes(windowId)) return true;
   return knownWindow(windowId)?.closePending === true;
+}
+
+// Whether the window can be gone once its user answers a page's leave prompt: one that is going, or one that has no
+// other tabs left than those that a request is closing, or has stopped waiting for (`closingTabs` of its record), as it
+// goes with the last of them. That is asked of Firefox now, as the user can close or open tabs there while a page asks.
+// Whoever counts the windows that Firefox has left must not count it.
+/** @param {number} windowId */
+async function mayGo(windowId) {
+  if (isGoing(windowId)) return true;
+  const closing = new Set([...(slowCloses.get(windowId)?.tabIds ?? []), ...(knownWindow(windowId)?.closingTabs ?? [])]);
+  if (!closing.size) return false;
+  const left = (await browser.tabs.query({windowId})).filter(tab => !removedTabIds.has(tab.id));
+  return left.every(tab => closing.has(tab.id));
+}
+
+// Those of the windows that Firefox has left whatever the pages that ask are answered.
+/** @template {{id?: number}} Win @param {Win[]} windows @returns {Promise<Win[]>} */
+async function windowsThatStay(windows) {
+  const staying = [];
+  for (const win of windows) if (!(await mayGo(win.id))) staying.push(win);
+  return staying;
 }
 
 // Waits for a window that is asked to close and is still open, until `wait` settles. A page's request gives its `turn`
@@ -135,20 +160,21 @@ function isGoing(windowId) {
 // starts, nor does a tool's batch or an update (afterSlowCloses), and what is done for reopened tabs leaves the window
 // out (placeReopened). Without a turn the caller keeps the queue while it waits, as before: a tool's batch does, as
 // nothing may come between its steps. `going`: see `slowCloses`. The same holds while tabs of the window close and one
-// of them asks (removeTabs).
+// of them asks (removeTabs), with their native IDs as `tabIds`.
 /**
  * @template Result
  * @param {QueueTurn | undefined} turn @param {number} windowId @param {string | null | undefined} contextId
  * @param {number[]} going @param {Promise<Result>} wait for a window, resolves with whether it has closed
+ * @param {Set<number>} [tabIds]
  * @returns {Promise<Result>}
  */
-async function waitForClose(turn, windowId, contextId, going, wait) {
+async function waitForClose(turn, windowId, contextId, going, wait, tabIds) {
   if (!turn) return wait;
   let end;
   const ended = new Promise(resolve => {
     end = resolve;
   });
-  const close = {contextId: contextId ?? null, going, ended, putOff: new Set()};
+  const close = {contextId: contextId ?? null, going, tabIds, ended, putOff: new Set()};
   slowCloses.set(windowId, close);
   try {
     return await outsideQueue(turn, wait);
@@ -203,29 +229,40 @@ async function afterSlowCloses(turn, named) {
 // Closes tabs of one window. A page of one can ask whether to leave it: the browser then closes the tabs that do not
 // ask, and tabs.remove settles once the user has answered, also after "Stay on page", with that tab still open. So this
 // wait needs no limit of its own, unlike a window's (closeCapturedWindow): the caller goes on when the answer is there,
-// and looks at what closed. Chrome does not tell that its user stayed, so there the build's own tabs.remove ends the
-// wait (chrome/). Only the start of the wait holds the queue up. After WINDOW_CLOSE_QUEUE_MS, in which tabs that do
-// not ask are gone, a page's request lets the jobs behind it run (waitForClose). Until it has the turn again, the
-// window is as the caller left it for the close, with the closing tabs out of their groups and nothing recorded about
-// the close yet, and it is kept from everything else as a closing window is. `closesWindow`: these are all of the
-// window's tabs, so it goes with the last of them.
-/**
- * @param {number | number[]} tabIds @param {number} windowId
- * @param {{turn?: QueueTurn, closesWindow?: boolean}} [how]
- */
-async function removeTabs(tabIds, windowId, {turn, closesWindow = false} = {}) {
-  const removed = browser.tabs.remove(tabIds).then(() => true);
+// and looks at what closed. Only the start of the wait holds the queue up. After WINDOW_CLOSE_QUEUE_MS, in which tabs
+// that do not ask are gone, a page's request lets the jobs behind it run (waitForClose). Until it has the turn again,
+// the window is as the caller left it for the close, with the closing tabs out of their groups and nothing recorded
+// about the close yet, and it is kept from everything else as a closing window is.
+// Chrome does not tell that its user stayed, so there the build's own tabs.remove ends the wait (chrome/), and answers
+// with {closed}, which settles when the tabs are gone after all. The prompt can still be open then, so the tabs are
+// noted as `closingTabs` of the window's record until that: the window still goes with the last of them (mayGo).
+/** @param {number | number[]} tabIds @param {number} windowId @param {{turn?: QueueTurn}} [how] */
+async function removeTabs(tabIds, windowId, {turn} = {}) {
+  const ids = [tabIds].flat();
+  const removal = /** @type {Promise<{closed: Promise<unknown>} | void>} */ (browser.tabs.remove(tabIds));
+  const removed = removal.then(unanswered => ({unanswered}));
   let timer;
   const early = new Promise(resolve => {
-    timer = setTimeout(() => resolve(false), WINDOW_CLOSE_QUEUE_MS);
+    timer = setTimeout(() => resolve(null), WINDOW_CLOSE_QUEUE_MS);
   });
+  let answer;
   try {
-    if (await Promise.race([removed, early])) return;
-    const contextId = turn && (await contextIdOf(windowId));
-    await waitForClose(turn, windowId, contextId, closesWindow ? [windowId] : [], removed);
+    answer = await Promise.race([removed, early]);
+    if (!answer) {
+      const contextId = turn && (await contextIdOf(windowId));
+      answer = await waitForClose(turn, windowId, contextId, [], removed, new Set(ids));
+    }
   } finally {
     clearTimeout(timer);
   }
+  const record = answer.unanswered && windowRecord(windowId);
+  if (!record) return;
+  record.closingTabs ??= new Set();
+  for (const id of ids) record.closingTabs.add(id);
+  const settled = () => {
+    for (const id of ids) knownWindow(windowId)?.closingTabs?.delete(id);
+  };
+  answer.unanswered.closed.then(settled, settled);
 }
 
 async function usageFor(key) {
@@ -1203,9 +1240,10 @@ async function contextsAfterWait(windowId, items) {
 async function openSpareWindow(closing) {
   // A window that a page keeps from closing goes when its user chooses to leave the page, so it does not count: during
   // the wait for the answer, and after it for as long as the window is open, as Firefox does not tell when the user
-  // stays (isGoing). If the user stays on the page, or has stayed, the blank window is left next to that one, as it is
+  // stays (mayGo). If the user stays on the page, or has stayed, the blank window is left next to that one, as it is
   // after any park that a page stopped.
-  if ((await openWindows()).some(win => !closing.includes(win.id) && !isGoing(win.id))) return null;
+  const others = (await openWindows()).filter(win => !closing.includes(win.id));
+  if ((await windowsThatStay(others)).length) return null;
   const blank = await browser.windows.create({url: "about:blank"});
   await markSpareWindow(blank.id).catch(reportUnlessGone("openSpareWindow"));
   return blank;
@@ -1663,7 +1701,7 @@ async function closeTabs(params, turn) {
   await removeTabs(
     targets.map(tab => tab.tabId),
     liveId,
-    {turn, closesWindow: targets.length === tree.length},
+    {turn},
   );
   const live = await browser.windows.get(liveId).catch(reportUnlessGone("closeTabs: look for the window", null));
   const remaining = new Set(live ? (await browser.tabs.query({windowId: liveId})).map(tab => tab.id) : []);

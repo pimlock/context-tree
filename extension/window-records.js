@@ -121,6 +121,10 @@ function windowRecord(windowId) {
       // and tells nobody if the user stays. So it is true until the window closes, and is not told apart from a window
       // whose user stayed (isGoing).
       closePending: false,
+      // Native IDs of tabs that a request asked the browser to close and that the browser stopped waiting for, as the
+      // Chrome build does while a page still asks whether to leave (removeTabs). A window with no other tabs left goes
+      // with them (mayGo). They go from here when the browser says that the tabs are gone.
+      closingTabs: undefined,
     };
     windowRecords.set(windowId, record);
   }

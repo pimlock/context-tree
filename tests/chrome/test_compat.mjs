@@ -625,21 +625,30 @@ test("closing tabs is answered when they are gone, or after a while if a page ke
     });
   const browser = loadCompat(chrome, globals);
 
-  // The tabs close: Chrome's answer is the answer.
+  // The tabs close: the answer is empty, as Firefox's.
   const closed = browser.tabs.remove([1, 2]);
   close();
-  await closed;
+  assert.equal(await closed, undefined);
   assert.deepEqual([timers[0].ms, timers[0].cleared], [5000, true]);
 
-  // A page asks, and its user stays: Chrome never answers.
-  let answered = false;
-  const kept = browser.tabs.remove(3).then(() => {
-    answered = true;
+  // A page asks, and its user does not answer, or stays: the wait ends, and the answer has Chrome's own, for later.
+  let answer;
+  const kept = browser.tabs.remove(3).then(value => {
+    answer = value;
   });
   await turn();
-  assert.equal(answered, false);
+  assert.equal(answer, undefined);
   timers[1].run();
   await kept;
+  let gone = false;
+  void answer.closed.then(() => {
+    gone = true;
+  });
+  await turn();
+  assert.equal(gone, false, "the tab is still open");
+  close();
+  await turn();
+  assert.equal(gone, true, "the user left the page after all");
 
   // Chrome refuses.
   const refused = browser.tabs.remove(4);
