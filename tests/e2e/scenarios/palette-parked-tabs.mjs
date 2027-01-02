@@ -45,7 +45,7 @@ export default async function paletteParkedTabs(ctx) {
     name: "Trip",
     tabs: [saved("t1", "Flight to Lisbon"), saved("t2", "Hotel in Baixa", "t1"), saved("t3", "Tram 28")],
   });
-  await ctx.call(control, "context.import", {name: "Weekend", tabs: [saved("w1", "Long article")]});
+  const weekend = await ctx.call(control, "context.import", {name: "Weekend", tabs: [saved("w1", "Long article")]});
   for (let n = 1; n <= 6; n++) {
     const tabs = [
       saved(`z${n}1`, `Zoo ${n} gate`),
@@ -319,6 +319,70 @@ export default async function paletteParkedTabs(ctx) {
   await page.waitForSelector("#results [data-kind=saved]");
   check("they are asked for once", await asked(), [OPEN, PARKED]);
   await page.close();
+
+  // ---- A parked context is opened, and another deleted, while the palette stays open: their tabs were parked when it
+  // read the open tabs, and are not when it reads the parked ones
+  const gone = await ctx.call(control, "context.import", {name: "Gone soon", tabs: [saved("g1", "Old receipt")]});
+  await parkedOn(true);
+  await hold(false);
+  page = await open("contexts.html");
+  await page.evaluate(() => {
+    window.copied = [];
+    navigator.clipboard.writeText = async text => {
+      window.copied.push(text);
+    };
+    window.close = () => {};
+  });
+  const {windowId: weekendWindow} = await ctx.call(control, "context.open", {contextId: weekend.id});
+  await until(
+    "Weekend is open",
+    async () => (await ctx.call(control, "tree.get", {windowId: weekendWindow})).length === 1,
+  );
+  await ctx.call(control, "context.delete", {contextId: gone.id, expectedTabs: 1});
+  await ctx.refocus(page);
+  await page.type("#search", "#article");
+  await page.waitForSelector("#results [role=option]");
+  check("Tabs finds the tab of the context that was opened meanwhile", (await state(page)).labels, ["Long article"]);
+  check("after all tabs were read again, in one answer", await asked(), [
+    OPEN,
+    PARKED,
+    {all: true, includeNotes: true, includeUnnamed: true},
+  ]);
+  const copyAll = await control.evaluate(() => browser.i18n.getMessage("paletteCopyAllMarkdown"));
+  const copyOf = async name => {
+    await page.$eval("#search", field => {
+      field.value = "";
+      field.dispatchEvent(new Event("input"));
+    });
+    await page.type("#search", `@${name}`);
+    await ctx.settle();
+    const tree = await page.evaluate(() =>
+      [...document.querySelectorAll("#preview .tree-title")].map(row => row.textContent),
+    );
+    await page.keyboard.press("ArrowRight");
+    await page.type("#search", copyAll);
+    await page.keyboard.press("Enter");
+    await ctx.settle();
+    const copied = await page.evaluate(() => window.copied.splice(0));
+    return {tree, copied, status: await ctx.text(page, "#status")};
+  };
+  const opened = await copyOf("weekend");
+  check(
+    "its preview has its tab, and its links are copied",
+    [opened.tree, opened.copied.length, opened.copied[0]?.includes("Long article")],
+    [["Long article"], 1, true],
+  );
+  await page.keyboard.press("Escape");
+  const deleted = await copyOf("gone");
+  check(
+    "for the context that was deleted, nothing is written",
+    [deleted.tree, deleted.copied, deleted.status],
+    [[], [], await control.evaluate(() => browser.i18n.getMessage("paletteNoLinks"))],
+  );
+  await ctx.shot(page, "deleted-elsewhere-nothing-copied");
+  await page.close();
+  await ctx.call(control, "context.park", {windowId: weekendWindow, contextId: weekend.id});
+  await ctx.refocus(control);
 
   // ---- The real toolbar popup, on Tabs as the shortcut opens it
   await ctx.inFirefox(`Services.prefs.setBoolPref("extensions.openPopupWithoutUserGesture.enabled", true)`);

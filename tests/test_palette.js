@@ -5547,7 +5547,8 @@ async function lateParked({tabs = defaultTabs(), openLate = false, refuse = () =
       "palette.tabs": params => {
         const answer = () => refuse(params) ?? {ok: true, result: paletteTabs(tabs, params)};
         const late = params.parked === "only" || params.contextId ? held.parked : openLate && params.all && held.open;
-        return late ? new Promise(resolve => late.push(() => resolve(answer()))) : answer();
+        const release = resolve => Object.assign(() => resolve(answer()), {params});
+        return late ? new Promise(resolve => late.push(release(resolve))) : answer();
       },
     },
   });
@@ -5571,6 +5572,14 @@ async function lateParked({tabs = defaultTabs(), openLate = false, refuse = () =
     highlighted: () => h.rows()[h.run("active")]?.children[1].textContent ?? null,
     loadOpen: () => release(held.open),
     load: () => release(held.parked),
+    // Only the answers for one context arrive, and the one with all parked tabs stays on its way.
+    loadContexts: async () => {
+      for (const reply of held.parked.filter(({params}) => params.contextId)) {
+        held.parked.splice(held.parked.indexOf(reply), 1);
+        reply();
+      }
+      await settle();
+    },
     waiting: () => held.parked.length,
   };
 }
@@ -6215,3 +6224,138 @@ test("a context that is parked from the palette while the parked tabs are on the
   racing.run("render()");
   assert.equal(racing.labels().at(-1), "Saved flight");
 });
+
+// A parked context changes elsewhere while the palette stays open. Its two tabs are asked for alone, for its preview,
+// and with all parked tabs, for Tabs: before the change, after it, or one of each.
+const ELSEWHERE = {
+  "a saved tab is removed": {
+    change: tabs =>
+      tabs.splice(
+        tabs.findIndex(tab => tab.tabId === "t1"),
+        1,
+      ),
+    found: [["Lisbon hotel", "saved", "Trip"]],
+    tree: ["Lisbon hotel"],
+  },
+  "a tab of the window is moved in and opens it": {
+    change: tabs => {
+      for (const tab of tabs) if (tab.contextId === "trip") tab.windowId = 99;
+      Object.assign(tabs[1], {contextId: "trip", contextName: "Trip", windowId: 99, parentId: null});
+    },
+    found: [["Lisbon hotel", "tab", "Trip"]],
+    tree: ["Saved flight", "Lisbon hotel", "Child page"],
+    again: true,
+  },
+  "it is renamed": {
+    change: tabs => {
+      for (const tab of tabs) if (tab.contextId === "trip") tab.contextName = "Journey";
+    },
+    found: [["Lisbon hotel", "saved", "Journey"]],
+    tree: ["Saved flight", "Lisbon hotel"],
+  },
+  "it is opened in a window": {
+    change: tabs => {
+      for (const tab of tabs) if (tab.contextId === "trip") tab.windowId = 99;
+    },
+    found: [["Lisbon hotel", "tab", "Trip"]],
+    tree: ["Saved flight", "Lisbon hotel"],
+    again: true,
+  },
+  "it is deleted": {gone: true, found: [], tree: [], again: true},
+  "it is archived": {gone: true, found: [], tree: [], again: true},
+};
+const ALL_TABS = {all: true, includeNotes: true, includeUnnamed: true};
+
+for (const [what, {change, gone = false, found, tree, again = false}] of Object.entries(ELSEWHERE)) {
+  test(`when ${what} while the palette is open, no tab that it still has is missed, whenever its tabs were asked for`, async () => {
+    for (const order of [
+      "its tabs alone, the change, all parked tabs",
+      "all on their way, its tabs alone, the change",
+      "the change first",
+    ]) {
+      const trip = index => ({
+        ...defaultTabs()[4],
+        tabId: `t${index + 1}`,
+        title: ["Saved flight", "Lisbon hotel"][index],
+      });
+      const tabs = [...defaultTabs().slice(0, 4), trip(0), trip(1)].map(tab => ({
+        ...tab,
+        url: `https://example.com/${tab.tabId}`,
+      }));
+      const contexts = defaultContexts().map(context => (context.id === "trip" ? {...context, tabs: 2} : context));
+      const state = {gone: false};
+      const refuse = params =>
+        state.gone && params.contextId ? {ok: false, error: "Context not found.", code: "contextNotFound"} : null;
+      const h = await lateParked({stored: PARKED_ON, contexts, tabs, refuse});
+      const happen = () => {
+        if (gone) {
+          state.gone = true;
+          for (const tab of tabs.filter(item => item.contextId === "trip")) tabs.splice(tabs.indexOf(tab), 1);
+        } else change(tabs);
+      };
+      const previewed = async () => {
+        h.type("");
+        h.type("@trip");
+        await h.loadContexts();
+      };
+      await h.shown();
+      if (order.startsWith("all")) {
+        // Tabs asks for all parked tabs, and their answer is made only when the change has happened.
+        h.type("#");
+        await h.shown();
+        assert.equal(h.waiting(), 1, order);
+      }
+      if (!order.startsWith("the change")) {
+        await previewed();
+        assert.match(h.get("preview").textContent, /Saved flight.*Lisbon hotel/, order);
+      }
+      happen();
+      await previewed();
+
+      // Tabs, once all parked tabs are there.
+      h.type("");
+      h.type("#lisbon");
+      await h.shown();
+      await h.load();
+      const name = `${what}; ${order}`;
+      assert.deepEqual(
+        h.rows().map(row => [row.children[1].textContent, row.dataset.kind, row.children.at(-2).textContent]),
+        found,
+        name,
+      );
+      assert.deepEqual(emptyText(h), found.length ? [] : ["No matches."], name);
+      assert.equal(tabsAsked(h).filter(params => params.parked === "only").length, 1, name);
+      assert.deepEqual(
+        tabsAsked(h).filter(params => params.parked === undefined && params.all),
+        again ? [ALL_TABS] : [],
+        `${name}: all tabs are read again only when a context was in neither answer`,
+      );
+
+      // The context's preview and its links, from the same tabs.
+      h.type("");
+      h.type("@trip");
+      await h.load();
+      const text = h.get("preview").textContent;
+      for (const title of ["Saved flight", "Lisbon hotel", "Child page"]) {
+        assert.equal(text.includes(title), tree.includes(title), `${name}: ${title} in the preview`);
+      }
+      assert.doesNotMatch(text, /Loading tabs…/, name);
+      h.state.clipboard = "kept";
+      chooseAction(h, "Copy all tabs as Markdown");
+      await h.load();
+      const links = h.state.clipboard.split("\n").map(line => line.slice(1, line.indexOf("]")));
+      if (tree.length) assert.deepEqual([links.toSorted(), h.state.closed], [tree.toSorted(), true], name);
+      else
+        assert.deepEqual(
+          [h.state.clipboard, h.state.closed, h.get("status").textContent],
+          ["kept", false, "No links to copy."],
+          name,
+        );
+      assert.equal(
+        tabsAsked(h).filter(params => params.all).length,
+        again ? 3 : 2,
+        `${name}: and nothing more is asked for`,
+      );
+    }
+  });
+}

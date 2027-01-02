@@ -3277,9 +3277,14 @@ function byLastUse(a, b) {
 async function loadTabs() {
   // A reading of the parked ones that is under way ends first, so that its tabs are not lost to this one's.
   if (parkedLoad) await parkedLoad;
+  await readTabs(parkedTabs === "listed");
+}
+
+// Reads the tabs of the windows and the groups, in one answer with the tabs of the parked contexts or without them.
+async function readTabs(withParked) {
   /** @type {WindowParams<"palette.tabs">} */
   const params = {all: true, includeNotes: true, includeUnnamed: true};
-  if (parkedTabs !== "listed") params.parked = false;
+  if (!withParked) params.parked = false;
   const [list, found] = await Promise.all([call("palette.tabs", params), call("palette.groups").catch(() => [])]);
   allGroups = found;
   previewTabs.clear();
@@ -3306,6 +3311,11 @@ function wantParkedTabs() {
       const rows = list.filter(tab => !known.has(tab.contextId));
       tabs = [...tabs, ...rows.map((tab, place) => listedTab(tab, tabs.length + place)).sort(byLastUse)];
       previewTabs.clear();
+      // A context that is listed as parked and has a tab in neither answer was opened, deleted or archived between the
+      // two, so a tab of it would be missed. Then all tabs are read again in one answer, which is of one moment.
+      const listed = new Set(tabs.map(tab => tab.contextId));
+      const missed = ({id, windowId: open, tabs: count}) => open === null && count > 0 && !listed.has(id);
+      if (contexts.some(missed)) await readTabs(true);
       parkedTabs = "listed";
     } catch (error) {
       parkedTabs = refusesContexts(error) ? "no" : "failed";

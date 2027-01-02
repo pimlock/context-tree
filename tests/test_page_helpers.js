@@ -296,6 +296,11 @@ test("Markdown links escape title syntax and URL characters that would break the
   assert.equal(clipboard, "https://example.com/plain");
   assert.equal(await run("writeTabLinks(tabs, true)"), 2);
   assert.deepEqual(clipboard.split("\n"), [run("markdownLink(tabs[0])"), "[Plain](<https://example.com/plain>)"]);
+  // Without a link, what was copied before stays.
+  clipboard = "kept";
+  assert.equal(await run("writeTabLinks([tabs[1]], true)"), 0);
+  assert.equal(await run("writeTabLinks([], false)"), 0);
+  assert.equal(clipboard, "kept");
 });
 
 test("the placeholder page shows the saved page and copies its original URL", async () => {
