@@ -40,4 +40,5 @@ export default async function smoke(ctx) {
   }
 
   assert.deepEqual(ctx.consoleErrors, []);
+  assert.equal("broken", "working", "broken on purpose for a day, to show what a failed run looks like (#569)");
 }
