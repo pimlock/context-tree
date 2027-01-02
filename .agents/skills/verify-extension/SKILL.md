@@ -56,7 +56,8 @@ that hits the limit twice is a finding of its own. In a scenario, quit a Firefox
 | `--summary FILE` | Append the results to FILE as Markdown. CI passes `$GITHUB_STEP_SUMMARY`. |
 
 Default output is `tests/e2e/artifacts/<scenario>/` (gitignored). `report.json` holds `ok`, `error`, `consoleErrors`, and
-the `steps` you logged with `ctx.log`.
+the `steps` you logged with `ctx.log`. A run that was stopped for taking too long (15 minutes) names the last step it
+logged as its `error`, so log steps in a scenario that waits for something that may never come.
 
 Each run launches Firefox with a fresh temporary profile, installs `extension/` as a temporary add-on
 over WebDriver BiDi, and pins its UUID. It also registers this checkout's `context-tree` binary, which `vm.mjs` builds

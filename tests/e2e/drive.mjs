@@ -126,6 +126,16 @@ async function run(scenarioPath, {name, body}) {
     steps: [],
   };
   const log = (step, data = null) => report.steps.push({step, data});
+  const write = () => writeFileSync(join(outDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  // The VM ends a run that takes too long with this signal. Its report then says how far the scenario got.
+  process.once("SIGTERM", () => {
+    const last = report.steps.at(-1);
+    report.consoleErrors = session.consoleErrors;
+    report.ok = false;
+    report.error = `Stopped for taking too long, ${last ? `after the step ${JSON.stringify(last.step)}` : "before its first step"}`;
+    write();
+    process.exit(143);
+  });
   let failure = null;
   try {
     await body({...session, assert, log});
@@ -144,7 +154,7 @@ async function run(scenarioPath, {name, body}) {
     report.consoleErrors = session.consoleErrors;
     report.ok = !failure;
     report.error = failure ? String(failure.stack ?? failure) : null;
-    writeFileSync(join(outDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+    write();
     await session.close();
   }
   for (const line of session.consoleErrors) console.log(`console error ${line}`);
