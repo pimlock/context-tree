@@ -23,3 +23,22 @@ export function workerReports(recorded) {
     },
   };
 }
+
+/**
+ * For a worker that DevTools is not attached to: the lines of what Chrome's own list of the extension's errors has of the
+ * worker and `taken` has not counted yet. `entries` is `runtimeErrors` of chrome.developerPrivate.getExtensionInfo, which
+ * has one entry for the same error from the same place, with how often it came (`occurrences`). `taken` is entry ID ->
+ * how many of them are recorded, and is updated. The lines are as the console gives them with DevTools attached.
+ */
+export function listedLines(entries, taken) {
+  const lines = [];
+  for (const {id, message, severity, occurrences, isServiceWorker} of entries) {
+    if (!isServiceWorker || severity !== "ERROR") continue;
+    const text = message
+      .replace(/^Uncaught \(in promise\) /, "unhandled rejection: ")
+      .replace(/^Uncaught /, "uncaught: ");
+    for (let count = taken.get(id) ?? 0; count < occurrences; count += 1) lines.push(`[background script] ${text}`);
+    taken.set(id, occurrences);
+  }
+  return lines;
+}

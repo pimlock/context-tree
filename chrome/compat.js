@@ -19,6 +19,19 @@ const browser = (() => {
   });
   const refusal = code => Object.assign(new Error(REFUSALS[code]), {code, params: []});
 
+  // For the catch of a call that this file goes on after: reports the failure as the worker's own scripts do, with
+  // reportUnlessGone of errors.js, and goes on with `value`. That one says nothing when a tab or a window is gone or
+  // Chrome is quitting, and puts any other failure in the console and in the list that error.list answers with.
+  // errors.js loads after this file, so it is looked up when a call has failed. Where there is none, the failure goes to
+  // the console, whatever it says: no page loads errors.js, and of these places a page runs only the one for its own
+  // window, as its scripts call nothing else that has one.
+  const unlessGone = (where, value) => error => {
+    // biome-ignore lint/correctness/noUndeclaredVariables: errors.js, which the worker loads after this file, has it.
+    if (typeof reportUnlessGone === "function") return reportUnlessGone(where, value)(error);
+    console.error(`Context Tree: ${where}:`, error);
+    return value;
+  };
+
   const extend = (target, overrides) =>
     new Proxy(target ?? {}, {
       get: (object, name) => {
@@ -83,10 +96,18 @@ const browser = (() => {
   // Chrome has no such store: these live in storage.session, which lasts until the browser quits, and a reopened
   // window or tab gets a new ID. session-copy.js, in the worker, finds the values of those that came back.
   const sessionKey = (kind, id, key) => `${SESSION_PREFIX}${kind}.${id}.${key}`;
-  const ensureWindow = id => chrome.windows.get(id).catch(() => Promise.reject(new Error(`Invalid window ID: ${id}`)));
-  const ensureTab = id => chrome.tabs.get(id).catch(() => Promise.reject(new Error(`Invalid tab ID: ${id}`)));
-  // biome-ignore lint/correctness/noUndeclaredVariables: session-copy.js, which only the worker loads, has it.
-  const copy = inWorker && typeof sessionCopy === "function" ? sessionCopy(chrome, SESSION_PREFIX, sessionKey) : null;
+  // Chrome's words for a window or a tab that is gone become Firefox's, which the extension knows from these values.
+  // Any other failure stays Chrome's, for whoever asked.
+  const asFirefox = (chromeText, firefoxText) => error => {
+    if (error?.message !== chromeText) throw error;
+    throw new Error(firefoxText);
+  };
+  const ensureWindow = id =>
+    chrome.windows.get(id).catch(asFirefox(`No window with id: ${id}.`, `Invalid window ID: ${id}`));
+  const ensureTab = id => chrome.tabs.get(id).catch(asFirefox(`No tab with id: ${id}.`, `Invalid tab ID: ${id}`));
+  const copy =
+    // biome-ignore lint/correctness/noUndeclaredVariables: session-copy.js, which only the worker loads, has it.
+    inWorker && typeof sessionCopy === "function" ? sessionCopy(chrome, SESSION_PREFIX, sessionKey, unlessGone) : null;
   const sessionValues = (kind, ensure) => ({
     async set(id, key, value) {
       await ensure(id);
@@ -116,8 +137,11 @@ const browser = (() => {
     if (keys.length) await chrome.storage.session.remove(keys);
   }
   if (inWorker) {
-    chrome.windows.onRemoved.addListener(id => void forgetValues("window", id));
-    chrome.tabs.onRemoved.addListener(id => void forgetValues("tab", id));
+    // The windows of a Chrome that quits close one by one, and it then refuses every call.
+    const forget = kind => id =>
+      void forgetValues(kind, id).catch(unlessGone(`compat.js: forget the values of a closed ${kind}`));
+    chrome.windows.onRemoved.addListener(forget("window"));
+    chrome.tabs.onRemoved.addListener(forget("tab"));
   }
 
   // Chrome does not say in which window a tab closed, so the worker notes it as tabs close, for each new entry of Chrome's
@@ -165,7 +189,7 @@ const browser = (() => {
     });
   }
   function queueNote(note = noteClosedTabs) {
-    noted = noted.then(note).catch(() => {});
+    noted = noted.then(note).catch(unlessGone("compat.js: note closed tabs"));
   }
   if (inWorker) {
     queueNote();
@@ -210,12 +234,19 @@ const browser = (() => {
       await chrome.tabs.move(tab.id, {windowId, index: -1});
     } catch (error) {
       strayTabs.add(tab.id);
-      await chrome.tabs.remove(tab.id).catch(() => strayTabs.delete(tab.id));
+      await chrome.tabs.remove(tab.id).catch(failure => {
+        // It is no tab that closes in a window that is not its own, then.
+        strayTabs.delete(tab.id);
+        return unlessGone("compat.js: close a tab reopened in another window")(failure);
+      });
       throw error;
     }
     const moved = await chrome.tabs.update(tab.id, {active: true});
     const viewed = shown.find(other => other.windowId === tab.windowId);
-    if (viewed) await chrome.tabs.update(viewed.id, {active: true}).catch(() => {});
+    if (viewed) {
+      const shownAgain = chrome.tabs.update(viewed.id, {active: true});
+      await shownAgain.catch(unlessGone("compat.js: show the tab that the other window showed"));
+    }
     return {tab: moved};
   }
 
@@ -293,7 +324,7 @@ const browser = (() => {
       if (index !== undefined && index !== copy.index) copy = await chrome.tabs.move(copy.id, {index});
       if (viewed) await chrome.tabs.update(viewed.id, {active: true});
     } catch (error) {
-      await chrome.tabs.remove(copy.id).catch(() => {});
+      await chrome.tabs.remove(copy.id).catch(unlessGone("compat.js: close a copy that could not be placed"));
       throw error;
     }
     return viewed ? {...copy, active: false} : copy;
@@ -419,6 +450,14 @@ const browser = (() => {
     return Promise.race([closed.then(() => undefined), late]).finally(() => clearTimeout(timer));
   }
 
+  // Firefox leaves out a tab that it does not unload. Chrome fails for one, such as a tab that is unloaded already
+  // (kCannotDiscardTab). A tab that fails in another way is left out too, and reported unless it is gone: the extension
+  // looks afterwards which tabs are unloaded.
+  const discardTab = id =>
+    chrome.tabs.discard(id).catch(error => {
+      if (error?.message !== `Cannot discard tab with id: ${id}.`) unlessGone("compat.js: tabs.discard")(error);
+    });
+
   const tabs = extend(chrome.tabs, {
     remove: removeTabs,
     get: async id => asFirefoxNewTab(await chrome.tabs.get(id)),
@@ -429,7 +468,7 @@ const browser = (() => {
     update: updateTab,
     duplicate: duplicateTab,
     move: moveTabs,
-    discard: ids => Promise.all([ids].flat().map(id => chrome.tabs.discard(id).catch(() => undefined))),
+    discard: ids => Promise.all([ids].flat().map(discardTab)),
     onUpdated: filteredUpdates(chrome.tabs.onUpdated),
   });
 
@@ -437,10 +476,13 @@ const browser = (() => {
   // window is looked up as the page loads.
   let currentWindowId;
   if (!inWorker && chrome.windows) {
-    chrome.windows.getCurrent().then(win => {
-      currentWindowId = win.id;
-      globalThis.contextTreeWindowId = win.id;
-    });
+    chrome.windows
+      .getCurrent()
+      .then(win => {
+        currentWindowId = win.id;
+        globalThis.contextTreeWindowId = win.id;
+      })
+      .catch(unlessGone("compat.js: the page's window"));
   }
 
   // Chrome's side panel replaces the sidebar. It cannot be closed or retitled from here, so toggle only opens it.
@@ -485,7 +527,7 @@ const browser = (() => {
   });
   // The shortcut counts as the user's action only while its event runs, so the panel opens before anything is awaited.
   // Each press is recorded in globalThis.contextTreeSidebarCommands (the last SIDEBAR_COMMANDS_KEPT), and a failure is
-  // logged, so a shortcut that does nothing shows whether Chrome sent the command and why the panel did not open.
+  // reported, so a shortcut that does nothing shows whether Chrome sent the command and why the panel did not open.
   if (inWorker) {
     const SIDEBAR_COMMANDS_KEPT = 10;
     const pressed = [];
@@ -506,9 +548,8 @@ const browser = (() => {
           entry.result = "opened";
         },
         error => {
-          const reason = error?.message ?? error;
-          entry.result = `failed: ${reason}`;
-          console.error(`Toggle sidebar: the side panel did not open: ${reason}`);
+          entry.result = `failed: ${error?.message ?? error}`;
+          unlessGone("compat.js: Toggle sidebar: the side panel did not open")(error);
         },
       );
     });

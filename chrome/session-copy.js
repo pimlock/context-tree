@@ -132,8 +132,10 @@ function matchWindows(saved, open) {
   }
 }
 
+// `unlessGone(where)` is compat.js's: the catch of a task that nobody waits for, which reports its failure as the worker's
+// own scripts do, unless it says that something is gone or that Chrome is quitting.
 // biome-ignore lint/correctness/noUnusedVariables: compat.js, loaded after this one, uses it.
-function sessionCopy(chrome, prefix, sessionKey) {
+function sessionCopy(chrome, prefix, sessionKey, unlessGone) {
   const COPY_KEY = "ct.sessionCopy";
   // In storage.session: this run of the browser has its values. Empty again after a restart and a reload.
   const RESTORED_KEY = "ct.restored";
@@ -147,10 +149,11 @@ function sessionCopy(chrome, prefix, sessionKey) {
   const QUIET_MS = 300;
   const RESTORE_WAIT_MS = 5000;
 
+  // One task at a time. The next one runs after a task that failed, and the failure goes to whoever queued the task.
   let queue = Promise.resolve();
   const inTurn = task => {
     const result = queue.then(task);
-    queue = result.catch(error => console.warn("Session copy:", error));
+    queue = result.catch(() => {});
     return result;
   };
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -257,7 +260,7 @@ function sessionCopy(chrome, prefix, sessionKey) {
     if (saving) return;
     saving = setTimeout(() => {
       saving = null;
-      void inTurn(save).catch(() => {});
+      void inTurn(save).catch(unlessGone("session-copy.js: save the copy"));
     }, SAVE_MS);
   }
 
@@ -337,7 +340,8 @@ function sessionCopy(chrome, prefix, sessionKey) {
     await writeCopy(copy, {...copy, open: await snapshot(await openWindows(), copy.salt), lost: others});
   }
 
-  const restored = inTurn(restore).catch(() => {});
+  // After a failure the windows have the values that they had, or none, and whoever asks goes on.
+  const restored = inTurn(restore).catch(unlessGone("session-copy.js: give the values back after a start"));
   // Has the browser start the worker right away, before anything asks for a value.
   chrome.runtime.onStartup.addListener(() => {});
   chrome.windows.onCreated.addListener(window => {
@@ -347,7 +351,7 @@ function sessionCopy(chrome, prefix, sessionKey) {
     arrival.done = restored
       .then(() => inTurn(save))
       .then(() => inTurn(() => recognize(window.id, arrival)))
-      .catch(() => {})
+      .catch(unlessGone("session-copy.js: recognize a window that opened"))
       .finally(() => {
         arriving.delete(window.id);
         saveSoon();

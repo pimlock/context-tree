@@ -10,11 +10,13 @@ import {join, resolve} from "node:path";
 import puppeteer from "puppeteer-core";
 import {refuseOnMac} from "../e2e/guard.mjs";
 import {paletteLoaded} from "../e2e/palette.mjs";
-import {workerReports} from "./worker-reports.mjs";
+import {listedLines, workerReports} from "./worker-reports.mjs";
 
 export const EXTENSION_ID = "dlnnjcldaipfcbliieliajbkgbbkhfpb";
 const BINARY = resolve(import.meta.dirname, "../../native-rs/target/release/context-tree");
 const sleep = ms => new Promise(done => setTimeout(done, ms));
+/** How long Chromium gets to quit. */
+const QUIT_MS = 30000;
 
 async function startPageServer() {
   const server = createServer((request, response) => {
@@ -72,8 +74,8 @@ function nativeHost(userDataDir, root) {
 }
 
 // attachWorker: false leaves the service worker alone, as DevTools attached to it stops Chrome from stopping and
-// restarting it normally. Its console is then not read, so of its errors the run has only those that it reported
-// (error.list), and none that it did not catch.
+// restarting it normally. Its console is then not read. The run has the worker's errors from Chrome's own list of them
+// instead (listedByChrome), and what the worker logs while Chromium quits is not read.
 // keepWelcome: true leaves the Getting started page open, which a fresh install opens; ctx.welcome is that page.
 // args: more switches for Chromium. plain: true hides its bars about switches and about being automated.
 // locale: the language whose messages `extensionDir` has as its default ones, for ctx.locale.
@@ -92,6 +94,12 @@ export async function launch({
   // Chromium's default place in the temporary home, so `context-tree setup --browser chromium` registers with it.
   const userDataDir = join(root, "home", ".config", "chromium");
   mkdirSync(userDataDir, {recursive: true});
+  // Developer mode from the start: only then does Chrome keep its own list of an extension's errors.
+  if (!attachWorker) {
+    mkdirSync(join(userDataDir, "Default"));
+    const preferences = {extensions: {ui: {developer_mode: true}}};
+    writeFileSync(join(userDataDir, "Default", "Preferences"), JSON.stringify(preferences));
+  }
   const host = nativeHost(userDataDir, root);
   const start = ({fromStart = false, flags = []} = {}) =>
     puppeteer.launch({
@@ -125,6 +133,7 @@ export async function launch({
   const expectedErrors = [];
   const reports = workerReports(consoleErrors);
   const steps = [];
+  let quitting = null;
   let shotIndex = 0;
   mkdirSync(outDir, {recursive: true});
 
@@ -179,6 +188,42 @@ export async function launch({
     for (const target of browser.targets()) watchTarget(target);
   };
   watchTargets();
+
+  // For a worker that DevTools is not attached to: the lines of its errors that Chrome has listed since the last call.
+  // Chrome keeps that list, the one behind "Errors" on chrome://extensions, for as long as it runs, also over a stop of
+  // the worker, and with it what the worker did not catch. The page that is asked for it is a hidden target of DevTools:
+  // no tab, so no scenario sees it among its tabs, windows or closed tabs.
+  let extensionsPage = null;
+  let listed = new Map();
+  const listedByChrome = async () => {
+    if (!extensionsPage) {
+      const devtools = await browser.target().createCDPSession();
+      const {targetId} = await devtools.send("Target.createTarget", {url: "chrome://extensions", hidden: true});
+      const target = await browser.waitForTarget(found => found._targetId === targetId, {timeout: 10000});
+      extensionsPage = await target.asPage();
+      await extensionsPage.waitForFunction(() => Boolean(globalThis.chrome?.developerPrivate));
+    }
+    const read = () =>
+      extensionsPage.evaluate(
+        async id => (await globalThis.chrome.developerPrivate.getExtensionInfo(id)).runtimeErrors,
+        EXTENSION_ID,
+      );
+    // An error reaches the list a moment after the worker logged it, so two looks have to agree.
+    let entries = await read();
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await sleep(50);
+      const again = await read();
+      const isSame = JSON.stringify(again) === JSON.stringify(entries);
+      entries = again;
+      if (isSame) break;
+    }
+    return listedLines(entries, listed);
+  };
+  // The next browser has a list of its own.
+  const forgetListed = () => {
+    extensionsPage = null;
+    listed = new Map();
+  };
 
   let worker = null;
   if (attachWorker) {
@@ -258,11 +303,13 @@ export async function launch({
 
     /**
      * Adds to consoleErrors what the worker reported and the console did not show, and returns the worker's list. The
-     * list is in the worker's memory, so the run reads it at its end, and right before it stops a worker.
+     * list is in the worker's memory, so the run reads it at its end, and right before it stops a worker. Without
+     * DevTools on the worker, what Chrome has listed of the worker's errors is added first, in the place of the console.
      */
     async addReportedErrors(options) {
       const reported = await session.reportedErrors(options);
       await session.flushConsoleErrors();
+      if (!attachWorker) consoleErrors.push(...(await listedByChrome()));
       reports.add(reported);
       return reported;
     },
@@ -441,6 +488,7 @@ export async function launch({
         writeFileSync(file, JSON.stringify(preferences));
       } else await browser.close();
       open.clear();
+      forgetListed();
       browser = await start(restore ? {fromStart: true, flags: ["--restore-last-session"]} : {});
       session.browser = browser;
       watchTargets();
@@ -465,6 +513,30 @@ export async function launch({
       });
       await page.bringToFront();
       await sleep(200);
+    },
+
+    /**
+     * Quits Chromium and waits until it is gone: as the harness does at the end of every run, by DevTools, or with
+     * `menu` as a user does, by Exit in Chromium's menu. Adds to consoleErrors what the worker reported until then,
+     * and returns its list. What the pages and the worker log while Chromium quits is recorded too, the worker's only
+     * with DevTools on it. Nothing can be asked of the browser afterwards; a second call returns the same list.
+     */
+    async quit({menu = false} = {}) {
+      quitting ??= (async () => {
+        const reported = await session.addReportedErrors();
+        const child = browser.process();
+        const gone = new Promise(done => child.once("exit", () => done(true)));
+        if (menu) {
+          session.xkey("alt+f");
+          await sleep(500);
+          session.xkey("x");
+        } else await browser.close();
+        if (!(await Promise.race([gone, sleep(QUIT_MS)]))) throw new Error("Chromium did not quit.");
+        // What Chromium sent before it went is still on its way to the listeners.
+        await sleep(300);
+        return reported;
+      })();
+      return quitting;
     },
 
     async close() {

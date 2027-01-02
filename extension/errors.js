@@ -238,8 +238,9 @@ function isRefusal(error) {
 }
 
 // What Firefox and Chrome answer when a tab, a window, a group, a container or a closed tab's entry is gone, when no page
-// listens, or when the user is dragging a tab. Such a call can fail at any moment, and the background goes on. Any other
-// message is reported. tests/test_background_errors.js has the place of each in the browsers' code.
+// listens, when the user is dragging a tab, or when Chrome is quitting, which it answers to every call. Such a call can
+// fail at any moment, and the background goes on. Any other message is reported. tests/test_background_errors.js has the
+// place of each in the browsers' code.
 const GONE_ERRORS = [
   /^Invalid tab ID: -?\d+$/,
   /^Invalid window ID: -?\d+$/,
@@ -251,6 +252,7 @@ const GONE_ERRORS = [
   /^No (tab|window) with id: -?\d+\.$/,
   /^Tabs cannot be edited right now \(user may be dragging a tab\)\.$/,
   /^Invalid session id: "[^"]*"\.$/,
+  /^The browser is shutting down\.$/,
 ];
 
 // Also our own word for a window that closed while a save compared it (isCurrentWindow, captureChange).
