@@ -225,7 +225,9 @@ function simulateAction(operation, state, selectable) {
 // snapshots of every context they name, and for each step its exact tabs and the trees before and after it.
 // `selectable` limits the tabs a step may name or take, such as to those a local client can read. A context that the batch
 // creates is there from its `create` on, which comes with the id that the context gets.
-async function actionSteps(normalized, state = {}, selectable = () => true) {
+async function actionSteps(normalized, given = {}, selectable = () => true) {
+  // By the ID of a context, which can be any text (ownById).
+  const state = ownById(given);
   for (const operation of normalized) {
     if (operation.type === "create") {
       const {contextId: id, name} = operation;
@@ -468,7 +470,7 @@ async function createSavedContext({contextId, name, note}) {
 async function applyActionStep(step, lost = () => {}, dropped = () => {}, landed = new Map()) {
   const operation = step.operation;
   if (operation.type === "create") return createSavedContext(operation);
-  const current = {};
+  const current = ownById();
   for (const expected of step.before) {
     current[expected.id] = await actionContext(expected.id);
     const {tabs} = current[expected.id];

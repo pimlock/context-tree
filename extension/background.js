@@ -280,8 +280,9 @@ async function removeTabs(tabIds, windowId, {turn, closesWindow = false} = {}) {
   answer.unanswered.closed.then(settled, settled);
 }
 
+// ID -> what is remembered of its use, without a prototype: a context can have any text as its ID (ownById).
 async function usageFor(key) {
-  return (await browser.storage.local.get(key))[key] ?? {};
+  return ownById((await browser.storage.local.get(key))[key]);
 }
 
 async function rememberContextUse(contextId, time) {
@@ -1199,7 +1200,7 @@ async function closeUnusedSpare(windowId) {
 async function forgetContexts(removed) {
   const usage = await usageFor(CONTEXT_USAGE_KEY);
   for (const {id} of removed) delete usage[id];
-  await storeContexts({removed: removed.map(({id}) => id), others: {[CONTEXT_USAGE_KEY]: usage}});
+  await storeContexts({removed: removed.map(({id}) => id), others: {[CONTEXT_USAGE_KEY]: {...usage}}});
   for (const context of removed) Drafts.forgetContext(context);
   await forgetEmptiedContexts(item => removed.some(({id}) => id === item.contextId));
 }

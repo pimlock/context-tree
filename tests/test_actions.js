@@ -8,21 +8,34 @@ const {connectHost} = require("./helpers/native");
 
 const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write: true};
 
-function harness({live = [], sourceTabs, destinationTabs, initialTime = Date.now(), sortsStoredKeys = false} = {}) {
+function harness({
+  live = [],
+  sourceTabs,
+  destinationTabs,
+  initialTime = Date.now(),
+  sortsStoredKeys = false,
+  // The IDs of the two contexts.
+  ids = {source: "source", destination: "destination"},
+} = {}) {
   const clock = createClock(initialTime);
+  const contexts = {};
+  // As keys of their own, also for an ID such as "__proto__".
+  for (const context of [
+    {
+      id: ids.source,
+      name: "Hosting and previews",
+      tabs: sourceTabs ?? [tab("parent", null, {note: "Keep me"}), tab("child", "parent")],
+    },
+    {id: ids.destination, name: "Documentation", tabs: destinationTabs ?? [tab("docs")]},
+  ]) {
+    Object.defineProperty(contexts, context.id, {value: context, enumerable: true, writable: true, configurable: true});
+  }
   const firefox = createFirefox({
     sortsStoredKeys,
     clock,
     live,
     storage: {"bridge.v1": {enabled: false}},
-    contexts: {
-      source: {
-        id: "source",
-        name: "Hosting and previews",
-        tabs: sourceTabs ?? [tab("parent", null, {note: "Keep me"}), tab("child", "parent")],
-      },
-      destination: {id: "destination", name: "Documentation", tabs: destinationTabs ?? [tab("docs")]},
-    },
+    contexts,
   });
   const {storage, windows, tabs, fault} = firefox;
   let remainingWrites = Infinity;
@@ -1431,4 +1444,48 @@ test("tab notes read and write through the open window or the parked context", a
 test("contextTabTree rejects a request with neither a context ID nor a window ID", async () => {
   const h = harness();
   await assert.rejects(vm.runInContext("contextTabTree({windowId: null})", h.sandbox), /context ID or a window ID/);
+});
+
+test("a batch plans and runs in contexts whose IDs are names that every object has", async () => {
+  const names = Object.getOwnPropertyNames(Object.prototype);
+  const saved = (h, id) => Object.getOwnPropertyDescriptor(savedContexts(h.storage), id).value;
+  for (const [index, source] of names.entries()) {
+    const destination = names[(index + 1) % names.length];
+    for (const live of [[], [source], [source, destination]]) {
+      const what = `${source} to ${destination}, open: ${live}`;
+      const h = await tool({live, ids: {source, destination}});
+      // A note, a move of the whole branch, a new context that gets a tab back, and a close.
+      const id = await h.prepare([
+        {type: "note", context: "Hosting and previews", note: "Written by a tool"},
+        {type: "move", source: "Hosting and previews", destination: "Documentation", all: true},
+        {type: "create", name: "Made here"},
+        {type: "move", source: "Documentation", destination: "Made here", tabIds: ["docs"]},
+        {type: "close", context: "Documentation", tabIds: ["child"]},
+      ]);
+      const record = h.record(id);
+      assert.deepEqual(
+        record.steps
+          .flatMap(({operation}) => [operation.contextId, operation.destinationId])
+          .filter(one => names.includes(one)),
+        [source, source, destination, destination, destination],
+        what,
+      );
+      const result = await h.approve(id);
+      assert.equal(result.result?.state, "succeeded", `${what}: ${JSON.stringify(result)}`);
+      await h.background.idle();
+      assert.deepEqual([saved(h, source).note, saved(h, source).tabs], ["Written by a tool", []], what);
+      assert.deepEqual(
+        saved(h, destination).tabs.map(node => [node.id, node.parentId, node.note]),
+        [["parent", null, "Keep me"]],
+        what,
+      );
+      const made = Object.values(savedContexts(h.storage)).find(item => item.name === "Made here");
+      assert.deepEqual(
+        made.tabs.map(node => node.id),
+        ["docs"],
+        what,
+      );
+      assert.deepEqual(Object.keys(savedContexts(h.storage)), [source, destination, made.id], what);
+    }
+  }
 });

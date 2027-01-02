@@ -5,11 +5,16 @@
 
 const ARCHIVE_KEY = "archivedContexts.v1";
 
+// ID -> context, without a prototype: a read by ID finds only a context that is archived (ownById).
 async function archivedContexts() {
   // The move from an earlier version's storage repairs old trees here too.
   await contextsLoaded();
-  return (await browser.storage.local.get(ARCHIVE_KEY))[ARCHIVE_KEY] ?? {};
+  return ownById((await browser.storage.local.get(ARCHIVE_KEY))[ARCHIVE_KEY]);
 }
+
+// Whether the ID is a name of what every object has, such as "constructor". Firefox gives back no key of a stored object
+// with such a name (163), so the archive, which is one object by ID, can't hold a context under it.
+const isInheritedName = id => id in Object.prototype;
 
 function archivedById(items, id) {
   invariant(Object.hasOwn(items, id), "archivedContextNotFound");
@@ -93,6 +98,8 @@ async function archiveContext({contextId, windowId, note, ...agreed}, turn) {
   // that kept contexts elsewhere, that one stays archived under new IDs.
   const {archivedAt: _, ...kept} = archived[contextId] ?? {};
   const other = archived[contextId] && !sameContent(kept, context) && contextCopy(archived[contextId], kept.name);
+  // Under another ID if the archive can't hold its own.
+  const going = isInheritedName(contextId) ? {...context, id: crypto.randomUUID()} : context;
   // One write, so that the context is never in both places or in neither.
   await storeContexts({
     removed: [contextId],
@@ -100,24 +107,28 @@ async function archiveContext({contextId, windowId, note, ...agreed}, turn) {
       [ARCHIVE_KEY]: {
         ...archived,
         ...(other && {[other.id]: other}),
-        [contextId]: {...context, archivedAt: Date.now()},
+        [going.id]: {...going, archivedAt: Date.now()},
       },
-      [CONTEXT_USAGE_KEY]: usage,
+      [CONTEXT_USAGE_KEY]: {...usage},
     },
   });
-  return {id: contextId, name: context.name, tabs: context.tabs.length};
+  return {id: going.id, name: context.name, tabs: context.tabs.length};
 }
 
+// The archive is not the store's, so nothing has made its contexts sound: an entry that is no context is not listed, one
+// without a name is listed under the name that the store gives such a context, and what is no tab is left out. All of
+// it stays stored.
 /** @returns {Promise<ArchiveRow[]>} */
 async function listArchive() {
   return Object.values(await archivedContexts())
+    .filter(isContext)
     .sort((a, b) => b.archivedAt - a.archivedAt)
     .map(({id, name, note, archivedAt, tabs}) => ({
       id,
-      name,
+      name: typeof name === "string" ? name : namelessName(),
       note: note ?? "",
       archivedAt,
-      tabs: tabs.map(tab => ({
+      tabs: tabs.filter(isTab).map(tab => ({
         id: tab.id,
         parentId: tab.parentId ?? null,
         title: tab.label || tab.title || tab.url,
@@ -154,7 +165,12 @@ function freeName(items, name) {
 /** @param {MethodParams<"archive.restore">} params */
 async function restoreArchived({contextId, open}) {
   const [items, archived] = await Promise.all([contexts(), archivedContexts()]);
-  const {archivedAt: _, ...context} = archivedById(archived, contextId);
+  const {archivedAt: _, ...entry} = archivedById(archived, contextId);
+  // As the store keeps a context: without what is no tab, and under a name. One that would lose something worth keeping
+  // by that is refused as it is, like an entry that is no context, and stays archived.
+  const {kept, isCut} = keptOf(entry);
+  const context = typeof kept.name === "string" ? kept : {...kept, name: namelessName()};
+  checkStorable(isCut ? entry : context);
   // An ID is in one place only. Should a context be saved under this one, as after going back to a version that kept
   // contexts elsewhere, that one stays as it is, with its windows: the archived one is restored under new IDs, or, if the
   // two are the same, only leaves the archive.
@@ -170,7 +186,7 @@ async function restoreArchived({contextId, open}) {
   const restored = isSaved ? saved : saved ? contextCopy(context, name) : {...context, name};
   keepLeftTabs(restored.id, restored.tabs);
   delete archived[contextId];
-  await storeContexts({saved: isSaved ? [] : [restored], others: {[ARCHIVE_KEY]: archived}});
+  await storeContexts({saved: isSaved ? [] : [restored], others: {[ARCHIVE_KEY]: {...archived}}});
   await rememberContextUse(restored.id, Date.now());
   if (open === true) await reopenContext(restored, await openWindows());
   return {id: restored.id, name: restored.name};
@@ -181,7 +197,7 @@ async function deleteArchived({contextId}) {
   const archived = await archivedContexts();
   archivedById(archived, contextId);
   delete archived[contextId];
-  await browser.storage.local.set({[ARCHIVE_KEY]: archived});
+  await browser.storage.local.set({[ARCHIVE_KEY]: {...archived}});
   return {id: contextId};
 }
 
@@ -189,7 +205,7 @@ async function deleteArchived({contextId}) {
 /** @param {MethodParams<"archive.tab.open">} params */
 async function openArchivedTab({contextId, tabId, windowId}) {
   const context = archivedById(await archivedContexts(), contextId);
-  const node = context.tabs.find(tab => tab.id === tabId);
+  const node = context.tabs.find(tab => tab?.id === tabId);
   invariant(node, "tabMissing");
   await createInContainer({
     windowId,

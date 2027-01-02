@@ -392,7 +392,7 @@ async function saveOpenContexts(windowIds) {
   }
   if (!bound.length) return false;
   const stored = await contexts();
-  const items = {...stored};
+  const items = ownById(stored);
   const live = [];
   let empty = false;
   for (const {windowId, contextId} of bound) {
