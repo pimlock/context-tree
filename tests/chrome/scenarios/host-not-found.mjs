@@ -50,6 +50,10 @@ export default async function hostNotFound(ctx) {
     const help = await ctx.text(settings, "#bridge-help");
     log(name, {commands, message, help});
     assert.deepEqual(commands, [SCRIPT, SETUP]);
+    // The help names the button below the commands as the button is labelled.
+    const button = await ctx.text(settings, "#bridge-connect");
+    const text = await ctx.text(settings, "#bridge-help-text");
+    assert.ok(button && text.includes(`“${button}”`), text);
     assert.ok(message.includes(`\`${SETUP}\``) && message.includes(`\`${DOCTOR}\``), message);
     assert.match(message, /^Chrome could not find a Context Tree host for this extension\./);
     assert.doesNotMatch(message, /not installed/, "the message is there once");

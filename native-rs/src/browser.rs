@@ -37,6 +37,13 @@ impl Browser {
         }
     }
 
+    /// The browser that `name` gives this name.
+    pub fn named(name: &str) -> Option<Browser> {
+        [Browser::Firefox, Browser::Chrome, Browser::Chromium]
+            .into_iter()
+            .find(|browser| browser.name() == name)
+    }
+
     /// What `setup` and `doctor` need after them for this browser.
     pub fn flag(self) -> &'static str {
         match self {

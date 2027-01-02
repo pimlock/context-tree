@@ -41,6 +41,12 @@ CONNECT_SWITCH = (
 CONNECT_AGAIN = f"press “{MESSAGES['bridgeTryAgain']['message']}” below it if it is already on"
 # The same switch, for a browser in another language. tests/test_host_commands.js checks it against the page.
 CONNECT_PLACE = "If Settings is in another language, the switch is the first one on its sixth page."
+# Where a command sends the user while no host runs. No command knows the browser then, and `doctor` checks Firefox
+# unless it is told another.
+DOCTOR_HINT = (
+    "If it still fails, run `context-tree doctor`. "
+    "For Google Chrome or Chromium, add `--browser chrome` or `--browser chromium`."
+)
 FRAME = struct.Struct("=I")
 WAIT = 10
 NOW_MS = 1_765_800_000_000
