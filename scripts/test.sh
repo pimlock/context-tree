@@ -101,8 +101,10 @@ run_e2e() {
 
 run_e2e_all() {
   echo "==> Every end-to-end scenario in real Firefox in a Linux container (tests/e2e/scenarios)"
-  # Two at a time. A scenario that did not pass runs once more, and the list at the end names it either way.
-  node tests/e2e/vm.mjs run --all --jobs 2 --retry 1 ${GITHUB_STEP_SUMMARY:+--summary "$GITHUB_STEP_SUMMARY"}
+  # As many at a time as the harness allows. A scenario that did not pass runs once more, and the list at the end names
+  # it either way.
+  node tests/e2e/vm.mjs run --all --jobs "${CT_MAX_FIREFOXES:-2}" --retry 1 \
+    ${GITHUB_STEP_SUMMARY:+--summary "$GITHUB_STEP_SUMMARY"}
 }
 
 run_desktop() {

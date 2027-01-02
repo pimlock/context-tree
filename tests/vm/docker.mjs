@@ -12,8 +12,11 @@ import {promisify} from "node:util";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const VM_PROFILE = "ct-test";
-/** The most scenario runs with a browser at once, and the most desktop sessions, over all checkouts. */
-export const MAX_FIREFOXES = 2;
+/**
+ * The most scenario runs with a browser at once, and the most desktop sessions, over all checkouts: two, which is what
+ * the VM's memory is for. A machine that runs nothing else says how many it allows, as the runner of e2e.yml does.
+ */
+export const MAX_FIREFOXES = Number.parseInt(process.env.CT_MAX_FIREFOXES, 10) || 2;
 /**
  * The most memory, in MB, of a container with one browser, and of a desktop session. A run needs up to 1.3 GB and a session
  * about 1 GB, so what takes more has gone wrong. With these, two runs and a session fit into the VM's 12 GB, and what goes
