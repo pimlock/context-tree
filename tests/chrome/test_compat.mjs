@@ -8,12 +8,55 @@ import {chromeErrors, shimErrors} from "../../chrome/build.mjs";
 const ROOT = join(import.meta.dirname, "..", "..");
 const COMPAT = readFileSync(join(ROOT, "chrome", "compat.js"), "utf8");
 
+const ENGLISH = JSON.parse(readFileSync(join(ROOT, "extension/_locales/en/messages.json"), "utf8"));
+// errors.js as the Chrome build has it.
+const ERRORS = chromeErrors(readFileSync(join(ROOT, "extension", "errors.js"), "utf8"), ENGLISH);
+// What Chrome answers every call with once it is quitting.
+const QUITTING = "The browser is shutting down.";
+
 const event = () => ({addListener() {}, removeListener() {}, hasListener: () => false});
 
 function loadCompat(chrome, globals = {}) {
   const context = vm.createContext({chrome, ...globals});
   vm.runInContext(COMPAT, context);
   return vm.runInContext("browser", context);
+}
+
+// Loads compat.js and then errors.js, as the service worker does. `reports()` has what the worker reported as an error
+// that it did not expect, as error.list answers it: "where: error".
+function loadWorker(chrome, globals = {}) {
+  class ServiceWorkerGlobalScope {}
+  const context = vm.createContext({
+    chrome,
+    ServiceWorkerGlobalScope,
+    console: {error() {}, warn() {}},
+    setTimeout,
+    clearTimeout,
+    ...globals,
+  });
+  context.self = Object.create(ServiceWorkerGlobalScope.prototype);
+  vm.runInContext(COMPAT, context);
+  vm.runInContext(ERRORS, context);
+  return {
+    context,
+    browser: vm.runInContext("browser", context),
+    reports: () => [...vm.runInContext("reportedErrors.map(({where, error}) => where + ': ' + error)", context)],
+  };
+}
+
+// Runs `work` and returns the messages of the promises that rejected during it without a catch.
+async function unhandledDuring(work) {
+  const unhandled = [];
+  const note = reason => unhandled.push(reason?.message ?? String(reason));
+  process.on("unhandledRejection", note);
+  try {
+    await work();
+    await new Promise(done => setImmediate(done));
+    await new Promise(done => setImmediate(done));
+  } finally {
+    process.off("unhandledRejection", note);
+  }
+  return unhandled;
 }
 
 function fakeChrome(overrides = {}) {
@@ -149,7 +192,9 @@ test("the worker knows whether the window of a closed tab is gone, also after Ch
 });
 
 // A window 1 that asks, and a window 2 in which Chrome reopens the tab of a window that is gone.
-function strayingChrome({fails = false} = {}) {
+// `fails`: Chrome refuses to move the tab. `closeFails`, `showFails`: the message with which it then refuses to close
+// the tab again, or to show the tab that window 2 showed before.
+function strayingChrome({fails = false, closeFails = null, showFails = null} = {}) {
   const tabs = [
     {id: 11, windowId: 1, active: true},
     {id: 21, windowId: 2, active: true},
@@ -198,8 +243,12 @@ function strayingChrome({fails = false} = {}) {
           {windowId},
         );
       },
-      update: async id => show(tabs.find(tab => tab.id === id)),
+      update: async id => {
+        if (showFails && id === 21) throw new Error(showFails);
+        return show(tabs.find(tab => tab.id === id));
+      },
       remove: async id => {
+        if (closeFails) throw new Error(closeFails);
         const [{windowId}] = tabs.splice(
           tabs.findIndex(tab => tab.id === id),
           1,
@@ -209,11 +258,8 @@ function strayingChrome({fails = false} = {}) {
       },
     },
   });
-  class ServiceWorkerGlobalScope {}
-  const context = vm.createContext({chrome, ServiceWorkerGlobalScope});
-  context.self = Object.create(ServiceWorkerGlobalScope.prototype);
-  vm.runInContext(COMPAT, context);
-  return {browser: vm.runInContext("browser", context), tabs, restored: () => restored};
+  const {browser, reports} = loadWorker(chrome);
+  return {browser, reports, tabs, restored: () => restored};
 }
 
 test("a tab that Chrome reopens in another window is brought to the one that asked", async () => {
@@ -235,6 +281,40 @@ test("a tab that can't be brought is closed again, and stays one whose window is
   );
   const [{tab}] = await browser.sessions.getRecentlyClosed();
   assert.deepEqual([tab.sessionId, tab.windowId, tab.windowIsGone], ["6", 0, true], "not a tab of window 2");
+});
+
+test("a reopened tab that can be neither brought nor closed again is reported, unless it is gone", async () => {
+  const cannot = "Tabs cannot be edited right now (user may be dragging a tab).";
+  const other = "Chrome failed in another way";
+  for (const [closeFails, reported] of [
+    ["No tab with id: 100.", []],
+    [QUITTING, []],
+    [other, [`compat.js: close a tab reopened in another window: Error: ${other}`]],
+  ]) {
+    const {browser, reports, tabs} = strayingChrome({fails: true, closeFails});
+    await browser.sessions.getRecentlyClosed();
+    const unhandled = await unhandledDuring(() =>
+      assert.rejects(browser.sessions.restore("5", 1), {message: cannot}, "the caller gets the first failure"),
+    );
+    assert.deepEqual([reports(), unhandled], [reported, []], closeFails);
+    assert.equal(tabs.length, 3, "the tab is still open");
+  }
+});
+
+test("the tab that the other window showed is shown again, and a failure of that alone is reported", async () => {
+  for (const [showFails, reported] of [
+    ["No tab with id: 21.", []],
+    [
+      "Chrome failed in another way",
+      ["compat.js: show the tab that the other window showed: Error: Chrome failed in another way"],
+    ],
+  ]) {
+    const {browser, reports} = strayingChrome({showFails});
+    await browser.sessions.getRecentlyClosed();
+    const {tab} = await browser.sessions.restore("5", 1);
+    assert.deepEqual([tab.id, tab.windowId], [100, 1], "the tab is back all the same");
+    assert.deepEqual(reports(), reported, showFails);
+  }
 });
 
 test("a window that takes no tabs reopens none", async () => {
@@ -275,17 +355,125 @@ test("what the shim refuses on purpose is a refusal for the worker, with a code 
   }
 });
 
+// The places where the Chrome build's own worker scripts still go on after any error at all, each with the reason, as
+// tests/test_background_errors.js has them for the background's scripts.
+const SWALLOWS = {
+  "session-copy.js": [
+    ["queue = result.catch(() => {});", "the queue goes on; whoever queued the task gets its failure"],
+  ],
+};
+
+test("compat.js and session-copy.js go on after any error only where the list above says why, and leave no promise without a catch", () => {
+  const found = [];
+  const floating = [];
+  for (const file of ["compat.js", "session-copy.js"]) {
+    const lines = readFileSync(join(ROOT, "chrome", file), "utf8").split("\n");
+    lines.forEach((line, index) => {
+      // A promise that nobody waits for is started with `void`, and ends with its catch on the same line.
+      if (/(^|[\s(])void /.test(line) && !/^\s*\/\//.test(line) && !/\.catch\(\w/.test(line)) {
+        floating.push(`${file}: ${line.trim()}`);
+      }
+      const isNameless = /\bcatch\s*\{/.test(line);
+      if (!isNameless && !/\.catch\(\s*\(\)\s*=>/.test(line)) return;
+      found.push(`${file}: ${(isNameless ? lines[index + 1] : line).trim()}`);
+    });
+  }
+  const allowed = Object.entries(SWALLOWS).flatMap(([file, entries]) => entries.map(([text]) => `${file}: ${text}`));
+  assert.deepEqual(found, allowed, "Catch with unlessGone(where), or add the place to SWALLOWS with its reason.");
+  assert.deepEqual(floating, [], "Give the promise a catch with unlessGone(where).");
+});
+
 // A new one is either a refusal, which gets a code, or a failure of Chrome's, which is passed on as it is.
 test("the shim makes no other error of its own than Firefox's message for the same thing", () => {
-  const made = [...COMPAT.matchAll(/new \w*Error\((.*?)\)[;,)]/g)].map(([, text]) => text.replace(/\$\{id\}/, "N"));
+  const made = [...COMPAT.matchAll(/new \w*Error\((.*?)\)[;,)]/g)].map(([, text]) => text);
   assert.deepEqual(made, [
     "REFUSALS[code]",
     // What the listener on the other side rejected with.
     "reply[ERROR_MARKER]",
-    // GONE_ERRORS in errors.js has both.
-    "`Invalid window ID: N`",
-    "`Invalid tab ID: N`",
+    // Firefox's message in the place of Chrome's for the same thing (asFirefox).
+    "firefoxText",
   ]);
+  const replaced = [...COMPAT.matchAll(/asFirefox\(`(.*?)`, `(.*?)`\)/g)].map(([, ...texts]) =>
+    texts.map(text => text.replace(/\$\{id\}/, "N")),
+  );
+  assert.deepEqual(replaced, [
+    ["No window with id: N.", "Invalid window ID: N"],
+    ["No tab with id: N.", "Invalid tab ID: N"],
+  ]);
+  // GONE_ERRORS in errors.js has all four.
+  const {context} = loadWorker(
+    fakeChrome({sessions: {getRecentlyClosed: async () => []}, commands: {onCommand: event()}}),
+  );
+  context.messages = replaced.flat().map(text => text.replace(/N(\.?)$/, "12$1"));
+  assert.deepEqual([...vm.runInContext("messages.filter(message => !isGoneError({message}))", context)], []);
+});
+
+test("a value of a window or tab that is gone fails with Firefox's message, and any other failure stays Chrome's", async () => {
+  for (const [kind, call] of [
+    ["window", browser => browser.sessions.getWindowValue(7, "context")],
+    ["window", browser => browser.sessions.setWindowValue(7, "context", "one")],
+    ["window", browser => browser.sessions.removeWindowValue(7, "context")],
+    ["tab", browser => browser.sessions.getTabValue(7, "node")],
+    ["tab", browser => browser.sessions.setTabValue(7, "node", {})],
+    ["tab", browser => browser.sessions.removeTabValue(7, "node")],
+  ]) {
+    const answers = async message => {
+      const get = async () => {
+        throw new Error(message);
+      };
+      const chrome = fakeChrome();
+      Object.assign(kind === "window" ? chrome.windows : chrome.tabs, {get});
+      return call(loadCompat(chrome)).then(
+        () => assert.fail("it went through"),
+        error => error.message,
+      );
+    };
+    const [gone, firefox] =
+      kind === "window"
+        ? ["No window with id: 7.", "Invalid window ID: 7"]
+        : ["No tab with id: 7.", "Invalid tab ID: 7"];
+    assert.equal(await answers(gone), firefox);
+    assert.equal(await answers(QUITTING), QUITTING);
+    assert.equal(await answers("No window with id: 8."), "No window with id: 8.", "another one than was asked for");
+    assert.equal(await answers("Chrome failed in another way"), "Chrome failed in another way");
+  }
+});
+
+// A worker whose windows and tabs close while Chrome answers every call about storage and closed tabs with `message`.
+async function closesWhile(message) {
+  const removed = [];
+  const fails = async () => {
+    throw new Error(message);
+  };
+  const onRemoved = {addListener: listener => removed.push(listener)};
+  const chrome = fakeChrome({
+    commands: {getAll: async () => [], onCommand: event()},
+    windows: {onRemoved, getAll: fails},
+    sessions: {getRecentlyClosed: fails},
+    storage: {onChanged: event(), session: {get: fails, set: fails, remove: fails}},
+  });
+  chrome.tabs.onRemoved = onRemoved;
+  let worker;
+  const unhandled = await unhandledDuring(async () => {
+    worker = loadWorker(chrome);
+    // The tab and then its window: both kinds of listener get both events here, each with the ID as its first argument.
+    for (const listener of removed) listener(5, {windowId: 1, isWindowClosing: true});
+    await settled();
+  });
+  return {reports: [...new Set(worker.reports())].sort(), unhandled};
+}
+
+test("as Chrome quits, its closing windows and tabs leave no rejection without a catch, and no report (#571)", async () => {
+  assert.deepEqual(await closesWhile(QUITTING), {reports: [], unhandled: []});
+  // The same places when Chrome fails in another way: each is reported, and none is left without a catch.
+  assert.deepEqual(await closesWhile("QUOTA_BYTES quota exceeded"), {
+    reports: [
+      "compat.js: forget the values of a closed tab: Error: QUOTA_BYTES quota exceeded",
+      "compat.js: forget the values of a closed window: Error: QUOTA_BYTES quota exceeded",
+      "compat.js: note closed tabs: Error: QUOTA_BYTES quota exceeded",
+    ],
+    unhandled: [],
+  });
 });
 
 test("recently closed asks Chrome for at most its own limit of entries", async () => {
@@ -386,6 +574,72 @@ test("a copy that Chrome does not move is closed again", async () => {
   assert.equal(tabs.strip.length, 2);
 });
 
+test("a copy that can be neither moved nor closed again is reported, unless it is gone", async () => {
+  for (const [closeFails, reported] of [
+    ["No tab with id: 3.", []],
+    [
+      "Chrome failed in another way",
+      ["compat.js: close a copy that could not be placed: Error: Chrome failed in another way"],
+    ],
+  ]) {
+    const tabs = fakeTabs({name: "a", active: true}, {name: "b"});
+    tabs.api.move = async () => {
+      throw new Error("Tabs cannot be edited right now (user may be dragging a tab).");
+    };
+    tabs.api.remove = async () => {
+      throw new Error(closeFails);
+    };
+    const chrome = fakeChrome({
+      tabs: tabs.api,
+      commands: {onCommand: event()},
+      sessions: {getRecentlyClosed: async () => []},
+    });
+    const {browser, reports} = loadWorker(chrome);
+    await assert.rejects(browser.tabs.duplicate(1, {active: true, index: 2}), /cannot be edited/);
+    assert.deepEqual(reports(), reported, closeFails);
+  }
+});
+
+test("a tab that Chrome does not unload is left out as in Firefox, and only another failure is reported", async () => {
+  const asked = [];
+  const answers = {
+    2: "Cannot discard tab with id: 2.",
+    3: "No tab with id: 3.",
+    4: "Chrome failed in another way",
+    // The message of another tab than the one that was asked for is no answer about this one.
+    5: "Cannot discard tab with id: 2.",
+  };
+  const chrome = fakeChrome({commands: {onCommand: event()}, sessions: {getRecentlyClosed: async () => []}});
+  chrome.tabs.discard = async id => {
+    asked.push(id);
+    if (answers[id]) throw new Error(answers[id]);
+    return {id, discarded: true};
+  };
+  const {browser, reports} = loadWorker(chrome);
+  await browser.tabs.discard([1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(asked, [1, 2, 3, 4, 5, 6], "a tab that fails does not keep the others from being unloaded");
+  assert.deepEqual(reports(), [
+    "compat.js: tabs.discard: Error: Chrome failed in another way",
+    "compat.js: tabs.discard: Error: Cannot discard tab with id: 2.",
+  ]);
+  await browser.tabs.discard(2);
+  assert.equal(reports().length, 2);
+});
+
+test("a page that can't learn its window says so in its console, with no rejection left without a catch", async () => {
+  const lines = [];
+  const chrome = fakeChrome();
+  chrome.windows.getCurrent = async () => {
+    throw new Error(QUITTING);
+  };
+  const unhandled = await unhandledDuring(async () => {
+    loadCompat(chrome, {console: {error: (...args) => lines.push(args.map(String).join(" "))}});
+  });
+  assert.deepEqual(unhandled, []);
+  // A page has no errors.js, so nothing there tells Chrome's answers apart.
+  assert.deepEqual(lines, [`Context Tree: compat.js: the page's window: Error: ${QUITTING}`]);
+});
+
 test("a new-tab page has no opener, also after the user goes to a page there; a link's tab keeps its own", async () => {
   let created;
   let list = [];
@@ -448,28 +702,21 @@ test("commands keep the Firefox names the pages look up", async () => {
   assert.deepEqual(names, ["_execute_browser_action", "_execute_sidebar_action", "open-command-palette"]);
 });
 
-// Loads compat.js as the service worker does and returns the Toggle sidebar command listener, the record it keeps and
-// the errors and warnings it logs.
+// Loads compat.js and errors.js as the service worker does and returns the Toggle sidebar command listener, the record
+// it keeps, what it reports and the warnings it logs.
 function loadWorkerCompat(sidePanelOpen) {
   let onCommand;
-  const errors = [];
   const warnings = [];
   const chrome = fakeChrome({
     commands: {getAll: async () => [], onCommand: {addListener: listener => (onCommand = listener)}},
+    sessions: {getRecentlyClosed: async () => []},
     sidePanel: {open: sidePanelOpen},
   });
-  class ServiceWorkerGlobalScope {}
-  const context = vm.createContext({
-    chrome,
-    ServiceWorkerGlobalScope,
-    console: {error: message => errors.push(message), warn: message => warnings.push(message)},
-  });
-  context.self = Object.create(ServiceWorkerGlobalScope.prototype);
-  vm.runInContext(COMPAT, context);
+  const {context, reports} = loadWorker(chrome, {console: {error() {}, warn: message => warnings.push(message)}});
   return {
     press: (command, tab) => onCommand(command, tab),
     pressed: context.contextTreeSidebarCommands,
-    errors,
+    reports,
     warnings,
   };
 }
@@ -490,7 +737,7 @@ test("the Toggle sidebar shortcut opens the side panel in the tab's window and r
   assert.deepEqual(plain(worker.pressed.map(({windowId, result}) => ({windowId, result}))), [
     {windowId: 7, result: "opened"},
   ]);
-  assert.deepEqual(worker.errors, []);
+  assert.deepEqual(worker.reports(), []);
 });
 
 test("a Toggle sidebar shortcut that opens no side panel says why", async () => {
@@ -504,11 +751,22 @@ test("a Toggle sidebar shortcut that opens no side panel says why", async () => 
     "failed: `sidePanel.open()` may only be called in response to a user gesture.",
     "no tab",
   ]);
-  // A failed open is a fault; a focused window without a tab, such as DevTools, is only a note.
-  assert.equal(worker.errors.length, 1);
-  assert.match(worker.errors[0], /did not open: `sidePanel.open\(\)` may only/);
+  // A failed open is a fault, which the worker reports; a focused window without a tab, such as DevTools, is only a note.
+  assert.deepEqual(worker.reports(), [
+    "compat.js: Toggle sidebar: the side panel did not open: Error: `sidePanel.open()` may only be called in response to a user gesture.",
+  ]);
   assert.equal(worker.warnings.length, 1);
   assert.match(worker.warnings[0], /has no tab/);
+});
+
+test("a Toggle sidebar shortcut for a window that has just closed is recorded, and not reported", async () => {
+  const worker = loadWorkerCompat(async () => {
+    throw new Error("No window with id: 7.");
+  });
+  worker.press("toggle-sidebar", {id: 5, windowId: 7});
+  await settled();
+  assert.deepEqual(plain(worker.pressed.map(entry => entry.result)), ["failed: No window with id: 7."]);
+  assert.deepEqual(worker.reports(), []);
 });
 
 test("the record of Toggle sidebar presses keeps only the last few", () => {

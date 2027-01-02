@@ -3,7 +3,8 @@
 // It gets a fresh profile with the Chrome build of extension/ loaded. This is what runs in the container of
 // `node tests/e2e/vm.mjs run --browser chrome`, whose image (tests/chrome/image) provides Chromium and a screen.
 // Throwing fails the run, and so does an error in the console of a page or of the service worker, or one that the
-// worker reported (error.list), that the scenario did not pass to ctx.expectErrors.
+// worker reported (error.list), that the scenario did not pass to ctx.expectErrors. The run ends by quitting Chromium,
+// and what is logged meanwhile counts too.
 import {cpSync, existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join, resolve} from "node:path";
@@ -54,8 +55,8 @@ const report = {
 };
 try {
   await scenario(ctx);
-  // What the worker reported, also if the console did not show it.
-  report.reportedErrors = await ctx.addReportedErrors();
+  // What the worker reported, also if the console did not show it, and then what is logged while Chromium quits.
+  report.reportedErrors = await ctx.quit();
   const {unexpected, missing} = compareErrors(ctx.consoleErrors, ctx.expectedErrors);
   if (unexpected.length) throw new Error(`Unexpected errors in the console:\n${unexpected.join("\n")}`);
   if (missing.length) throw new Error(`Expected errors that did not happen:\n${missing.join("\n")}`);

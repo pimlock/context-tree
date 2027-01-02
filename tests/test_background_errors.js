@@ -42,6 +42,9 @@ const GONE = [
   // kInvalidSessionIdError, chrome/browser/extensions/api/sessions/sessions_api.cc: sessions.restore for an entry that
   // Chrome no longer lists (missing_entry in RestoreLocalSession).
   'Invalid session id: "31".',
+  // ExtensionFunction::PreRunValidation, extensions/browser/extension_function.cc: what Chrome answers every call of an
+  // extension once it is quitting (ExtensionsBrowserClient::IsShuttingDown), instead of running the call.
+  "The browser is shutting down.",
 ];
 
 const OTHER = [
@@ -60,6 +63,9 @@ const OTHER = [
   "Session not found",
   "Invalid sessionId: abc.",
   "Tab no longer exists.",
+  "The browser is shutting down",
+  "Error: The browser is shutting down.",
+  "The browser is shutting down. Try again later.",
   "",
 ];
 
@@ -170,6 +176,52 @@ test("a tab that closes before its listener's job runs is not reported", async (
   await idle();
   await settle();
   assert.deepEqual((await request("error.list")).result, {total: 0, errors: []});
+});
+
+// What the worker did at sessions.onChanged as Chromium 156 quit, and had in its console with Chrome's answer (#571).
+const AT_QUIT = [
+  "sessions.onChanged: the approval screen",
+  "placeReopened: group arrived tabs",
+  "placeReopened: regroup reopened tabs",
+];
+
+// Fires sessions.onChanged while the browser answers every call about windows, tabs, sessions and groups with `message`,
+// as Chrome does with its own once it is quitting: its windows close one by one, and the worker still gets the events.
+async function reportsAfterSessionsChanged(message, expect = () => {}) {
+  const h = background();
+  const {firefox} = h;
+  // The record of a closed group, so that the check for reopened tabs asks for the open ones.
+  firefox.storage["closedGroups.v1"] = [{group: {id: 12, title: "Read"}, tabIds: ["gone"], open: false}];
+  await h.idle();
+  await settle();
+  expect(h);
+  const restore = [];
+  for (const name of ["windows", "tabs", "sessions", "tabGroups"]) {
+    const area = firefox.browser[name];
+    for (const [method, call] of Object.entries(area)) {
+      if (typeof call !== "function") continue;
+      restore.push(() => (area[method] = call));
+      area[method] = async () => {
+        throw new Error(message);
+      };
+    }
+  }
+  firefox.events.sessions.onChanged.fire();
+  await h.idle();
+  await settle();
+  for (const put of restore) put();
+  return [...h.run("reportedErrors.map(({where}) => where)")];
+}
+
+test("nothing is reported while Chrome quits, where the same calls are reported when they fail in another way", async () => {
+  assert.deepEqual(await reportsAfterSessionsChanged("The browser is shutting down."), []);
+  const other = "Chrome failed in another way";
+  const reported = await reportsAfterSessionsChanged(other, ({expectReports, allowReports}) => {
+    expectReports(...AT_QUIT.map(where => `${where}: Error: ${other}`));
+    // Whatever else the same job does.
+    allowReports(new RegExp(`: Error: ${other}$`));
+  });
+  for (const where of AT_QUIT) assert.ok(reported.includes(where), `${where} is not among ${reported.join(", ")}`);
 });
 
 test("a failure in a listener's job that is not about a closed tab is reported (tabs.onCreated)", async () => {

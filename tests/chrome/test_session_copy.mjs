@@ -91,7 +91,8 @@ test("while the browser runs, the same IDs tell windows with the same pages apar
   same(matched([first, second], [structuredClone(second), structuredClone(first)]), {1: 1, 2: 2});
 });
 
-// A browser that starts: `stored` is storage.local, and `windows` the windows that are open so far.
+// A browser that starts: `stored` is storage.local, and `windows` the windows that are open so far. `reports` has what
+// the copy reported, through the function that compat.js gives it: "where: message".
 function startWorker(stored, windows) {
   const plain = value => structuredClone(value);
   const area = data => ({
@@ -121,9 +122,13 @@ function startWorker(stored, windows) {
   const worker = vm.createContext({chrome, setTimeout, clearTimeout, console, crypto, TextEncoder, btoa});
   vm.runInContext(SOURCE, worker);
   const key = (...parts) => `s.${parts.join(".")}`;
-  const copy = vm.runInContext("sessionCopy", worker)(chrome, "s.", key);
+  const reports = [];
+  const unlessGone = where => error => void reports.push(`${where}: ${error.message}`);
+  const copy = vm.runInContext("sessionCopy", worker)(chrome, "s.", key, unlessGone);
   return {
     copy,
+    reports,
+    local: chrome.storage.local,
     stored,
     writes,
     set: values => chrome.storage.session.set(values),
@@ -257,6 +262,45 @@ test("closed windows are forgotten after a week, but not before a browser that s
     worker.stored[KEY].lost.map(({values}) => values.context),
     ["New"],
   );
+});
+
+test("a save that fails is reported, and the next one is made all the same", async () => {
+  const worker = startWorker({}, [window(11, ["A"])]);
+  await worker.copy.ready(11);
+  await worker.set({"s.window.11.context": "Work"});
+  const {set} = worker.local;
+  worker.local.set = async () => {
+    throw new Error("QUOTA_BYTES quota exceeded");
+  };
+  worker.copy.saveSoon();
+  await pause(1200);
+  assert.deepEqual(worker.reports, ["session-copy.js: save the copy: QUOTA_BYTES quota exceeded"]);
+  assert.equal(worker.stored[`${KEY}.11`], undefined);
+  worker.local.set = set;
+  worker.copy.saveSoon();
+  await pause(1200);
+  assert.equal(worker.stored[`${KEY}.11`].values.context, "Work");
+  assert.equal(worker.reports.length, 1);
+});
+
+test("when the values can't be given back after a start, that is reported, and whoever asks for a value goes on", async () => {
+  const stored = copyOf([saved(1, ["A", "B"], "Work")]);
+  const worker = startWorker(stored, [window(11, ["A", "B"])]);
+  worker.local.get = async () => {
+    throw new Error("The browser is shutting down.");
+  };
+  await worker.copy.ready(11);
+  await worker.copy.take(11);
+  assert.equal(worker.values["s.window.11.context"], undefined);
+  // What Chrome's answer means is for the function that compat.js passes: reportUnlessGone of errors.js in the worker.
+  assert.deepEqual(worker.reports, [
+    "session-copy.js: give the values back after a start: The browser is shutting down.",
+  ]);
+  worker.open(window(12, ["C"]));
+  await worker.copy.ready(12);
+  assert.deepEqual(worker.reports.slice(1), [
+    "session-copy.js: recognize a window that opened: The browser is shutting down.",
+  ]);
 });
 
 test("windows with thousands of tabs are matched in a moment", () => {
