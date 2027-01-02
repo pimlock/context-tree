@@ -41,7 +41,7 @@ folder in the scratchpad.
   `compare BASE.json HEAD.json` compares two results.
 - A full run (`--sizes 100,400,1000 --repeats 5`) took about 7 minutes in the VM on an M3 Pro, and a bit more than
   twice that with `--reference`, because each session sets up and warms up on its own. That was before the workload with
-  the parked contexts, which adds 9 s to a session at 100 tabs, 12 s at 400 and 22 s at 1000 with two repeats: 3 of the
+  the parked contexts, which adds 10 s to a session at 100 tabs, 13 s at 400 and 23 s at 1000 with two repeats: 3 of the
   21 minutes that a run with `--reference` and 4 repeats took while other agents used the VM. The log has a line with
   its time for each session. For a quick look use `--sizes 400 --repeats 3`; compare only runs made with the same sizes.
 - `vm.mjs bench` takes both places for a browser, so it waits for scenario runs and they wait for it. Desktop sessions
@@ -80,6 +80,7 @@ samples, median, MAD (median absolute deviation), min and max.
 | `parked.start` | There, the background page loaded again, until it answers a `context.list`. The extension's pages stay open. |
 | `parked.start.move` | The same after all contexts were put back under `contexts.v1`, where versions up to 0.37.0 kept them, so that this start moves each to its own key: the first start after that update. A side that still stores `contexts.v1` moves nothing. |
 | `parked.memory.background` | The background's memory there, measured as `memory.background`. One sample per run. |
+| `parked.palette.open` | There, at the end: `contexts.html#tabs` until it lists tabs, as `palette.open`, with **Parked contexts** off. |
 
 The env block records Firefox, commit (and whether `extension/` had uncommitted changes), OS, CPU, runner and
 `workload`, the `WORKLOAD_VERSION` from `tests/perf/analysis.mjs`.
@@ -118,6 +119,13 @@ describes. A new Firefox shifts every metric, but on both sides of a night, so i
   in the VM with 0, 5,200 and 13,000 parked tabs, and 7 ms with each since the sidebar asks with `others: "brief"`.
   Before #552, a refresh, a note and an auto-save read or wrote every saved context: at 1000 tabs a refresh took 2.4
   times as long and a note 9 times.
+- `parked.palette.open` is `palette.open` next to the parked contexts, and should be about the same: the palette asks for
+  the tabs of parked contexts only when its results list them, and for one context's for its preview. When it waits
+  for all of them again, the metric grows with the parked tabs, as it did until then: the answer with 1,000 open and
+  13,000 parked tabs took 327 ms, of which the background needed 41 ms to make the rows. Most of the rest is Firefox
+  passing 24 values for each tab from the background to the page, during which the page draws nothing and takes no key
+  (230 ms in one piece). So look at what a page is sent, not only at what the background reads: an answer with those
+  rows, already made, took 290 ms, one with 6 of their fields 107 ms, and one with all of them as one text 65 ms.
 - Before claiming a regression in a PR or review, rerun both sides and quote both runs.
 
 ## The nightly run
@@ -247,6 +255,13 @@ own: what losing that gain looks like, at 100, 400 and 1000 tabs.
 | `parked.start` | 38% (54 ms) | 50% and 75 ms, as for every metric without a rule | +7 ms, +24 ms, +24 ms (+13%), and in another such run +108 ms (+63%) at 1000 |
 | `parked.start.move` | 20% (26 ms) at 100, and 40% (434 ms) at 1000, where one session took 1.9 and 2.0 s instead of 1.1 s | the same | it moved nothing |
 | `parked.memory.background` | 3% (0.1 MB) | 10% and 512 KB | the same within 3% |
+| `parked.palette.open` | 15% (12.5 ms) at 100, 4% (20 ms) at 1000 | 30% and 15 ms, as for `palette.open` | see below |
+
+`parked.palette.open` came later, on the first day of 2027: its gaps are from two runs with `--reference` of the commit
+that made the palette read the tabs of parked contexts apart against the one before it, 4 repeats, so four sessions of
+each side per size, and a gap is between two of them and the two others. Before that commit a run's median was 83 and
+95 ms at 100 tabs, 194 and 204 ms at 400 and 467 and 469 ms at 1000, and after it 50 and 54 ms, 69 and 73 ms and 106 and
+107 ms: the commit before is REGRESSED at every size.
 
 With these, neither run flags a parked metric, and neither do two runs of the workflow with the same extension on both
 sides (an EPYC 9V45 and an EPYC 7763: every parked metric within 15% and 49 ms, most within 5%). The commit before #552 is REGRESSED in 7 of

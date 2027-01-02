@@ -516,8 +516,8 @@ function restartBackground(page, {move = false} = {}) {
 
 /**
  * An open context of `size` tabs next to parked ones with ten times as many: what a refresh of a sidebar, a small save, an
- * auto-save of the open window and a start of the background cost then, and the background's memory. It comes last, as
- * it leaves the parked contexts behind and loads the background again.
+ * auto-save of the open window, a start of the background and opening the palette cost then, and the background's
+ * memory. It comes last, as it leaves the parked contexts behind and loads the background again.
  */
 async function besideParkedContexts(session, page, {size, repeats, sample, log}) {
   const started = Date.now();
@@ -564,6 +564,19 @@ async function besideParkedContexts(session, page, {size, repeats, sample, log})
       await sleep(500);
       sample(name, "ms", await restartBackground(page, {move}));
     }
+  }
+  // Last, as it adds a page of the extension to the window, which the metrics above would have to pay for.
+  const hostUrl = session.url("sidebar.html?perf-host");
+  const shown = (await treeSize(page, windowId)) + 1;
+  await openHost(page, windowId, hostUrl, shown);
+  await waitForSave(page, context.id, shown);
+  await sleep(1000);
+  const loading = await page.evaluate(() => browser.i18n.getMessage("paletteLoadingTabs"));
+  for (let round = 0; round <= repeats; round++) {
+    const {ms} = await frameLoad(page, hostUrl, session.url("contexts.html#tabs"), "palette", loading);
+    if (round > 0) sample("parked.palette.open", "ms", ms);
+    await removeFrames(page, hostUrl);
+    await waitForTree(page, windowId, shown);
   }
   await page.evaluate(id => browser.windows.remove(id), windowId);
   const seconds = ms => (ms / 1000).toFixed(1);

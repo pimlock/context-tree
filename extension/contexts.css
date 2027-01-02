@@ -122,8 +122,11 @@ mark { background: none; color: var(--accent); font-weight: 650; }
 
 #preview { flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; max-height: 180px; overflow-y: auto; padding: 10px 14px; background: var(--surface); }
 #preview[data-resized="true"] { max-height: none; }
-/* A preview with a tree has one height, so the notes in the tree never move the results. */
-#preview:has(.tree) { height: 180px; }
+/* A preview with a tree has one height, so the notes in the tree never move the results. So has one whose tree is on
+   its way, as the tabs of a parked context are read when it is highlighted: its line shows only if that takes long. */
+#preview:has(.tree), #preview:has(.awaited) { height: 180px; }
+.awaited { animation: awaited 0s 200ms backwards; }
+@keyframes awaited { from { visibility: hidden; } }
 /* The tree scrolls by itself, so the tab's own row can be in view without moving its details away. A long note in the
    details leaves it two rows. */
 #preview > .tree { min-height: 56px; overflow-y: auto; }

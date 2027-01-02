@@ -1751,14 +1751,23 @@ async function paletteTabs(params) {
   const current = windows.find(win => win.id === windowId);
   invariant(current, "windowNotFound");
   const items = await contexts();
-  const sources = all
-    ? [
-        ...windows.filter(win => includeUnnamed || win.contextId || win === current),
-        ...Object.values(items)
-          .filter(context => !windows.some(win => win.contextId === context.id))
-          .map(context => ({contextId: context.id, id: null})),
-      ]
-    : [current];
+  // `parked` splits the list in two: the tabs of the windows, and those of the parked contexts, which take far longer to
+  // send than anything else here. `contextId` asks for one context alone.
+  const one = typeof params.contextId === "string" ? contextById(items, params.contextId) : null;
+  const sources = one
+    ? [{contextId: one.id, id: [current, ...windows].find(win => win.contextId === one.id)?.id ?? null}]
+    : all
+      ? [
+          ...(params.parked === "only"
+            ? []
+            : windows.filter(win => includeUnnamed || win.contextId || win === current)),
+          ...(params.parked === false
+            ? []
+            : Object.values(items)
+                .filter(context => !windows.some(win => win.contextId === context.id))
+                .map(context => ({contextId: context.id, id: null}))),
+        ]
+      : [current];
   const groups = await Promise.all(
     sources.map(async ({id, contextId}) => {
       const context = items[contextId];

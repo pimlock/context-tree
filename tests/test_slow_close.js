@@ -207,6 +207,45 @@ test("while a page asks whether to leave, the other window's requests are answer
   assert.deepEqual(notice.reply.result, {name: "Work"}, "and its palette gets the notice");
 });
 
+test("while a page asks whether to leave, another window's palette gets each part of its tabs, and only the closing context's own tabs wait", async () => {
+  const h = await setup({contexts: {trip: {id: "trip", name: "Trip", tabs: [tab("t1", null, {active: true})]}}});
+  const {parking} = await parkWithPrompt(h);
+  const rows = async params =>
+    (await h.ask("palette.tabs", {windowId: h.home, ...params})).map(row => [row.tabId, row.windowId]);
+  assert.deepEqual(
+    (await rows({all: true, parked: false})).sort(),
+    [
+      ["a", h.work],
+      ["b", h.work],
+      ["c", h.work],
+      ["d", h.work],
+      ["h1", h.home],
+      ["h2", h.home],
+    ],
+    "the closing window is listed as the browser has it",
+  );
+  assert.deepEqual(await rows({all: true, parked: "only"}), [["t1", null]]);
+  assert.deepEqual(await rows({contextId: "trip"}), [["t1", null]]);
+  assert.equal(parking.reply, undefined);
+
+  // A request that names the closing window's context waits, and this one does.
+  const own = started(h.request("palette.tabs", {windowId: h.home, contextId: "work"}));
+  await pass(h, 1000);
+  assert.equal(own.reply, undefined);
+  await pass(h, WAIT);
+  assert.equal(parking.reply.code, "windowNotClosed");
+  assert.deepEqual(
+    own.reply.result.map(row => [row.tabId, row.windowId, Boolean(row.groupId)]),
+    [
+      ["a", h.work, false],
+      ["b", h.work, true],
+      ["c", h.work, true],
+      ["d", h.work, false],
+    ],
+    "it never saw the tabs without their group",
+  );
+});
+
 test("the rest of the request comes after the answer, in the same order as before", async () => {
   const h = await setup();
   const sent = [];
