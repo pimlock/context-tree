@@ -12,17 +12,16 @@ export default async function parkAfterLeavePromptWait(ctx) {
   const driverUrl = await home.evaluate(() => browser.runtime.getURL("archive.html"));
   await home.evaluate(url => browser.windows.create({type: "popup", url, width: 500, height: 400}), driverUrl);
   const driver = await ctx.openedPage(driverUrl, {timeout: 15000});
-  // The normal windows, each with its context and the titles of its tabs.
+  // The normal windows, each with its context and the titles of its tabs. One that closes while it is asked is left out.
   const normalWindows = () =>
     driver.evaluate(async () => {
       const windows = await browser.windows.getAll({windowTypes: ["normal"], populate: true});
-      return Promise.all(
-        windows.map(async win => ({
-          id: win.id,
-          context: (await browser.sessions.getWindowValue(win.id, "context")) ?? null,
-          tabs: win.tabs.map(tab => (tab.url.endsWith("/sidebar.html") ? "sidebar" : tab.title || tab.url)),
-        })),
-      );
+      const read = async win => ({
+        id: win.id,
+        context: (await browser.sessions.getWindowValue(win.id, "context")) ?? null,
+        tabs: win.tabs.map(tab => (tab.url.endsWith("/sidebar.html") ? "sidebar" : tab.title || tab.url)),
+      });
+      return (await Promise.all(windows.map(win => read(win).catch(() => null)))).filter(Boolean);
     });
   // The park button of a window's sidebar, then Park in the extension's own question.
   const park = async sidebar => {
