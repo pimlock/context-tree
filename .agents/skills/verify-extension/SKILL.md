@@ -19,13 +19,20 @@ or sidebar panel, tooltips, native dialogs, or Firefox's own menus.
 node tests/e2e/vm.mjs doctor                   # what is missing; then Firefox starts and the extension loads
 node tests/e2e/vm.mjs run path/to/scenario.mjs --out DIR   # run a scenario, write PNGs + report.json
 node tests/e2e/vm.mjs run smoke your-tabs      # committed scenarios, by name
-node tests/e2e/vm.mjs run --all --out DIR      # every committed scenario, each in DIR/<name>; about 12 minutes
+node tests/e2e/vm.mjs run --all --out DIR      # every committed scenario, each in DIR/<name>; close to an hour, so leave it to CI
 node tests/e2e/vm.mjs shot sidebar.html --out DIR          # quick look at one page
 node tests/e2e/vm.mjs baseline --out DIR       # extract origin/main's extension/ for a before/after run
 node tests/e2e/vm.mjs clean                    # the VM's disk is full: remove old images of the harness, Chrome and the desktop
 node tests/e2e/vm.mjs run --browser chrome --all           # the Chrome build's scenarios (tests/chrome/scenarios), in Chromium
 scripts/test.sh e2e                            # committed smoke scenario
 ```
+
+**Every committed scenario runs in CI**: the **Firefox scenarios** workflow (`.github/workflows/e2e.yml`) runs them on a pull
+request that changes what a scenario runs, and on `main`. Locally, run the scenarios your change needs, not `--all`: all
+checkouts share the VM, and a full run keeps the others waiting. To read a run's result:
+`gh run view <run-id> --log | grep -E "runs passed\.|Failed:|Passed only when run again:|Unknown, run again:"`; a scenario
+that passed only when run again is a finding. The reports and screenshots of the runs that did not pass are in the run's
+`firefox-scenarios` artifact (`gh run download <run-id> -n firefox-scenarios`).
 
 **Firefox runs only in the Linux VM, never on the Mac**: many launches make macOS hang. `vm.mjs` starts the VM when needed
 and needs no `npm ci` or `cargo build` in the checkout. It runs the checkout it is in, with uncommitted changes, in a
@@ -45,9 +52,12 @@ that hits the limit twice is a finding of its own. In a scenario, quit a Firefox
 | `--pref KEY=VALUE` | Extra Firefox pref, repeatable (values parsed as JSON when possible). |
 | `--repeat N` | Run each scenario N times, for one that fails now and then. Each run gets `<name>-<n>`. |
 | `--jobs N` | Run up to 2 scenarios at once. Timing is less steady, and other checkouts wait longer. |
+| `--retry N` | Run a scenario that did not pass again, up to N times. The last try counts, the list names what passed only when run again, and the earlier try keeps its folder as `<name>-try<n>`. For CI; locally a scenario that fails now and then is a finding. |
+| `--summary FILE` | Append the results to FILE as Markdown. CI passes `$GITHUB_STEP_SUMMARY`. |
 
 Default output is `tests/e2e/artifacts/<scenario>/` (gitignored). `report.json` holds `ok`, `error`, `consoleErrors`, and
-the `steps` you logged with `ctx.log`.
+the `steps` you logged with `ctx.log`. A run that was stopped for taking too long (15 minutes) names the last step it
+logged as its `error`, so log steps in a scenario that waits for something that may never come.
 
 Each run launches Firefox with a fresh temporary profile, installs `extension/` as a temporary add-on
 over WebDriver BiDi, and pins its UUID. It also registers this checkout's `context-tree` binary, which `vm.mjs` builds

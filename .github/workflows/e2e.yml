@@ -1,0 +1,82 @@
+# Every Firefox scenario in tests/e2e/scenarios, in the container that runs them on a developer's computer. A workflow of
+# its own, like chrome.yml, so that ci.yml stays fast and only a pull request that can change a scenario's result waits
+# for it. Not a required check. A scenario that passes only when it is run again does not fail the run: the summary and a
+# warning name it.
+name: Firefox scenarios
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # What a scenario runs: the extension, the harness and its image, the native host, and the scripts that some call.
+    paths:
+      - "extension/**"
+      - "tests/e2e/**"
+      - "tests/vm/**"
+      - "tests/desktop/image/install_firefox.sh"
+      - "tests/desktop/image/firefox.sha256"
+      - "native-rs/**"
+      - "api/**"
+      - ".agents/skills/manage-context-tree/**"
+      - "bridge/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "scripts/release.js"
+      - "scripts/test.sh"
+      - "mise.toml"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Firefox scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # How many scenarios run at once, on a runner with 4 cores and 16 GB. Measured for #569: with 3 a run takes about
+      # 21 minutes, and in 2 of 8 runs one scenario failed and passed when run again. With 4 it takes about 18 minutes,
+      # and that happened in 3 of 8 runs. With 2 it takes about 30 minutes and with 1 about 55, and in those 7 runs no
+      # scenario failed.
+      CT_MAX_FIREFOXES: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.15
+          install_args: node
+      # A step of its own, so that its time shows apart from the scenarios', and a failure here is not a scenario's.
+      - name: Build the image and the native host, and start Firefox once
+        run: node tests/e2e/vm.mjs doctor
+      - name: Run every scenario
+        run: scripts/test.sh e2e-all
+      # A run writes only what its scenario made in the harness's fresh profile. A try that was run again is <name>-try1.
+      - name: Keep the reports and screenshots of the runs that did not pass
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          for report in tests/e2e/artifacts/*/report.json; do
+            ok="$(node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).ok' "$report")"
+            if [ "$ok" = true ]; then rm -r "$(dirname "$report")"; fi
+          done
+      - id: upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firefox-scenarios
+          path: tests/e2e/artifacts
+          if-no-files-found: ignore
+          retention-days: 7
+      - if: ${{ !cancelled() && steps.upload.outputs.artifact-url }}
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          printf '\nReports and screenshots of the runs that did not pass, also of a try that was run again: [firefox-scenarios](%s), kept for 7 days.\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

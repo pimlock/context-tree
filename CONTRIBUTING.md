@@ -196,7 +196,8 @@ To build the Alfred workflow from a checkout, run `scripts/alfred.sh --open`. Re
 node tests/e2e/vm.mjs doctor                               # what is missing
 scripts/test.sh e2e                                        # smoke scenario
 node tests/e2e/vm.mjs run path/to/scenario.mjs --out DIR
-node tests/e2e/vm.mjs run --all                            # every scenario, about 12 minutes
+node tests/e2e/vm.mjs run --all                            # every scenario, close to an hour; CI runs them for you
+scripts/test.sh e2e-all                                    # every scenario as CI runs them, here two at a time: a failed one runs once more
 ```
 
 On macOS this needs Colima and the Docker command (`brew install colima docker`). `vm.mjs` creates and starts a Linux VM of its own, the Colima profile `ct-test` (up to 6 CPUs and 12 GB of memory, 40 GB of disk), and leaves your other Colima profiles, Docker context and containers alone. `colima stop ct-test` frees its memory. On Linux it uses the local Docker. The first run builds an image and the native host, which takes a few minutes; after that a short scenario takes about 5 seconds. Each run copies this checkout, with uncommitted changes, into a container of its own, so worktrees don't get in each other's way. At most two runs have a browser at the same time; others wait.
@@ -205,7 +206,13 @@ On macOS this needs Colima and the Docker command (`brew install colima docker`)
 
 Each change to an image's files leaves the old image, about 2 GB, in the VM. `node tests/e2e/vm.mjs clean` removes the old images of the harness, the Chrome scenarios and the desktop, and nothing else: it keeps this checkout's images, those a container uses, and every image of another project.
 
-`e2e` is opt-in and not part of the default `scripts/test.sh` run. See `.agents/skills/verify-extension/SKILL.md` for writing scenarios.
+`e2e` and `e2e-all` are opt-in and not part of the default `scripts/test.sh` run. See `.agents/skills/verify-extension/SKILL.md` for writing scenarios.
+
+**Every scenario runs in CI**, in the **Firefox scenarios** workflow (`.github/workflows/e2e.yml`): on each push to `main`, on demand, and on a pull request that changes what a scenario runs (`extension/`, `tests/e2e/`, `tests/vm/`, the pinned Firefox, the native host and the few scripts that scenarios call; the workflow lists the paths). So run locally only the scenarios your change needs, and leave the full set to the workflow: the VM is shared by all checkouts, and a full run keeps the others waiting. It runs `scripts/test.sh e2e-all` in the same container as on your computer, three scenarios at a time (`CT_MAX_FIREFOXES` in the workflow), and takes about 21 minutes: 2 to build the image and the native host and 19 for the scenarios, which take about 55 minutes one at a time. It is not a required check, so look at it before you merge.
+
+- A scenario that fails is run once more. If it fails again, the run fails. If it then passes, the run passes, and the summary and a warning on the run name the scenario under **Passed only when run again**: treat that as a finding, not as noise. No scenario is left out.
+- The run's summary lists each failed scenario with its error. The reports and screenshots of those runs, also of a first try that was run again (`<name>-try1`), are in the run's `firefox-scenarios` artifact for 7 days. They hold only what the scenarios made in the harness's fresh profile.
+- `node tests/e2e/vm.mjs run … --retry N --summary FILE` does the same for any list of scenarios.
 
 **No test starts Firefox on macOS.** Many launches in a row hang macOS's `launchservicesd`, and with it the whole Mac. `tests/e2e/drive.mjs` and `tests/perf/bench.mjs run`, which start Firefox on the computer they run on, are what runs inside the container and in CI, and they refuse to run on macOS. The VM can't show macOS shortcuts, fonts, or menus. For a check that needs those, prefer opening Firefox by hand (`scripts/try.sh` or `web-ext run`, which are for people and not affected). A person who really has to run a scenario on a Mac finds out how in `tests/e2e/guard.mjs`.
 

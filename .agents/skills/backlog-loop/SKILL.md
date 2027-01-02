@@ -105,7 +105,7 @@ On `NEEDS_DECISION`, ask the user, relay the answer to the implementer, and re-r
 4. No fix-now item is open, and no decision marked "before merge" is unsettled.
 5. **The PR still works on today's main.** `origin/main` can move for any reason, including the
    user's own merges. If the head already contains it (`git merge-base --is-ancestor origin/main
-   <sha>` succeeds), the reviewer's run of every scenario at that SHA covers it. Otherwise test-merge
+   <sha>` succeeds), the Firefox scenarios workflow's run at that SHA covers it. Otherwise test-merge
    it in a throwaway worktree (`git worktree add --detach <tmp> <sha>`, `git merge origin/main`) and
    run `scripts/test.sh` plus **every** committed scenario (`node tests/e2e/vm.mjs run --all`). GitHub's "clean merge" only means no textual conflict: in the first loop run,
    two PRs merged cleanly but one's scenario broke against the other's UI. Any failure goes back to the

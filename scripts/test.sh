@@ -7,6 +7,7 @@
 #   scripts/test.sh rust       # opt-in: context-tree fmt, clippy and unit tests, then the contract, MCP and Alfred
 #                              # tests against the release binary (python skips those when the binary is not built)
 #   scripts/test.sh e2e        # opt-in: drives the extension in a real Firefox in a Linux container (needs Docker)
+#   scripts/test.sh e2e-all    # opt-in, CI runs it in a workflow of its own: every Firefox scenario, in that container
 #   scripts/test.sh desktop    # opt-in: drives the whole Firefox window in a Linux container (needs Docker)
 #   scripts/test.sh chrome     # opt-in, experimental: the Chrome build's unit tests, then a build (needs rsvg-convert)
 #   scripts/test.sh chrome-e2e # opt-in, experimental: the Chrome scenarios in Chromium in a Linux container (needs Docker)
@@ -98,6 +99,14 @@ run_e2e() {
   node tests/e2e/vm.mjs run smoke
 }
 
+run_e2e_all() {
+  echo "==> Every end-to-end scenario in real Firefox in a Linux container (tests/e2e/scenarios)"
+  # As many at a time as the harness allows. A scenario that did not pass runs once more, and the list at the end names
+  # it either way.
+  node tests/e2e/vm.mjs run --all --jobs "${CT_MAX_FIREFOXES:-2}" --retry 1 \
+    ${GITHUB_STEP_SUMMARY:+--summary "$GITHUB_STEP_SUMMARY"}
+}
+
 run_desktop() {
   echo "==> Agent desktop smoke, Esc in the palette, the keyboard after closing a tab, and a still mouse over the sidebar, in a Linux container (tests/desktop)"
   node tests/desktop/smoke.mjs
@@ -133,11 +142,12 @@ for check in "${checks[@]}"; do
     lint) run_lint ;;
     rust) run_rust ;;
     e2e) run_e2e ;;
+    e2e-all) run_e2e_all ;;
     desktop) run_desktop ;;
     chrome) run_chrome ;;
     chrome-e2e) run_chrome_e2e ;;
     *)
-      echo "Unknown check: $check (expected js, js-closing, jslint, types, python, pylint, lint, rust, e2e, desktop, chrome or chrome-e2e)" >&2
+      echo "Unknown check: $check (expected js, js-closing, jslint, types, python, pylint, lint, rust, e2e, e2e-all, desktop, chrome or chrome-e2e)" >&2
       exit 2
       ;;
   esac
