@@ -412,8 +412,8 @@ export default async function contextsNotRead(ctx) {
       const named = document.querySelector("#settings-main :target:not(.pane)");
       return {
         noticeShows: notice.height > 0 && notice.top >= 0 && notice.bottom <= innerHeight,
-        heading: isUnder(heading),
-        headingTop: Math.round(heading.getBoundingClientRect().top),
+        heading: heading ? isUnder(heading) : false,
+        headingTop: heading ? Math.round(heading.getBoundingClientRect().top) : null,
         noticeBottom: Math.round(notice.bottom),
         scrolled: Math.round(scrollY),
         active: active.id || active.textContent.trim().slice(0, 30) || active.tagName.toLowerCase(),
@@ -467,8 +467,11 @@ export default async function contextsNotRead(ctx) {
   // The search of Settings, and the results that Tab then goes to.
   const searched = await settingsAt("tabs", 1000, 520);
   await searched.focus("#settings-search");
-  await searched.keyboard.type("tab");
-  await ctx.settle(300);
+  await searched.keyboard.type(await message("optionsDensity"));
+  await until("the search finds the setting", () =>
+    searched.evaluate(() => document.getElementById("settings-main").dataset.view === "search"),
+  );
+  assert.equal(await searched.$eval("#density-row", row => row.classList.contains("no-match")), false);
   for (let i = 0; i < 14; i++) {
     await searched.keyboard.press("Tab");
     const {active, activeUnder} = await underNotice(searched);
