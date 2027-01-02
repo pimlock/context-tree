@@ -125,14 +125,18 @@ interface GroupRecord {
   titledAt?: number;
 }
 
-/** A context as the context store has it under `context.v1.<id>` (context-store.js). An archived one has `archivedAt`. */
+/**
+ * A context as the context store has it under `context.v1.<id>` (context-store.js). An archived one has `archivedAt`.
+ * The store keeps none without a `name` that is text, and none with a tab that is no object (`isSound`).
+ */
 interface SavedContext {
   id: string;
   name: string;
   note?: string;
   /** ISO 8601. A context that was loaded from a file without a time has none (contexts-file-store.js). */
   savedAt?: string;
-  archivedAt?: string;
+  /** When it was archived, in milliseconds (archiveContext in archive.js). */
+  archivedAt?: number;
   tabs: SavedTab[];
   groups?: GroupRecord[];
   /**
@@ -241,8 +245,9 @@ interface ContextIndex {
   moved?: string;
   /**
    * The contexts of that value that are not the same as the stored one under their ID, as the store kept them as a
-   * copy, under another name or in the backup: ID -> the SHA-256 of the old context with its keys sorted, as hex. `of`
-   * is the `moved` that they were stored with, and they count only next to it. Gone when `moved` is.
+   * copy, under another name or in the backup: ID -> the SHA-256 of the old context with its keys sorted, as hex. Of one
+   * that is stored without something worth keeping (`keptOf`), it is that of `{cut: context}`. `of` is the `moved` that
+   * they were stored with, and they count only next to it. Gone when `moved` is.
    */
   kept?: {of: string; digests: Record<string, string>};
 }
@@ -261,7 +266,8 @@ interface ContextsBackup {
   archived?: Record<string, SavedContext>;
   /**
    * What a later `contexts.v1` held that is no context: such a whole value, or {ID: value}. And, as {ID: value}, what
-   * the index listed that is no context.
+   * the index listed that is no context. A context that is stored without something worth keeping (`keptOf`: a tab that
+   * is no tab, a name that is no text) is here as it was, as {ID: context}, from a later `contexts.v1` or from the index.
    */
   later?: unknown[];
 }

@@ -355,7 +355,7 @@ async function undoContextsFile({contexts: loaded = {}, archive: loadedArchive =
   for (const {id} of removed) for (const list of [archived, usage]) delete list[id];
   await storeContexts({
     removed: removed.map(({id}) => id),
-    others: {[ARCHIVE_KEY]: archived, [CONTEXT_USAGE_KEY]: usage},
+    others: {[ARCHIVE_KEY]: {...archived}, [CONTEXT_USAGE_KEY]: {...usage}},
   });
   for (const context of removed) Drafts.forgetContext(context);
   const unused = await unusedContainers(containers, [...Object.values(await contexts()), ...Object.values(archived)]);
