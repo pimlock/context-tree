@@ -84,6 +84,9 @@ function page(files, browser, document = {}, globals = {}) {
     window: {addEventListener() {}},
     requestAnimationFrame: () => 0,
     performance,
+    ResizeObserver: class {
+      observe() {}
+    },
     ...globals,
   });
   // As options.html loads them.
@@ -1412,6 +1415,9 @@ test("Settings says above its pages that the saved contexts can't be read, not i
   assert.deepEqual(shown(), [refusal]);
   assert.equal(get("clients-status").textContent, "", "not in the message at the bottom as well");
   assert.equal(waiting().length, 1, "it asks again by itself");
+  // Saving the contexts to a file and loading one need them too.
+  const fileButtons = () => ["save-contexts", "load-contexts"].map(id => get(id).disabled);
+  assert.deepEqual(fileButtons(), [true, true]);
 
   store.refuses = false;
   const [timer] = waiting();
@@ -1420,5 +1426,6 @@ test("Settings says above its pages that the saved contexts can't be read, not i
   await settle();
   assert.deepEqual(shown(), []);
   assert.equal(get("clients-empty").hidden, false, "the tools are listed: there are none");
+  assert.deepEqual(fileButtons(), [false, false], "on again without a reload");
   assert.equal(waiting().length, 0);
 });

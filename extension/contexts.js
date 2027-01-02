@@ -1995,6 +1995,12 @@ async function toggleTabSource(source) {
   if (source === "saved" && enabled) await parkedLoad;
 }
 
+// The tabs of parked contexts can't be listed while the saved contexts can't be read. Their source is then off,
+// whatever the user chose for it, and says why: it must not look like one that is on and finds nothing.
+function isSourceOff(source) {
+  return source === "saved" && Boolean(contextsRefusal);
+}
+
 function shortcutCaps(shortcut) {
   return keyCaps(shortcutKeys(shortcut, IS_MAC));
 }
@@ -2010,8 +2016,9 @@ function updateSourceToggles() {
   button.disabled = bookmarkBusy;
   button.setAttribute("aria-pressed", String(includeBookmarks));
   for (const [source, enabled] of Object.entries(tabSources)) {
-    $(`toggle-${source}`).setAttribute("aria-pressed", String(enabled));
+    $(`toggle-${source}`).setAttribute("aria-pressed", String(enabled && !isSourceOff(source)));
   }
+  /** @type {HTMLButtonElement} */ ($("toggle-saved")).disabled = isSourceOff("saved");
   for (const [source, shortcut] of Object.entries(searchShortcuts)) {
     const toggle = $(`toggle-${source}`);
     if (shortcut) toggle.setAttribute("aria-keyshortcuts", shortcut);
@@ -2020,7 +2027,7 @@ function updateSourceToggles() {
     const keys = shortcut ? shortcutKeys(shortcut, IS_MAC) : [];
     hint.replaceChildren(...(keys.length ? [keyCaps(keys)] : []));
     const names = keys.map(key => key.name);
-    toggle.title = shortcut ? t("paletteShortcutTitle", names.join("+")) : "";
+    toggle.title = isSourceOff(source) ? contextsRefusal : shortcut ? t("paletteShortcutTitle", names.join("+")) : "";
     hint.hidden = !shortcut;
   }
 }
@@ -3442,6 +3449,7 @@ function showContextsRefusal(error) {
   holdMouse();
   contextsRefusal = text;
   pageNotice.show("contexts", text);
+  updateSourceToggles();
 }
 
 // A request was refused because the saved contexts can't be read. A palette that did not know shows the notice from now

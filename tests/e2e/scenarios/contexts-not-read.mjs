@@ -334,6 +334,11 @@ export default async function contextsNotRead(ctx) {
   );
   assert.ok(!(await ctx.text(tabsPalette, "#results")).includes(texts.unnamed));
   await ctx.shot(tabsPalette, "palette-newer-tabs");
+  // The source of parked tabs is off and says why: it can't list them, and must not look on and empty.
+  const parkedChip = page =>
+    page.$eval("#toggle-saved", chip => [chip.disabled, chip.getAttribute("aria-pressed"), chip.title]);
+  assert.deepEqual(await parkedChip(tabsPalette), [true, "false", texts.newer]);
+  assert.equal(await tabsPalette.$eval("#toggle-closed", chip => chip.disabled), false, "the other sources work");
   // The actions of an open tab have no move, and its close key closes it. The palette stays open.
   await tabsPalette.keyboard.type("porto beach");
   await until("the tab is the only result", async () => (await results()).length === 1);
@@ -386,6 +391,111 @@ export default async function contextsNotRead(ctx) {
   // It stays in view when Settings is scrolled, as a page that Firefox brings back can be.
   assert.equal(await settings.$eval("#page-notice", notice => getComputedStyle(notice).position), "sticky");
   await ctx.shot(settings, "getting-started-newer");
+
+  // Saving the contexts to a file and loading one need them: both buttons are off, under the notice that says why.
+  const fileButtons = () =>
+    settings.evaluate(() => ["save-contexts", "load-contexts"].map(id => document.getElementById(id).disabled));
+  assert.deepEqual(await fileButtons(), [true, true]);
+
+  // ---- Settings at an address: the notice covers neither the heading nor a control that has the focus (#583).
+  // What of the page is under the notice, which sticks to the top while Settings is scrolled.
+  const underNotice = page =>
+    page.evaluate(() => {
+      const notice = document.getElementById("page-notice").getBoundingClientRect();
+      const isUnder = element => {
+        const box = element.getBoundingClientRect();
+        const overlaps = box.top < notice.bottom - 0.5 && box.bottom > notice.top + 0.5;
+        return box.height > 0 && overlaps && box.left < notice.right && box.right > notice.left;
+      };
+      const heading = document.querySelector("#settings-main .pane:not([hidden]) h1");
+      const active = document.activeElement;
+      const named = document.querySelector("#settings-main :target:not(.pane)");
+      return {
+        noticeShows: notice.height > 0 && notice.top >= 0 && notice.bottom <= innerHeight,
+        heading: isUnder(heading),
+        headingTop: Math.round(heading.getBoundingClientRect().top),
+        noticeBottom: Math.round(notice.bottom),
+        scrolled: Math.round(scrollY),
+        active: active.id || active.textContent.trim().slice(0, 30) || active.tagName.toLowerCase(),
+        activeUnder: active !== document.body && isUnder(active),
+        named: named ? isUnder(named) : false,
+      };
+    });
+  const settingsAt = async (address, width, height) => {
+    const page = await ctx.openExtensionPage(`options.html#${address}`, {width, height});
+    await until("Settings has its notice", async () => (await notice(page)) === texts.newer);
+    await ctx.settle(400);
+    return page;
+  };
+  const sizes = [
+    ["home", 1280, 720],
+    ["appearance", 1000, 520],
+    ["tabs", 1000, 520],
+    ["home", 420, 700],
+    // The address of a setting, as a link to it has.
+    ["show-tab-age", 1000, 520],
+  ];
+  for (const [address, width, height] of sizes) {
+    const page = await settingsAt(address, width, height);
+    const name = `${address} at ${width}x${height}`;
+    let covered = await underNotice(page);
+    log(`Settings, ${name}`, covered);
+    assert.equal(covered.noticeShows, true, `${name}: the notice is in view`);
+    assert.deepEqual(
+      [covered.heading, covered.named],
+      [false, false],
+      `${name}: nothing that was scrolled to is covered`,
+    );
+    await ctx.shot(page, `settings-${address}-${width}x${height}`);
+    // The keyboard: forward through the page's controls, and back up through those that were scrolled away.
+    const trail = [];
+    for (const key of [...Array(16).fill("Tab"), ...Array(10).fill("Shift+Tab")]) {
+      if (key === "Tab") await page.keyboard.press("Tab");
+      else {
+        await page.keyboard.down("Shift");
+        await page.keyboard.press("Tab");
+        await page.keyboard.up("Shift");
+      }
+      covered = await underNotice(page);
+      trail.push(`${covered.active}${covered.activeUnder ? " UNDER" : ""}`);
+      assert.equal(covered.activeUnder, false, `${name}: ${covered.active} has the focus under the notice`);
+    }
+    log(`Settings, ${name}: the focus went to`, trail);
+    assert.equal((await underNotice(page)).noticeShows, true, `${name}: the notice is still in view`);
+    await page.close();
+  }
+  // The search of Settings, and the results that Tab then goes to.
+  const searched = await settingsAt("tabs", 1000, 520);
+  await searched.focus("#settings-search");
+  await searched.keyboard.type("tab");
+  await ctx.settle(300);
+  for (let i = 0; i < 14; i++) {
+    await searched.keyboard.press("Tab");
+    const {active, activeUnder} = await underNotice(searched);
+    assert.equal(activeUnder, false, `after a search, ${active} has the focus under the notice`);
+  }
+  await ctx.shot(searched, "settings-search-1000x520");
+  await searched.close();
+  // A command of the palette that opens Settings at a setting.
+  const toSetting = await ctx.openExtensionPage("contexts.html#commands", {width: 900, height: 600});
+  await ctx.paletteLoaded(toSetting);
+  const autoApprove = await message("commandAutoApprove");
+  await toSetting.keyboard.type(autoApprove);
+  await until(
+    "the command is the first result",
+    async () => (await ctx.text(toSetting, "#results [role=option][aria-selected=true] .label")) === autoApprove,
+  );
+  const settingUrl = await sidebar.evaluate(() => browser.runtime.getURL("options.html#approve-everything"));
+  await toSetting.keyboard.press("Enter").catch(() => {});
+  const linked = await ctx.openedPage(settingUrl);
+  await until("Settings has its notice", async () => (await notice(linked)) === texts.newer);
+  // The switch is off while its state can't be read, so it takes no focus: the address alone shows it.
+  await ctx.settle(1000);
+  const atSetting = await underNotice(linked);
+  log("Settings, opened at a setting by the palette", {...atSetting, focused: await ctx.focused(linked)});
+  assert.deepEqual([atSetting.noticeShows, atSetting.activeUnder, atSetting.named], [true, false, false]);
+  await ctx.shot(linked, "settings-from-palette");
+  await linked.close();
 
   // Back to the contexts, with a search that a context will match.
   await ctx.refocus(palette);
@@ -522,6 +632,8 @@ export default async function contextsNotRead(ctx) {
   await ctx.refocus(archive);
   await ctx.shot(archive, "archive-back");
   await until("Settings has no notice", async () => (await notice(settings)) === "", 30);
+  assert.deepEqual(await fileButtons(), [false, false], "the file buttons are on again, without a reload");
+  assert.equal(await settings.evaluate(() => document.documentElement.style.scrollPaddingTop), "");
   await ctx.refocus(settings);
   await ctx.shot(settings, "getting-started-back");
 
@@ -560,6 +672,8 @@ export default async function contextsNotRead(ctx) {
   assert.equal(asked.length, 1);
   assert.ok(madrid > 0);
 
+  assert.deepEqual((await parkedChip(palette)).slice(0, 1), [false], "the source of parked tabs is on offer again");
+  assert.notEqual((await parkedChip(palette))[2], texts.newer);
   state = await paletteState();
   log("palette, back", state);
   assert.deepEqual([state.notice, state.status, state.empty], ["", "", []]);

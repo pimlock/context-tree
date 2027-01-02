@@ -6542,3 +6542,32 @@ test("a command for the current tab says what it applies to only once the tab is
   assert.equal(h.labels()[0], "Duplicate tab");
   assert.doesNotMatch(h.get("preview").textContent, /Applies to/);
 });
+
+test("while the saved contexts can't be read, the Parked contexts source is off and says why, whatever was chosen for it (#583)", async () => {
+  const h = await paletteWithoutContexts({scope: "tabs", stored: PARKED_ON});
+  const chip = h.get("toggle-saved");
+  assert.equal(chip.disabled, true);
+  assert.equal(chip.attributes["aria-pressed"], "false", "not a source that is on and finds nothing");
+  assert.equal(chip.title, REFUSALS.en.contextsNotRead, "its tooltip has the notice's words");
+  assert.deepEqual(
+    ["toggle-bookmarks", "toggle-closed"].map(id => h.get(id).disabled === true),
+    [false, false],
+    "the other sources need no saved context",
+  );
+  // Neither a click nor its key turns it on, and what was chosen stays stored.
+  await chip.onclick();
+  h.key("p", {ctrlKey: true});
+  await settle();
+  assert.equal(chip.attributes["aria-pressed"], "false");
+  assert.equal(h.run("tabSources.saved"), true);
+  assert.deepEqual(
+    h.sent("palette.tabs").filter(params => params.parked === "only"),
+    [],
+  );
+
+  h.store.refuses = null;
+  await h.elapse();
+  assert.deepEqual([chip.disabled, chip.attributes["aria-pressed"]], [false, "true"], "back as it was chosen");
+  assert.notEqual(chip.title, REFUSALS.en.contextsNotRead);
+  assert.ok(h.labels().includes("Saved flight"), "and the parked tabs are listed again");
+});
