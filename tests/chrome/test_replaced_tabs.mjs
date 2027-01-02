@@ -368,10 +368,17 @@ test("what was written for a new tab that could be a copy is stored when the tab
   assert.equal(h.run(`undecidedTabs.size + overdueTabs.size + newTabs.size`), 0);
 });
 
-// Every collection that a background script keeps at its top level, by what it is kept by. A collection by native tab
-// ID is either in replaced-tabs.js or here, with why a tab's new ID changes nothing for it.
+// Every collection that a background script keeps at its top level is either moved to a tab's new ID by
+// followReplacedTab, or listed here with why a new ID changes nothing for it: what it is kept by, or, for one by native
+// tab ID, why it needs nothing.
+//
+// The test reads the scripts' text, so it sees a Map, a Set, an array or an object that a `const` or a `let` at the top
+// level starts with, and one that such a `let` gets later, as `arrival` does. It does not see a collection in an object
+// that a function makes, such as the fields of the windows' records (window-records.js) and the entries of `strays`, nor
+// what is inside a collection that it does see, nor what a request holds in a variable of its own while it waits.
 const NOT_FOLLOWED = {
-  // errors.js, window-records.js and the constants are found by their names below.
+  DataConsent: "functions and texts",
+  Drafts: "by the step and the stable ID of its tab, or the ID of its group or context",
   closedWindowIds: "window IDs",
   firstReads: "by native tab ID: a read that is under way, which takes its own entry out when it ends",
   tabNodeWatchers: "functions",
@@ -379,6 +386,7 @@ const NOT_FOLLOWED = {
   closedGroupIds: "group IDs",
   goneGroups: "group IDs",
   leavingTabs: "by native tab ID: closed tabs only",
+  closedDestination: "by native tab ID: closed tabs only",
   recentWindowIds: "window IDs",
   passedWindows: "window IDs",
   lateWindows: "closed windows",
@@ -392,6 +400,8 @@ const NOT_FOLLOWED = {
   revokedActionWindows: "window IDs",
   revokedActionPolicies: "policies",
   leftContextKeys: "storage keys",
+  contextIndex: "context IDs",
+  contextsFailure: "an error and its time",
   latestTabUses: "by the object of a saved context",
   apiWaiters: "action IDs",
   apiTickets: "tickets",
@@ -403,27 +413,98 @@ const NOT_FOLLOWED = {
   turns: "by the object of a request's parameters",
   movedClosedTabs: "stable IDs",
   views: "stable IDs",
+  bridgeState: "the state of the connection to the host",
+  reopenCheck:
+    "tabs that opened unloaded, as the browser reported them, until the check queued for them runs: one with an old ID is read as gone",
   storageWatchers: "functions",
   reportedErrors: "reports",
 };
 
+// The names of the collections that a script keeps at its top level. A table of constants is none.
+function topLevelCollections(text) {
+  const start = String.raw`(?:new (?:Weak)?(?:Map|Set)\(|\[|\{)`;
+  const names = new Set();
+  for (const [, name] of text.matchAll(new RegExp(String.raw`^(?:const|let) (\w+) = ${start}`, "gm"))) names.add(name);
+  for (const [, name] of text.matchAll(/^let (\w+)\b/gm)) {
+    if (new RegExp(String.raw`(?<![\w.])${name} (?:\?\?|\|\|)?= ${start}`).test(text)) names.add(name);
+  }
+  return [...names].filter(name => !/^[A-Z][A-Z_\d]*$/.test(name));
+}
+
+// What a function of a script does, without its comments.
+function codeOf(text, name) {
+  const start = text.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `${name} is there`);
+  return text.slice(start, text.indexOf("\n}\n", start)).replace(/\/\/.*$/gm, "");
+}
+
+// `unknown`: neither followed nor listed. `stale`: listed, and gone or followed. `unexplained`: listed without a reason.
+function sortCollections(declared, code, notFollowed) {
+  const followed = name => new RegExp(String.raw`\b${name}\b`).test(code);
+  return {
+    unknown: declared.filter(name => !followed(name) && !Object.hasOwn(notFollowed, name)),
+    stale: Object.keys(notFollowed).filter(name => !declared.includes(name) || followed(name)),
+    unexplained: Object.keys(notFollowed).filter(
+      name => typeof notFollowed[name] !== "string" || !/\p{L}{3}/u.test(notFollowed[name]),
+    ),
+  };
+}
+
 test("every collection of the background scripts is either followed to a tab's new ID, or listed with why not", () => {
-  const declared = backgroundScripts().flatMap(file =>
-    [...source(file).matchAll(/^(?:const|let) (\w+) = (?:new (?:Weak)?(?:Map|Set)\(|\[\];|\{\};)/gm)]
-      .map(([, name]) => name)
-      // A table of constants.
-      .filter(name => !/^[A-Z][A-Z_\d]*$/.test(name)),
-  );
-  assert.ok(declared.includes("tabNodeCache") && declared.includes("windowRecords"), "the scripts are read");
-  const followed = name => new RegExp(`\\b${name}\\b`).test(REPLACED);
-  const unknown = declared.filter(name => !followed(name) && !Object.hasOwn(NOT_FOLLOWED, name));
+  const declared = backgroundScripts().flatMap(file => topLevelCollections(source(file)));
+  for (const name of ["tabNodeCache", "windowRecords", "arrival", "Drafts"]) assert.ok(declared.includes(name), name);
+  const {unknown, stale, unexplained} = sortCollections(declared, codeOf(REPLACED, "followReplacedTab"), NOT_FOLLOWED);
   assert.deepEqual(
     unknown,
     [],
-    "Kept by a tab's native ID? Then move it to the new ID in chrome/replaced-tabs.js. Otherwise name it in NOT_FOLLOWED.",
+    "Kept by a tab's native ID? Then move it to the new ID in followReplacedTab. Otherwise name it in NOT_FOLLOWED.",
   );
-  const stale = Object.keys(NOT_FOLLOWED).filter(name => !declared.includes(name) || followed(name));
-  assert.deepEqual(stale, [], "NOT_FOLLOWED names a collection that is gone, or that replaced-tabs.js follows");
+  assert.deepEqual(stale, [], "NOT_FOLLOWED names a collection that is gone, or that followReplacedTab moves");
+  assert.deepEqual(unexplained, [], "NOT_FOLLOWED says for each collection why it needs nothing");
+});
+
+test("a collection counts as followed only in the code, as listed only with a reason, and is seen in a `let` and an object", () => {
+  const script = [
+    "const reviewTabs = new Map();",
+    "const reviewNamed = new Map();",
+    "let reviewLater = null;",
+    "const reviewHolder = {",
+    "  ids: new Set(),",
+    "};",
+    "let reviewCount = 0;",
+    "const REVIEW_LIMITS = new Map([[1, 2]]);",
+    "function open() {",
+    "  reviewLater = {windowId: 1, moving: new Set()};",
+    "  reviewCount = 1;",
+    "}",
+  ].join("\n");
+  const declared = topLevelCollections(script);
+  assert.deepEqual(declared, ["reviewTabs", "reviewNamed", "reviewHolder", "reviewLater"]);
+  const shim = [
+    "// reviewHolder is moved in followReplacedTab.",
+    "function followReplacedTab(added, removed) {",
+    "  // reviewNamed is only named here.",
+    "  rekey(others); // and reviewLater here",
+    "}",
+    "",
+    "function replacedTabs() {",
+    "  rekey(reviewTabs);",
+    "}",
+    "",
+  ].join("\n");
+  const code = codeOf(shim, "followReplacedTab");
+  assert.deepEqual(sortCollections(declared, code, {}), {unknown: declared, stale: [], unexplained: []});
+  assert.deepEqual(sortCollections(declared, code, {reviewTabs: "", reviewNamed: " - ", reviewLater: "window IDs"}), {
+    unknown: ["reviewHolder"],
+    stale: [],
+    unexplained: ["reviewTabs", "reviewNamed"],
+  });
+  const moved = codeOf(shim.replace("rekey(others);", "rekey(reviewHolder);"), "followReplacedTab");
+  assert.deepEqual(sortCollections(declared, moved, {reviewHolder: "window IDs", gone: "context IDs"}), {
+    unknown: ["reviewTabs", "reviewNamed", "reviewLater"],
+    stale: ["reviewHolder", "gone"],
+    unexplained: [],
+  });
 });
 
 test("each collection by native tab ID has the tab under its new ID, and nothing under the old one", () => {
