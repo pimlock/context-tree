@@ -568,6 +568,8 @@ With **All** or **Tabs**, three buttons below the results add more places to sea
 | **Parked contexts** | <kbd>Command+P</kbd> (macOS) / <kbd>Ctrl+P</kbd> (Windows/Linux) | The tabs and groups of parked contexts. Choosing one opens its context at that tab, or at the group's first tab |
 | **Recently closed** | <kbd>Command+R</kbd> (macOS) / <kbd>Ctrl+R</kbd> (Windows/Linux) | The last 50 tabs you closed. Choosing one brings it back with its history |
 
+The tabs of parked contexts are read after the open tabs are listed. With many of them that takes a moment, and until then **Tabs** ends with “Loading tabs…”, and **All** says it in the heading of its tabs.
+
 You can change these keys in [**Settings → Search**](https://pimlock.github.io/context-tree/pr-preview/pr-589/reference/settings.md#keys-for-the-search-buttons).
 
 ## More actions for a result
@@ -1955,7 +1957,7 @@ The table below describes a part of them in words. Every method is in `METHODS` 
 | `context.open-missing` | `windowId`. Opens those tabs in the window |
 | `context.open` | `contextId` |
 | `context.switch` | Destination `contextId`, optional source `windowId` (defaults to last focused window), optional `drops`, `replaces` and `keeps` (see `context.park`) |
-| `palette.tabs` | `windowId`, optional `all`, `recent`, `includeNotes`, `includeUnnamed` |
+| `palette.tabs` | `windowId`, optional `all`, `recent`, `includeNotes`, `includeUnnamed`. With `all` or `recent`, optional `parked`: `false` leaves out the tabs of parked contexts, and `"only"` gives those alone. Optional `contextId`: only the tabs of that context, from its window or, when it is parked, as they are saved |
 | `palette.groups` | None. The tab groups of every window and parked context, each with its `windowId` (`null` when parked) and `contextId` |
 | `tab.closed.list` | None |
 | `tab.closed.restore` | `sessionId` from `tab.closed.list`, or `latest: true` and `windowId` for the last tab closed in that window |
