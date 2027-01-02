@@ -40,8 +40,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # How many scenarios run at once: the runner has 4 cores and 16 GB, and runs nothing else.
-      CT_MAX_FIREFOXES: "4"
+      # How many scenarios run at once. The runner has 4 cores and 16 GB. With 3 a run takes about 21 minutes, and no
+      # scenario failed in 6 runs. With 4 it takes about 18, but in 3 of 8 runs a scenario failed and passed when run
+      # again, one of them after the harness had stopped it at 15 minutes. With 2 it takes about 30 minutes, with 1
+      # about 55.
+      CT_MAX_FIREFOXES: "3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

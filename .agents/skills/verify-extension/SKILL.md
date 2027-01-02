@@ -19,7 +19,7 @@ or sidebar panel, tooltips, native dialogs, or Firefox's own menus.
 node tests/e2e/vm.mjs doctor                   # what is missing; then Firefox starts and the extension loads
 node tests/e2e/vm.mjs run path/to/scenario.mjs --out DIR   # run a scenario, write PNGs + report.json
 node tests/e2e/vm.mjs run smoke your-tabs      # committed scenarios, by name
-node tests/e2e/vm.mjs run --all --out DIR      # every committed scenario, each in DIR/<name>; about 12 minutes
+node tests/e2e/vm.mjs run --all --out DIR      # every committed scenario, each in DIR/<name>; close to an hour, so leave it to CI
 node tests/e2e/vm.mjs shot sidebar.html --out DIR          # quick look at one page
 node tests/e2e/vm.mjs baseline --out DIR       # extract origin/main's extension/ for a before/after run
 node tests/e2e/vm.mjs clean                    # the VM's disk is full: remove old images of the harness, Chrome and the desktop

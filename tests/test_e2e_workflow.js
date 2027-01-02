@@ -81,6 +81,16 @@ test("the workflow can only read, gives way to a newer run, ends by itself, and 
   assert.equal(workflow.match(/uses: /g).length, uses(workflow).length, "every action is pinned to a commit");
   const mise = text => /^ {10}version: (\S+)$/m.exec(text)[1];
   assert.equal(mise(workflow), mise(chrome));
+  // As many scenarios at once as the workflow says, and two anywhere else.
+  const places = env =>
+    spawnSync(process.execPath, ["-e", 'import("./tests/vm/docker.mjs").then(vm => console.log(vm.MAX_FIREFOXES))'], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: {...process.env, CT_MAX_FIREFOXES: env},
+    }).stdout.trim();
+  const most = /^ {6}CT_MAX_FIREFOXES: "(\d)"$/m.exec(workflow)[1];
+  assert.deepEqual([places(most), places(""), places("many")], [most, "2", "2"]);
+  assert.match(read("scripts/test.sh"), /--jobs "\$\{CT_MAX_FIREFOXES:-2\}" /);
   // The name of the check, which a ruleset would require.
   assert.match(workflow, /^name: Firefox scenarios$/m);
   assert.match(workflow, /^ {2}e2e:\n {4}name: Firefox scenarios$/m);

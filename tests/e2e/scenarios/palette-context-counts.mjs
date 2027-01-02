@@ -103,7 +103,7 @@ export default async function paletteContextCounts(ctx) {
   };
   const removeFromTabs = async (page, title, saved = true) => {
     await search(page, `#${title}`);
-    await until(`${title} is the first result`, async () => (await results(page))[0]?.label === title);
+    assert.equal((await results(page))[0]?.label, title);
     await (saved ? chooseAction(page, "paletteRemoveSavedTab") : shiftDelete(page));
     await until(`${title} removed`, async () => !(await results(page)).some(result => result.label === title));
     assert.match(await ctx.focused(page), /^input#search/);
