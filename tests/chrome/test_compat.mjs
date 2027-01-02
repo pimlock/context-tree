@@ -63,7 +63,7 @@ function fakeChrome(overrides = {}) {
   return {
     runtime: {onMessage: event(), getManifest: () => ({action: {default_popup: "contexts.html"}})},
     windows: {getCurrent: async () => ({id: 1}), getAll: async () => [], onRemoved: event()},
-    tabs: {onCreated: event(), onUpdated: event(), onRemoved: event()},
+    tabs: {onCreated: event(), onUpdated: event(), onRemoved: event(), onReplaced: event()},
     storage: {onChanged: event(), session: {get: async () => ({}), set: async () => {}}},
     sessions: {},
     commands: {getAll: async () => []},
@@ -235,6 +235,7 @@ function strayingChrome({fails = false, closeFails = null, showFails = null} = {
       onCreated: event(),
       onUpdated: event(),
       onRemoved: {addListener: listener => removed.push(listener)},
+      onReplaced: event(),
       query: async () => tabs.filter(tab => tab.active).map(tab => ({...tab})),
       move: async (id, {windowId}) => {
         if (fails) throw new Error("Tabs cannot be edited right now (user may be dragging a tab).");
@@ -363,10 +364,10 @@ const SWALLOWS = {
   ],
 };
 
-test("compat.js and session-copy.js go on after any error only where the list above says why, and leave no promise without a catch", () => {
+test("the worker's own scripts go on after any error only where the list above says why, and leave no promise without a catch", () => {
   const found = [];
   const floating = [];
-  for (const file of ["compat.js", "session-copy.js"]) {
+  for (const file of ["compat.js", "session-copy.js", "replaced-tabs.js"]) {
     const lines = readFileSync(join(ROOT, "chrome", file), "utf8").split("\n");
     lines.forEach((line, index) => {
       // A promise that nobody waits for is started with `void`, and ends with its catch on the same line.
