@@ -8,6 +8,7 @@ import './product.css';
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const art = (name: string) => `${base}landing/${name}.webp`;
 const install = `${base}getting-started/installation/`;
+const chrome = 'https://chromewebstore.google.com/detail/context-tree/STORE_ID';
 ---
 
 <div class="ct-home not-content">
@@ -28,8 +29,11 @@ const install = `${base}getting-started/installation/`;
         <div class="ct-layer" data-k=".14"><img src={art('a-top-near')} alt="" /></div>
       </div>
       <div class="ct-intro">
-        <p>Tree-style tabs and named windows for Firefox. Come down into the branches and see how your tabs grow.</p>
-        <a class="ct-btn" href={install}>Install for Firefox</a>
+        <p>Tree-style tabs and named windows for Firefox and Chrome. Come down into the branches and see how your tabs grow.</p>
+        <div class="ct-get">
+          <a class="ct-btn" href={install}>Install for Firefox</a>
+          <a class="ct-btn ct-btn-second" href={chrome}>Add to Chrome <small>experimental</small></a>
+        </div>
       </div>
     </div>
     <div class="ct-scene" data-at="1" style="z-index:2">
@@ -248,6 +252,28 @@ const install = `${base}getting-started/installation/`;
   }
   .ct-btn:hover {
     background: #18514a;
+  }
+  .ct-get {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .ct-intro p {
+    text-wrap: balance;
+  }
+  .ct-btn-second {
+    gap: 8px;
+    border: 2px solid var(--ct-ink);
+    background: #f2fbe9;
+    color: var(--ct-ink) !important;
+  }
+  .ct-btn-second:hover {
+    background: #fff;
+  }
+  .ct-btn-second small {
+    font-size: 14px;
+    font-weight: 500;
   }
   .ct-home a:focus-visible {
     outline: 3px solid var(--ct-lime);

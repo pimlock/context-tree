@@ -8,7 +8,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Context Tree',
-      description: 'Your Firefox tabs as a tree, and a named window for each task that you can put away and open again.',
+      description: 'Your browser tabs as a tree, and a named window for each task that you can put away and open again.',
       logo: {
         src: './src/assets/logo.svg',
       },
