@@ -88,11 +88,41 @@ fn write_status(status: Value) {
     }
 }
 
-/// The last host status file, if any: `{"ok": bool, "message"?, "extensionVersion"?, "browser"?, "browserName"?, "at"}`.
+/// The last host status file, if any:
+/// `{"ok": bool, "message"?, "hostVersion"?, "extensionVersion"?, "browser"?, "browserName"?, "at"}`.
 /// "browser" is an application or executable; "browserName" is missing when that is not a browser the host knows.
+/// "hostVersion" is the host that wrote the file; hosts up to 0.37.0 left it out when they stopped with a "message".
 pub fn read_status() -> Option<Object> {
     let data = fs::read(host_status_path()).ok()?;
     parse_object(&data)
+}
+
+/// Why the last host to start stopped, from its status file.
+pub struct Stopped {
+    pub message: String,
+    /// What to call that host when it was not this version of the program, such as "version 0.37.0". Its reason is
+    /// about that version: an update of the host may be just what it asked for.
+    pub other: Option<String>,
+}
+
+/// None when no host has stopped with a reason since one last ran.
+pub fn last_stop() -> Option<Stopped> {
+    let status = read_status().filter(|status| status.get("ok") == Some(&Value::Bool(false)))?;
+    let message = str_field(&status, "message")?.to_owned();
+    let other = match str_field(&status, "hostVersion") {
+        Some(version) if version == crate::VERSION => None,
+        Some(version)
+            if version.len() <= 40
+                && version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b)) =>
+        {
+            Some(format!("version {version}"))
+        }
+        // Hosts up to 0.37.0 wrote no version with their reason.
+        _ => Some("an older version".to_owned()),
+    };
+    Some(Stopped { message, other })
 }
 
 /// Why the host cannot run. The extension translates the code with its details; an older extension, and any case without
@@ -142,7 +172,7 @@ fn give_up(message: String) -> Result<i32> {
         .as_ref()
         .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)));
     if !another_runs {
-        write_status(json!({"ok": false, "message": message, "at": now_ms()}));
+        write_status(json!({"ok": false, "message": message, "hostVersion": crate::VERSION, "at": now_ms()}));
     }
     Err(message.into())
 }
