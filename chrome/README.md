@@ -67,7 +67,26 @@ To add one, give it a code and the English text in `REFUSALS`, throw `refusal("c
 language in `messages.json`. The tests in `tests/chrome` fail when one of these is missing or says something else in
 English, and when `compat.js` makes an error without a code. Any other error is Chrome's own or a failure: the shim
 passes it on as it is, so that the worker reports it. Two are Firefox's messages for a window or tab that is gone,
-which the session values need (`GONE_ERRORS` in `errors.js`).
+which the session values need (`GONE_ERRORS` in `errors.js`): they take the place of Chrome's message for the same
+thing, and of no other failure.
+
+### What the shim goes on after
+
+In a few places `compat.js` and `session-copy.js` go on after a call that failed: a closed tab's values are not
+forgotten, a tab that was reopened in the wrong window is not closed again, the copy of the session values is not
+saved. Such a failure is reported as the worker's own scripts report theirs, with `reportUnlessGone` of `errors.js`
+([Errors in the background](../CONTRIBUTING.md#architecture--testing-notes)): nothing when it says that a tab or a
+window is gone or that Chrome is quitting ("The browser is shutting down.", its answer to every call then), and
+anything else in the console and in `error.list`, as `compat.js: <what>` or `session-copy.js: <what>`. `compat.js`
+loads before `errors.js`, so it looks the function up when a call has failed (`unlessGone`), and hands it to
+`session-copy.js`. A page has no `errors.js`. Of these places it runs only the one that asks for its own window,
+and a failure there goes to the page's console.
+
+Three places report nothing on purpose. The queue of the session copy goes on after a task that failed, whose failure
+goes to whoever queued it. `tabs.discard` leaves out a tab that Chrome does not unload ("Cannot discard tab with id:
+N."), as Firefox does. A Toggle sidebar shortcut in a window without a tab, such as DevTools, is only a warning in
+the console. `tests/chrome/test_compat.mjs` fails for a new catch that goes on after any error, and for a promise
+that nobody waits for without a catch.
 
 ## Native host
 
@@ -141,11 +160,12 @@ also removes its old versions. Screenshots and `report.json` files go to `tests/
 
 `tests/chrome/chrome.mjs` provides the same `ctx` as the Firefox harness, so Firefox scenarios run unchanged. It also
 adds `screen()` (a capture of the whole X screen), `xkey()` (real key presses), `findPage()`,
-`stopServiceWorker()` and `restart()`. A scenario can export `launchOptions = {attachWorker: false}` to keep DevTools off the worker.
+`stopServiceWorker()`, `restart()` and `quit()`. A scenario can export `launchOptions = {attachWorker: false}` to keep DevTools off the worker.
 DevTools attached to the worker stops Chrome from restarting it.
 
 A run fails on an error that its scenario did not name with `ctx.expectErrors`, as in the Firefox harness, and on a
-named one that did not happen. `ctx.consoleErrors` has these lines, each once:
+named one that did not happen. It ends by quitting Chromium, and what is logged meanwhile counts too.
+`ctx.consoleErrors` has these lines, each once:
 
 - `console.error`, uncaught errors and unhandled rejections of every page of the extension, also the toolbar popup, the
   side panel and the pages that the extension opens itself: `[sidebar.html] …`, `[options.html#tools] uncaught: TypeError: …`.
@@ -156,8 +176,17 @@ named one that did not happen. `ctx.consoleErrors` has these lines, each once:
 
 The worker keeps its reports only in memory, so the list ends with the worker. The run reads it as it ends, and
 `stopServiceWorker()` and `restart()` read it before they stop the worker, so a report from before such a stop counts.
-With `attachWorker: false` the worker's console is not read. Such a run then misses an error that the worker did not
-catch, and a report from before Chrome stopped the worker by itself, after 30 seconds without work.
+
+With `attachWorker: false` the worker's console is not read. The run takes the worker's lines from Chrome's own list
+of the extension's errors instead, the one behind **Errors** on `chrome://extensions`
+(`chrome.developerPrivate.getExtensionInfo(id).runtimeErrors`), at the same moments as the worker's list. Chrome
+keeps that list only in developer mode, which such a run turns on in the profile before Chromium starts. The list
+has what the worker logged with `console.error` and what it did not catch, with no DevTools attached, and keeps it
+over a stop of the worker, also one that Chrome makes by itself after 30 seconds without work. It is empty again
+after a restart of Chromium, so `restart()` reads it first. The harness asks from a `chrome://extensions` page that
+is a hidden target of DevTools: it is no tab, and is not among the tabs, windows and closed tabs that a scenario
+counts. Chrome keeps at most 100 entries for an extension (`kMaxErrorsPerExtension`). What the worker logs while
+Chromium quits is read only with DevTools on the worker: nothing can be asked of a browser that is gone.
 
 | Scenario | Covers |
 | --- | --- |
@@ -170,9 +199,11 @@ catch, and a report from before Chrome stopped the worker by itself, after 30 se
 | `firefox-closed-windows` | a window that closes while the worker saves it, or while the windows of empty contexts are saved, leaves nothing by its ID in the worker's memory, and no window goes on waiting for its tabs |
 | `firefox-bridge-v3` | native messaging: pair, read, apply with approval, auto-approval, open parked, Alfred |
 | `extension-errors` | the run's list of errors has each error of a page, the popup and the worker once, and what the worker reported |
+| `gone-errors` | what Chromium answers for a tab, window, group or closed tab that is gone counts as gone, and so does a tab that it does not unload for `tabs.discard`; any other failure is reported, also one that `compat.js` goes on after |
+| `quit` | a user quits with two windows open, by Exit in Chromium's menu: the worker reports nothing and leaves no rejection without a catch |
 | `refusals` | what `compat.js` refuses shows in the page's language (`--locale pl`), and the worker reports none of it |
 | `host-not-found` | Settings' help when Chrome finds no host, or one that does not allow the extension, and when the host fails; when the extension is too old for the host, it names Chrome's extensions page; `setup --browser chromium` connects it, and `doctor` names Chromium |
-| `firefox-setup-after-outdated-host` | after the extension refused a host as too old, `setup --browser chromium` and `doctor` name the switch and **Try again** as Settings shows them; pressing the button connects the new host, and `setup` pairs |
+| `firefox-setup-after-outdated-host` | after the extension refused a host as too old, Settings' help names **Try again**, and `setup --browser chromium` and `doctor` name the switch and that button as Settings shows them; once `setup` has registered the new host, no command repeats the old host's advice to update; pressing the button connects the new host, and `setup` pairs |
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
 | `new-tab` | Ctrl+T opens a top-level tab, a link a child; Settings' place for new tabs, also after a worker stop |
 | `duplicate-tab` | Duplicate tab from the sidebar and the palette: after the branch, unpinned, in the group, and a selection |

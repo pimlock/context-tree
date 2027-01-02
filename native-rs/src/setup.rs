@@ -10,10 +10,10 @@ use serde_json::{Value, json};
 use crate::browser::{Browser, capitalized};
 use crate::cli::{self, Args};
 use crate::client::{call, data_problem, load_token, not_paired_message, pairing_steps};
-use crate::host::{browser_in_messages, read_status, reload_advice, running_browser, running_host};
+use crate::host::{Stopped, browser_in_messages, last_stop, reload_advice, running_browser, running_host};
 use crate::paths::{private_directory, root_dir, socket_path, uid};
 use crate::program::program;
-use crate::protocol::{EXIT_FAILURE, Error, HOST_NAME, PROTOCOL, Result, str_field};
+use crate::protocol::{EXIT_FAILURE, Error, HOST_NAME, PROTOCOL, Result};
 use crate::render::{approval_summary, scopes_summary};
 
 /// The path the browser should start. Package managers keep each version in its own directory (Homebrew's
@@ -159,6 +159,12 @@ const TRY_AGAIN: &str = "press “Try again” below it if it is already on";
 /// through a host that it started.
 fn reconnect(browser: Browser) -> String {
     format!("{TURN_ON} in {}, or {TRY_AGAIN}", browser.name())
+}
+
+/// The same without the browser's name, for a message that has it already or cannot know it: while no host runs,
+/// nothing says which browser the last one served.
+pub fn connect_steps() -> String {
+    format!("{TURN_ON}, or {TRY_AGAIN}")
 }
 
 fn setup_command(browser: Browser) -> String {
@@ -330,6 +336,8 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
         }
     };
     let shown = target.display();
+    // Whether the browser starts this binary, and so this version of the host.
+    let mut starts_this = false;
     match read_manifest(&target) {
         None => report.add(
             out,
@@ -347,6 +355,7 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
         )?,
         Some(Some(Registration { path, value })) => {
             let mut problems = 0;
+            starts_this = current_executable().is_ok_and(|executable| Path::new(&path) == executable);
             if value["name"] != HOST_NAME || value["type"] != "stdio" {
                 problems += 1;
                 let message = format!("{shown} must have name \"{HOST_NAME}\" and type \"stdio\". {fix}");
@@ -390,26 +399,34 @@ pub fn doctor(out: &mut impl Write, browser: Browser, client: &str, json_output:
         }
     }
     let socket = socket_path();
-    let status = read_status();
     let running = running_browser();
     let in_browser = running.as_ref().map_or_else(String::new, |name| format!(" in {name}"));
     match running_host() {
         None => {
             // A host's reason for stopping (host.rs) ends with "then reconnect" and names no control.
-            let connect = format!("{TURN_ON}, or {TRY_AGAIN}. {PLACE}");
-            let reason = status
-                .as_ref()
-                .filter(|status| status.get("ok") == Some(&Value::Bool(false)))
-                .and_then(|status| str_field(status, "message"))
-                .map_or_else(
-                    || {
-                        format!(
-                            "No host is running. Start {} with Context Tree. If it runs, {connect}",
-                            browser.name()
-                        )
-                    },
-                    |message| format!("No host is running. The last one stopped: {message} To reconnect, {connect}"),
-                );
+            let connect = format!("{}. {PLACE}", connect_steps());
+            let start = format!("Start {} with Context Tree. If it runs, {connect}", browser.name());
+            let reason = match last_stop() {
+                None => format!("No host is running. {start}"),
+                Some(Stopped { message, other: None }) => {
+                    format!("No host is running. The last one stopped: {message} To reconnect, {connect}")
+                }
+                // The browser starts this version now, and no command can tell whether it has tried to.
+                Some(Stopped { other: Some(other), .. }) if starts_this => format!(
+                    "No host is running. The last one to start was {other}, not this one ({}), so why it stopped \
+                     says nothing about this one. {start}",
+                    crate::VERSION
+                ),
+                // What the browser starts may be that version, so its reason may still apply.
+                Some(Stopped {
+                    message,
+                    other: Some(other),
+                }) => format!(
+                    "No host is running. The last one to start was {other}, not this one ({}), and stopped: \
+                     {message} To reconnect, {connect}",
+                    crate::VERSION
+                ),
+            };
             report.add(out, json_output, "fail", "host", reason)?;
             return finish(out, json_output, report);
         }

@@ -10,13 +10,14 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::browser::capitalized;
-use crate::host::{browser_in_messages, read_status};
+use crate::host::{Stopped, browser_in_messages, last_stop};
 use crate::paths::{check_private_directory, clients_dir, private_directory, root_dir, socket_dir, socket_path, uid};
 use crate::peercred::peer_uid;
 use crate::program::program;
 use crate::protocol::{
-    Error, LineError, PROTOCOL, Result, hex, is_token, parse_object, random_hex, read_line, request_timeout, str_field,
+    Error, LineError, PROTOCOL, Result, hex, is_token, parse_object, random_hex, read_line, request_timeout,
 };
+use crate::setup::connect_steps;
 
 /// What a paired client's status says when the browser may not share tabs with tools. Older extensions and
 /// browsers without that permission leave `dataAllowed` out.
@@ -156,23 +157,34 @@ pub fn call_ok(method: &str, params: Value, auth: Option<&str>) -> Result<Value>
     call(method, params, auth)?.map_err(ApiError::into_error)
 }
 
-/// Why the socket is missing: the host's own last words if it stopped, else the generic hint.
+/// Why the socket is missing: the host's own last words if it stopped, else the generic hint. Each ends with what to
+/// do now. A host's reason ends with "then reconnect" and names no control, and the extension that got it does not try
+/// again by itself.
 pub fn unavailable_message() -> String {
     let path = socket_path();
-    if let Some(status) = read_status()
-        && status.get("ok") == Some(&Value::Bool(false))
-        && let Some(message) = str_field(&status, "message")
-    {
-        return format!(
-            "Context Tree is not connected at {}. The host stopped: {message}",
-            path.display()
-        );
+    let doctor = format!("If it still fails, run `{} doctor`.", program());
+    match last_stop() {
+        Some(Stopped { message, other: None }) => format!(
+            "Context Tree is not connected at {}. The host stopped: {message} To reconnect, {}. {doctor}",
+            path.display(),
+            connect_steps()
+        ),
+        // Another version's reason may be about what has changed since, such as a host that was too old. `doctor`
+        // shows it while the browser may still start that version.
+        Some(Stopped { other: Some(other), .. }) => format!(
+            "Context Tree is not connected (no socket at {}). The last host to start was {other}, not this one ({}), \
+             so why it stopped says nothing about this one. Start {} with Context Tree. If it runs, {}. {doctor}",
+            path.display(),
+            crate::VERSION,
+            browser_in_messages(),
+            connect_steps()
+        ),
+        None => format!(
+            "Context Tree is not connected (no socket at {}). {}",
+            path.display(),
+            connect_hint()
+        ),
     }
-    format!(
-        "Context Tree is not connected (no socket at {}). {}",
-        path.display(),
-        connect_hint()
-    )
 }
 
 fn connect() -> Result<UnixStream> {
