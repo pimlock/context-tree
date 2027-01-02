@@ -23,10 +23,12 @@ const ALL = {allContexts: true, contextIds: [], notes: true, parked: true, write
 
 // Two windows with a context each, and a clock that the test moves. "work" has the tabs b and c in a group, unless
 // `tabs` and `group` say otherwise.
+// With `refuses`, the context store can't read the saved contexts from the start, until `h.storeWorks()`.
 async function setup({
   tabs = [tab("a", null, {active: true}), tab("b"), tab("c"), tab("d")],
   group = ["b", "c"],
   live = ["work", "home"],
+  refuses = false,
 } = {}) {
   const firefox = createFirefox({
     contexts: {
@@ -37,6 +39,7 @@ async function setup({
     clock: createClock(Date.UTC(2026, 2, 1)),
   });
   await firefox.browser.contextualIdentities.create({name: "Job", color: "blue", icon: "circle"});
+  if (refuses) firefox.fault.storageSet = values => "contextIndex.v1" in values;
   const timers = [];
   const globals = {
     // A hash is there at once, so that the background only ever waits for the test's timers and for Firefox (`flush`).
@@ -55,6 +58,13 @@ async function setup({
     },
   };
   const h = {firefox, timers, ...loadBackground(firefox, {globals})};
+  if (refuses) h.expectReports("start: read the saved contexts: Error: Simulated storageSet failure");
+  // The storage works again, and the store's next try, ten seconds after its last one, reads the contexts.
+  h.storeWorks = async () => {
+    firefox.fault.storageSet = null;
+    await pass(h, 10000);
+    await h.ask("context.list", {});
+  };
   h.windowOf = id => [...firefox.windows.values()].find(win => win.contextId === id)?.id;
   h.work = h.windowOf("work");
   h.home = h.windowOf("home");
@@ -1200,4 +1210,105 @@ test("a window that closes within the wait is never marked", async () => {
   assert.equal(parking.reply.ok, true);
   assert.equal(h.run(`isGoing(${h.work})`), false);
   assert.equal(h.run(`Boolean(knownWindow(${h.work}))`), false);
+});
+
+// ---------- While the saved contexts can't be read (#583) ----------
+// A close of open tabs goes on without them (closeTabs). The window's context is known only by its ID, which is a
+// value of the window, so the wait outside the queue keeps the window and that context busy as at any other time.
+
+test("while the saved contexts can't be read, a tab that asks keeps its window and its context busy, and the other window works", async () => {
+  for (const answer of ["stay", "leave"]) {
+    const h = await setup({refuses: true});
+    assert.equal((await h.request("context.list", {})).code, "contextsNotRead");
+    const {prompt, closing} = await closeWithPrompt(h, ["c"], {tabIds: ["b", "c"], record: true});
+    assert.deepEqual(
+      JSON.parse(h.run(`JSON.stringify([...slowCloses].map(([id, close]) => [id, close.contextId, close.going]))`)),
+      [[h.work, "work", []]],
+      "the context's ID is the window's value, which needs no store",
+    );
+    assert.equal(h.strip(), "a c d", "the tab that does not ask is gone, and the other one is out of the group");
+    // The other window is answered, and what names this window or its context waits.
+    assert.equal((await h.ask("tree.get", {windowId: h.home})).length, 2);
+    await h.ask("tab.close", {windowId: h.home, tabIds: ["h2"]});
+    const own = started(h.request("tab.pin", {windowId: h.work, tabIds: ["d"], pinned: true}));
+    const named = started(h.request("context.rename", {contextId: "work", name: "Job"}));
+    await pass(h, 1000);
+    assert.deepEqual([own.reply, named.reply], [undefined, undefined]);
+    await prompt[answer]();
+    await pass(h, 1000);
+    assert.equal(closing.reply.ok, true, closing.reply.error);
+    assert.equal(closing.reply.result.closed, answer === "stay" ? 1 : 2);
+    assert.equal(own.reply.ok, true, "then the request for the window runs, and pins d");
+    assert.equal(h.strip(), answer === "stay" ? "d a c*" : "d a", "a tab that stayed is in its group again");
+    assert.equal(named.reply.code, "contextsNotRead", "and the one for the context is refused like any other");
+    assert.equal(h.run("slowCloses.size"), 0);
+    assert.deepEqual(
+      h.firefox.storage["contexts.v1"].work.tabs.map(node => node.id),
+      ["a", "b", "c", "d"],
+    );
+    assert.equal(h.firefox.storage["contextIndex.v1"], undefined, "nothing of a context was written");
+  }
+});
+
+test("a branch that is the whole window and closes after the store works again empties no context: the close began without it", async () => {
+  for (const answer of ["stay", "leave"]) {
+    const h = await setup({
+      tabs: [tab("a", null, {active: true}), tab("a1", "a"), tab("a2", "a")],
+      group: [],
+      refuses: true,
+    });
+    const {prompt, closing} = await closeWithPrompt(h, ["a1"], {tabIds: ["a"], includeDescendants: true, record: true});
+    assert.deepEqual(
+      JSON.parse(h.run(`JSON.stringify([...slowCloses].map(([id, close]) => [id, close.contextId, close.going]))`)),
+      [[h.work, "work", [h.work]]],
+      "Firefox closes the window with all of its tabs, so it counts as going",
+    );
+    // The storage works while the page still asks. No save stores the window or its context until the answer.
+    await h.storeWorks();
+    await pass(h, 20000);
+    assert.deepEqual(
+      h.saved().tabs.map(node => node.id),
+      ["a", "a1", "a2"],
+    );
+    assert.equal(h.saved().savedAt, undefined, "as it was stored");
+    await prompt[answer]();
+    await pass(h, 20000);
+    assert.equal(closing.reply.ok, true, closing.reply.error);
+    const {closed, record} = closing.reply.result;
+    if (answer === "stay") {
+      assert.equal(closed, 0);
+      assert.equal(record, null);
+      assert.equal(h.strip(), "a a1 a2");
+      assert.deepEqual(
+        h.saved().tabs.map(node => node.id),
+        ["a", "a1", "a2"],
+        "saved as the window is",
+      );
+      continue;
+    }
+    assert.equal(closed, 3);
+    assert.equal(h.firefox.windows.has(h.work), false);
+    assert.deepEqual([record.contextId, record.savedAt, record.emptied], ["work", null, false]);
+    // With the contexts read at its start, this close empties the context and records what it had.
+    assert.deepEqual(
+      h.saved().tabs.map(node => node.id),
+      ["a", "a1", "a2"],
+      "the context keeps its saved tabs",
+    );
+    assert.equal(h.firefox.storage["emptiedContexts.v1"], undefined);
+    // The undo opens the context again, with the tabs where they were.
+    const undone = await h.ask("branch.undo", {});
+    assert.deepEqual(
+      (await h.ask("tree.get", {windowId: undone.windowId})).map(node => [node.id, node.parentId]),
+      [
+        ["a", null],
+        ["a1", "a"],
+        ["a2", "a"],
+      ],
+    );
+    assert.deepEqual(
+      h.saved().tabs.map(node => node.id),
+      ["a", "a1", "a2"],
+    );
+  }
 });

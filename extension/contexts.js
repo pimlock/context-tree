@@ -309,10 +309,18 @@ async function finish(callback) {
     await callback();
     window.close();
   } catch (error) {
-    statusLine.textContent = error.message;
+    showFailure(error);
   } finally {
     busy = false;
   }
+}
+
+// Says in the status line what failed. A request that was refused because the saved contexts can't be read also brings
+// the notice, in a palette that has none yet: Chrome can start its background again under an open palette, and the
+// store can then refuse what it gave before.
+function showFailure(error) {
+  statusLine.textContent = error.message;
+  if (refusesContexts(error)) contextsRefused(error);
 }
 
 function openApprovals() {
@@ -599,7 +607,7 @@ async function closeContext(context, deleting, keeps = false) {
     if (step) leaveSteps();
     render();
   } catch (error) {
-    statusLine.textContent = error.message;
+    showFailure(error);
     if (!deleting && error.code === "windowNotClosed") parkWhenClosed(context);
     isStale = isParkLossError(error);
   } finally {
@@ -692,12 +700,15 @@ function tabGroupItem(id, tabGroup, members) {
   };
 }
 
+// Whether an action of a group is offered: all but the move to another context while the saved contexts can't be read.
+const isOffered = ({id}) => !contextsRefusal || id !== "move-group";
+
 // The actions of the sidebar's group menu. Those of a group in a parked context need its window.
 function tabGroupActions(group, list, reveal) {
   const saved = group.windowId === null;
   const link = groupLinkEntry(group);
   const operations = {...groupOperations, close: () => closeTabGroup(group)};
-  const menu = saved ? [] : groupActionSections(group, list.length, operations).flat();
+  const menu = saved ? [] : groupActionSections(group, list.length, operations).flat().filter(isOffered);
   // Close group stays last, as in the menu.
   const entries = [...menu.slice(0, -1), ...(link ? [link] : []), ...menu.slice(-1)];
   return [
@@ -742,12 +753,12 @@ async function closeTabGroup(group) {
     if (closed) branchUndoAvailable = true;
     statusLine.textContent = closedMessage(closed);
     // A page can have asked to stay, and when the window closed, its context is parked.
-    [contexts] = await Promise.all([call("context.list"), loadTabs()]);
+    [contexts] = await Promise.all([contextsNow(), loadTabs()]);
     // Its tabs can be results too, so the highlight goes to the nearest one that is left.
     render({from});
     await refreshRecentlyClosed();
   } catch (error) {
-    statusLine.textContent = error.message;
+    showFailure(error);
   } finally {
     busy = false;
     search.focus();
@@ -808,6 +819,17 @@ function closedItem({sessionId, title, url, closedAt}) {
   };
 }
 
+// The contexts after something closed. While they can't be read there are none to list, as when the palette opened.
+async function contextsNow() {
+  try {
+    return await call("context.list");
+  } catch (error) {
+    if (!refusesContexts(error)) throw error;
+    contextsRefused(error);
+    return [];
+  }
+}
+
 // More than one tab closed from one live result is a branch or a group, which Undo close branch can restore.
 function closedMessage(closed) {
   const message = tp("sidebarClosedTabs", closed);
@@ -837,7 +859,7 @@ async function closeTab(tab, {includeDescendants = false} = {}) {
       statusLine.textContent = closedMessage(closed);
       if (closed > 1) branchUndoAvailable = true;
     }
-    contexts = await call("context.list");
+    contexts = await contextsNow();
     // When its window closed, the tabs the context has saved are its results from now on.
     const context = contexts.find(item => item.id === tab.contextId);
     const listed = live && context?.windowId === null && context.tabs > 0;
@@ -851,7 +873,7 @@ async function closeTab(tab, {includeDescendants = false} = {}) {
     render({keepActive: true});
     if (live) await refreshRecentlyClosed();
   } catch (error) {
-    statusLine.textContent = error.message;
+    showFailure(error);
   } finally {
     busy = false;
     search.focus();
@@ -891,6 +913,7 @@ function tabActions(tab) {
         childCount: saved ? 0 : childrenOf(tab).length,
         closeKey: CLOSE_KEY,
         containers: Containers.any(),
+        contextsUnknown: Boolean(contextsRefusal),
       },
       {
         move: () => startMove([{id: tab.tabId, title: tab.title, url: tab.url}], tab.windowId),
@@ -964,6 +987,7 @@ function commandEntries() {
       alwaysShowNotes,
       fullNote: targetIds.size === 1 ? sidebar?.fullNote?.([...targetIds][0]) : undefined,
       containers: Containers.any(),
+      contextsUnknown: Boolean(contextsRefusal),
       grouped: tabs.some(
         tab => tab.windowId === windowId && tab.groupId && previewTargets().some(target => target.id === tab.tabId),
       ),
@@ -1043,6 +1067,7 @@ function commandEntries() {
   const groupCommands = group
     ? groupActionSections(group, windowTabsOf(group).length, groupOperations)
         .flat()
+        .filter(isOffered)
         .map(({id, label, detail, icon: iconName, run}) => [id, label, detail, iconName, run])
     : [];
   const groupRow = group?.note && inSidebar && !alwaysShowNotes ? {id: sidebar.groupRowId(group)} : null;
@@ -1411,8 +1436,8 @@ function commandEntries() {
   // Second while tools get nothing: in view, but Enter in the empty palette still runs the most used command.
   const allow = commands.findIndex(([id]) => id === "allow-tool-data");
   if (allow !== -1) commands.splice(1, 0, ...commands.splice(allow, 1));
-  // Without the saved contexts, this window is not known to have no name, and no context can be made or parked.
-  const offered = contextsRefusal ? commands.filter(([id]) => !UNNAMED_WINDOW_COMMANDS.has(id)) : commands;
+  // Without the saved contexts, this window is not known to have no name, and nothing that reads or saves one runs.
+  const offered = contextsRefusal ? commands.filter(([id]) => !CONTEXT_COMMANDS.has(id)) : commands;
   return offered.map(([id, label, detail, iconName, runCommand, usesTabs = false, keywords = ""]) => ({
     kind: "command",
     group: "commands",
@@ -1430,7 +1455,7 @@ function commandEntries() {
       try {
         await runCommand();
       } catch (error) {
-        statusLine.textContent = error.message;
+        showFailure(error);
       }
     },
   }));
@@ -1556,7 +1581,7 @@ async function startGroupPick(targets, targetWindowId) {
     groupStep.groups = list.filter(group => !current.length || current.some(tab => tab.groupId !== group.id));
     if (step === groupStep) renderLoaded();
   } catch (error) {
-    if (step === groupStep) statusLine.textContent = error.message;
+    if (step === groupStep) showFailure(error);
   }
 }
 
@@ -1692,7 +1717,7 @@ async function startNote(tab) {
     noteStep.draft = openDraft(`note:tab:${tab.tabId}`, note);
     renderPreview();
   } catch (error) {
-    if (step === noteStep) statusLine.textContent = error.message;
+    if (step === noteStep) showFailure(error);
   }
 }
 
@@ -1707,7 +1732,7 @@ async function startContextNote(context, archive = false) {
     noteStep.draft = openDraft(`${archive ? "archive" : "note"}:context:${context.id}`, note);
     renderPreview();
   } catch (error) {
-    if (step === noteStep) statusLine.textContent = error.message;
+    if (step === noteStep) showFailure(error);
   }
 }
 
@@ -1970,6 +1995,12 @@ async function toggleTabSource(source) {
   if (source === "saved" && enabled) await parkedLoad;
 }
 
+// The tabs of parked contexts can't be listed while the saved contexts can't be read. Their source is then off,
+// whatever the user chose for it, and says why: it must not look like one that is on and finds nothing.
+function isSourceOff(source) {
+  return source === "saved" && Boolean(contextsRefusal);
+}
+
 function shortcutCaps(shortcut) {
   return keyCaps(shortcutKeys(shortcut, IS_MAC));
 }
@@ -1985,8 +2016,9 @@ function updateSourceToggles() {
   button.disabled = bookmarkBusy;
   button.setAttribute("aria-pressed", String(includeBookmarks));
   for (const [source, enabled] of Object.entries(tabSources)) {
-    $(`toggle-${source}`).setAttribute("aria-pressed", String(enabled));
+    $(`toggle-${source}`).setAttribute("aria-pressed", String(enabled && !isSourceOff(source)));
   }
+  /** @type {HTMLButtonElement} */ ($("toggle-saved")).disabled = isSourceOff("saved");
   for (const [source, shortcut] of Object.entries(searchShortcuts)) {
     const toggle = $(`toggle-${source}`);
     if (shortcut) toggle.setAttribute("aria-keyshortcuts", shortcut);
@@ -1995,7 +2027,7 @@ function updateSourceToggles() {
     const keys = shortcut ? shortcutKeys(shortcut, IS_MAC) : [];
     hint.replaceChildren(...(keys.length ? [keyCaps(keys)] : []));
     const names = keys.map(key => key.name);
-    toggle.title = shortcut ? t("paletteShortcutTitle", names.join("+")) : "";
+    toggle.title = isSourceOff(source) ? contextsRefusal : shortcut ? t("paletteShortcutTitle", names.join("+")) : "";
     hint.hidden = !shortcut;
   }
 }
@@ -2042,8 +2074,19 @@ function hasNoContexts() {
 // These came later than other commands with words like "show" and "note". Until they are used, they stay behind them, so
 // that a search somebody knows still runs what it ran before. So does one that closes the tab and has "go" in its name.
 const LATE_COMMANDS = new Set(["full-note", "full-group-note", "go-to-copy"]);
-// The commands that a window without a context always has. They are left out while the saved contexts can't be read.
-const UNNAMED_WINDOW_COMMANDS = new Set(["new-context", "rename", "park-context"]);
+// The commands that are left out while the saved contexts can't be read, as the background would refuse them: the three
+// that a window without a context always has, and those that read or save a context whatever the window has. The ones
+// for this window's context are not listed then either, as no context is (commandEntries). Every other command is
+// about the open tabs, a setting or another page, and runs.
+const CONTEXT_COMMANDS = new Set([
+  "new-context",
+  "rename",
+  "park-context",
+  "go-to-copy",
+  "undo",
+  "save-contexts",
+  "load-contexts",
+]);
 function foundCommands() {
   const found = filtered(commandEntries(), true);
   const late = ({id}) => LATE_COMMANDS.has(id) && !commandUsage[id];
@@ -2053,7 +2096,10 @@ function foundCommands() {
 function computeMatches() {
   groupTotals = {};
   if (step?.type === "actions") return filtered(step.list);
-  if (step?.type === "move") return [...filtered(moveDestinations(), true), ...newContextDestination()];
+  // No destination is known while the saved contexts can't be read, and a new context can't be made.
+  if (step?.type === "move") {
+    return contextsRefusal ? [] : [...filtered(moveDestinations(), true), ...newContextDestination()];
+  }
   if (step?.type === "group") return groupChoices();
   if (step) return [];
   if (hasNoContexts()) return commandEntries().filter(command => command.id === "rename");
@@ -2133,12 +2179,12 @@ function render({keepActive = false, from = null} = {}) {
   results.replaceChildren();
   results.hidden = step?.type === "rename" || step?.type === "tab-name" || step?.type === "note";
   if (hasNoContexts()) results.append(element("li", "empty", t("paletteNoContexts")));
-  const alike = step?.type === "move" ? lookAlikeDestination() : undefined;
+  const alike = step?.type === "move" && !contextsRefusal ? lookAlikeDestination() : undefined;
   if (alike !== undefined) results.append(element("li", "empty", t("nameLooksUsed", [search.value.trim(), alike])));
   renderMore(Math.max(active, 0));
-  // While the saved contexts can't be read, the notice says why contexts and tabs are missing. Only a search of the
-  // commands, or of what a step lists, is then known to find nothing.
-  const unknown = Boolean(contextsRefusal) && !step && scope !== "commands";
+  // While the saved contexts can't be read, the notice says why contexts, parked tabs and destinations are missing. Only
+  // a search of the commands, or of what another step lists, is then known to find nothing.
+  const unknown = Boolean(contextsRefusal) && (step ? step.type === "move" : scope !== "commands");
   loadingLine =
     awaitsParked && scope === "tabs" && matches.length ? element("li", "empty", t("paletteLoadingTabs")) : null;
   if (loadingLine) results.append(loadingLine);
@@ -2957,8 +3003,9 @@ function renderPreview() {
   else if (item.kind === "tab-group") tabGroupPreview(item, out, buttons);
   else if (item.kind === "command" || item.kind === "new-destination") {
     out.push(previewHead([heading(item.label), element("p", "sub", item.detail)], buttons));
-    if (item.usesTabs) {
-      const targets = item.usesTabs === "last" ? previewTargets().slice(-1) : previewTargets();
+    const targets = item.usesTabs === "last" ? previewTargets().slice(-1) : previewTargets();
+    // Not while the tabs are still to come: the line would stand alone.
+    if (item.usesTabs && targets.length) {
       out.push(
         element("p", "sub", selection.length ? t("paletteAppliesToSelection") : t("paletteAppliesToActive")),
         targetList(targets),
@@ -3252,8 +3299,11 @@ previewResizer.ondblclick = () => {
   search.focus();
 };
 
+// A window whose context can't be read is not known to have no name.
 function windowName(tab) {
-  return tab.contextName ?? (tab.windowId === windowId ? t("paletteCurrentWindow") : t("sidebarUnnamedWindow"));
+  if (tab.contextName) return tab.contextName;
+  if (tab.windowId === windowId) return t("paletteCurrentWindow");
+  return tab.contextUnknown ? t("paletteOtherWindow") : t("sidebarUnnamedWindow");
 }
 
 // A tab as the results have it. `place` keeps the order of the tab bar.
@@ -3399,7 +3449,24 @@ function showContextsRefusal(error) {
   holdMouse();
   contextsRefusal = text;
   pageNotice.show("contexts", text);
+  updateSourceToggles();
 }
+
+// A request was refused because the saved contexts can't be read. A palette that did not know shows the notice from now
+// on and loads again, as one that opens in this state does: without contexts and parked tabs, with the open tabs as
+// they are listed then, and with what is typed and the step that is open.
+function contextsRefused(error) {
+  const isNew = !contextsRefusal;
+  showContextsRefusal(error);
+  if (isNew && loaded) {
+    initialize(true).catch(failure => {
+      statusLine.textContent = failure.message;
+    });
+  }
+}
+
+// Whether the contexts were asked for again because tabs came without theirs while no refusal was known.
+let askedForUnknown = false;
 
 // Once the saved contexts are read, the palette loads as it does when it opens. Until then nothing in it changes.
 async function askForContextsAgain() {
@@ -3407,7 +3474,7 @@ async function askForContextsAgain() {
     await call("context.list");
     await initialize(true);
   } catch (error) {
-    if (refusesContexts(error)) return showContextsRefusal(error);
+    if (refusesContexts(error)) return contextsRefused(error);
     // Whatever else fails, the notice stays, and so does the asking.
     contextsTimer = setTimeout(askForContextsAgain, CONTEXTS_ASK_AGAIN_MS);
   }
@@ -3470,6 +3537,8 @@ async function initialize(again = false) {
   showContextsRefusal(refusal);
   groups = open.map(group => ({...group, windowId}));
   contexts = items;
+  // The tabs of parked contexts can't be read either, so those that were listed go, and are asked for again later.
+  if (refusal && parkedTabs === "listed") parkedTabs = "no";
   contextsLoaded = !refusal;
   commandUsage = usage;
   includeBookmarks = bookmarksEnabled;
@@ -3508,6 +3577,11 @@ async function initialize(again = false) {
   tabsLoad = loadTabs().then(
     () => {
       tabsLoad = null;
+      // The store began to refuse between the two answers, which only Chrome's background can do when it starts
+      // again. The contexts are asked for once more, and the refusal of that brings the notice.
+      const isUnknown = !contextsRefusal && tabs.some(tab => tab.contextUnknown);
+      if (isUnknown && !askedForUnknown) void askForContextsAgain();
+      askedForUnknown = isUnknown;
       if (!step || step.type === "actions" || step.type === "move") renderLoaded();
     },
     error => {

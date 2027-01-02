@@ -3,8 +3,11 @@
 // under the mouse: in the sidebar the × of another tab, in the palette another command. Once the user has had the time to
 // see what is there, the same press works.
 //
+// Settings has the same notice above every page (#583), and the guard of page-notice.js: the switch that comes under the
+// mouse is not turned by such a press.
+//
 // The store refuses as in contexts-not-read.mjs: the index gets a schema that this version does not know, and the
-// extension starts again. That is done once for each of the two pages, as the mouse can rest in one tab only.
+// extension starts again. That is done once for each of the pages, as the mouse can rest in one tab only.
 const ID = "context-tree@pimlock.github.io";
 const INDEX = "contextIndex.v1";
 // For how long a press counts only for what was there before (SEEN_AFTER in sidebar.js and contexts.js).
@@ -212,4 +215,54 @@ export default async function contextsNoticeStillMouse(ctx) {
     return JSON.stringify(await openTabs(helper)) !== JSON.stringify(before);
   });
   log("palette: the later press ran", command);
+
+  // ---- Settings: the mouse rests where a switch of Appearance will be once the notice is gone.
+  helper = await refuse(helper);
+  const settings = await ctx.openExtensionPage("options.html#appearance", {width: 1000, height: 800});
+  await until("Settings has its notice", () => hasNotice(settings));
+  await until("the switches work", () => settings.evaluate(() => !document.getElementById("show-tab-age").disabled));
+  await watchPresses(settings);
+  const switchPlace = () =>
+    settings.evaluate(() => {
+      const {left, top, width, height} = document.getElementById("show-tab-age").getBoundingClientRect();
+      return {x: left + width / 2, y: top + height / 2};
+    });
+  // How far everything below the notice moves up when it goes: its height and the room below it.
+  const shift = await settings.evaluate(() => {
+    const top = id => document.getElementById(id).getBoundingClientRect().top;
+    return top("appearance") - top("page-notice");
+  });
+  const withNotice = await switchPlace();
+  place = {x: withNotice.x, y: withNotice.y - shift};
+  await settings.mouse.move(place.x - 40, place.y + 2);
+  await settings.mouse.move(place.x, place.y, {steps: 5});
+  await ctx.settle(SEEN_AFTER + 300);
+  const switches = () =>
+    settings.evaluate(() =>
+      [...document.querySelectorAll("#appearance input[type=checkbox]")].map(input => [input.id, input.checked]),
+    );
+  const atMouse = () =>
+    settings.evaluate(
+      ({x, y}) => document.elementFromPoint(x, y)?.closest("label")?.querySelector("input")?.id ?? null,
+      place,
+    );
+  const restedOn = await atMouse();
+  const switchesBefore = await switches();
+  await ctx.shot(settings, "settings-mouse-above-switch");
+  after = await pressWhenGone(settings);
+  const cameUnder = await atMouse();
+  log("settings: under the mouse with and without the notice", [restedOn, cameUnder]);
+  log("settings: the press came after ms", after);
+  assert.equal(cameUnder, "show-tab-age", "the switch came under the mouse, so the check means something");
+  assert.notEqual(restedOn, cameUnder);
+  await ctx.settle(SEEN_AFTER + 400);
+  assert.deepEqual(await switches(), switchesBefore, "the press turned no switch");
+  await ctx.shot(settings, "settings-nothing-turned");
+  // The same press a moment later turns it.
+  await settings.mouse.down();
+  await settings.mouse.up();
+  await until("the switch under the mouse is turned", async () => {
+    const now = Object.fromEntries(await switches());
+    return now[cameUnder] !== Object.fromEntries(switchesBefore)[cameUnder];
+  });
 }

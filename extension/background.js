@@ -316,6 +316,14 @@ async function openWindows() {
   );
 }
 
+// The open windows for work on their open tabs, which needs no saved context. While the saved contexts can't be read
+// (contextsIfRead), nothing more is known of a window: it can have a context or none.
+/** @returns {Promise<{id: number, focused: boolean}[]>} */
+async function tabWindows() {
+  const windows = await browser.windows.getAll({windowTypes: ["normal"]});
+  return windows.filter(win => !win.incognito).map(win => ({id: win.id, focused: win.focused}));
+}
+
 // A tab can close between tabs.query and reading or writing its session value, and a closing
 // tab can stay in tabs.query results for a moment. Skip that tab and retry with a fresh list.
 /**
@@ -1661,6 +1669,21 @@ async function placeSplitPartner(windowId, tree, node, parentId) {
 
 // `undoable`, which no page sends: Undo close branch brings the tabs back also when they are no branch.
 // `turn`: that of a page's request, which lets other jobs run while a page of a closing tab asks (removeTabs).
+//
+// The tabs of a window, asked for by the window, close also while the saved contexts can't be read (contextsIfRead).
+// Such a close is about the open tabs alone, to its end, also when the contexts are read while a page asks whether to
+// leave it. What it then does without:
+// - The tabs are recorded as this session knows them: a page that failed to load has its own title only if it is known
+//   from this session, and not from the saved tab (closingTabs). No window waits for its tabs then (returningWindow),
+//   as only a save makes it wait.
+// - A branch that is the whole window does not empty the window's context, and no record of an emptied context is
+//   made: the context keeps what it has saved, as after any other close of all tabs.
+// - The record for an undo has the context's ID from the window's value, as always, and no time of a save, so an undo
+//   after the window has gone takes the context as changed since and opens the tabs next to its saved ones.
+// Everything else needs no saved context: the closed parents and places, the closed groups and the tabs that the user
+// closed in the window (CLOSED_KEY in auto-save.js) are noted as for any close, most of it when Firefox reports it.
+// A tab of a parked context, and any tab that is asked for by its context, is found through the saved contexts, so
+// that stays refused.
 /**
  * @param {MethodParams<"tab.close"> & {undoable?: boolean}} params @param {QueueTurn} [turn]
  * @returns {Promise<MethodResult<"tab.close">>}
@@ -1673,7 +1696,9 @@ async function closeTabs(params, turn) {
   const contextId = parked
     ? context.id
     : /** @type {string} */ (await browser.sessions.getWindowValue(liveId, WINDOW_KEY));
-  const known = parked ? {tabs} : await closingTabs(liveId, tabs, (await contexts())[contextId]);
+  const saved = parked ? null : await contextsIfRead();
+  const isUnread = Boolean(saved?.refusal);
+  const known = parked ? {tabs} : await closingTabs(liveId, tabs, saved.items?.[contextId]);
   const tree = known.tabs;
   const branchRoots =
     params.includeDescendants === true
@@ -1733,7 +1758,7 @@ async function closeTabs(params, turn) {
   // Only closing a branch that is the whole window, which Undo close branch covers, empties the context. After any other
   // close, also of a group, the saved tabs can be the only copy, so they stay.
   const covered = descendants.size > 0 && targets.length === tree.length;
-  const empties = Boolean(contextId) && !remaining.size && covered;
+  const empties = Boolean(contextId) && !remaining.size && covered && !isUnread;
   const id = crypto.randomUUID();
   const record = async tabs => {
     const back = tabs.filter(tab => closed.has(tab.id) && tab !== unused);
@@ -1742,7 +1767,20 @@ async function closeTabs(params, turn) {
     const othersClosed = closedWindowCount() - closedBefore - (hasClosed(liveId) ? 1 : 0);
     const windowsBefore = live || othersClosed > 0 ? null : earlierWindows;
     return back.length
-      ? closeRecord(id, canUndo, liveId, contextId, tree, back, closed, earlier, windowsBefore, groups, empties)
+      ? closeRecord(
+          id,
+          canUndo,
+          liveId,
+          contextId,
+          tree,
+          back,
+          closed,
+          earlier,
+          windowsBefore,
+          groups,
+          empties,
+          isUnread,
+        )
       : null;
   };
   // Undo also makes Firefox forget the closed window, so it brings back every tab that closed with it.
@@ -1800,10 +1838,14 @@ async function paletteTabs(params) {
     value => value === true,
   );
   const all = params.all === true || recent;
-  const windows = await openWindows();
+  // The open tabs alone, of this window or with `parked: false` of every window, are listed also while the saved
+  // contexts can't be read. Each row then says so (`contextUnknown`), and names no context: its window can have one.
+  const opensOnly = typeof params.contextId !== "string" && (!all || params.parked === false);
+  const {items, refusal} = opensOnly ? await contextsIfRead() : {items: await contexts()};
+  /** @type {OpenWindow[]} */
+  const windows = refusal ? (await tabWindows()).map(win => ({...win, contextId: null})) : await openWindows();
   const current = windows.find(win => win.id === windowId);
   invariant(current, "windowNotFound");
-  const items = await contexts();
   // `parked` splits the list in two: the tabs of the windows, and those of the parked contexts, which take far longer to
   // send than anything else here. `contextId` asks for one context alone.
   const one = typeof params.contextId === "string" ? contextById(items, params.contextId) : null;
@@ -1813,7 +1855,7 @@ async function paletteTabs(params) {
       ? [
           ...(params.parked === "only"
             ? []
-            : windows.filter(win => includeUnnamed || win.contextId || win === current)),
+            : windows.filter(win => includeUnnamed || win.contextId || win === current || refusal)),
           ...(params.parked === false
             ? []
             : Object.values(items)
@@ -1823,7 +1865,7 @@ async function paletteTabs(params) {
       : [current];
   const groups = await Promise.all(
     sources.map(async ({id, contextId}) => {
-      const context = items[contextId];
+      const context = items?.[contextId];
       /** @type {(SavedTab & Partial<ShownTreeTab>)[]} */
       const tabs = id === null ? context.tabs : await windowTree(id, true);
       return tabs.map(
@@ -1872,6 +1914,7 @@ async function paletteTabs(params) {
           ...(splitId && {splitId}),
           ...(cookieStoreId && {cookieStoreId}),
           contextName: context?.name ?? null,
+          ...(refusal && {contextUnknown: /** @type {const} */ (true)}),
           ...(includeNotes ? {note: note ?? ""} : {}),
         }),
       );
@@ -1882,16 +1925,19 @@ async function paletteTabs(params) {
   return tabs.filter(tab => tab.lastUsedAt > 0).sort((a, b) => compareUses(a.lastUsedAt, b.lastUsedAt));
 }
 
-// The tab groups of every window and parked context. `windowId` and `contextId` are those of their tabs in paletteTabs.
+// The tab groups of every window and parked context. `windowId` and `contextId` are those of their tabs in paletteTabs:
+// while the saved contexts can't be read, only the groups of the windows, without a context, as their tabs are listed.
 /** @returns {Promise<PaletteGroup[]>} */
 async function paletteGroups() {
-  const [windows, items] = await Promise.all([openWindows(), contexts()]);
+  const {items, refusal} = await contextsIfRead();
+  /** @type {OpenWindow[]} */
+  const windows = refusal ? (await tabWindows()).map(win => ({...win, contextId: null})) : await openWindows();
   const open = await Promise.all(
     windows.map(async ({id: windowId, contextId}) =>
       (await windowGroups(windowId)).map(group => ({...group, windowId, contextId})),
     ),
   );
-  const parked = Object.values(items)
+  const parked = Object.values(items ?? {})
     .filter(context => !windows.some(win => win.contextId === context.id))
     .flatMap(({id: contextId, groups = []}) =>
       groups.map(group => ({...groupRecord(group, group.note), windowId: null, contextId})),
@@ -2009,9 +2055,12 @@ async function showPreviousTab(windowId) {
 
 /** @param {MethodParams<"tab.reveal">} target */
 async function revealTab({windowId, contextId, tabId}) {
-  const windows = await openWindows();
+  // A tab that is asked for by its window needs no saved context.
+  const windows = contextId ? await openWindows() : [];
   const context = contextId ? contextById(await contexts(), contextId) : null;
-  const existing = windows.find(win => (context ? win.contextId === contextId : win.id === windowId));
+  const existing = context
+    ? windows.find(win => win.contextId === contextId)
+    : (await tabWindows()).find(win => win.id === windowId);
   if (!existing) {
     invariant(
       context?.tabs.some(tab => tab.id === tabId),

@@ -430,6 +430,21 @@ async function contexts() {
 }
 
 /**
+ * The saved contexts as `items`, or the `refusal` while they can't be read: for work on open tabs, which goes on
+ * without them. With the refusal nothing is known about any context: not what it has saved, and not that a window has
+ * none. So such work saves, compares and changes nothing of a context, also when the contexts are read before it ends.
+ * @returns {Promise<{items: Record<string, SavedContext>, refusal?: undefined} | {items: null, refusal: Error}>}
+ */
+async function contextsIfRead() {
+  try {
+    return {items: await contexts()};
+  } catch (error) {
+    if (!isContextsRefusal(error)) throw error;
+    return {items: null, refusal: error};
+  }
+}
+
+/**
  * The index without its backup once that is 14 days old, after removing it. Costs a comparison until then.
  * @param {ContextIndex} index
  * @returns {Promise<ContextIndex>}

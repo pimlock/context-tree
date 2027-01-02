@@ -191,44 +191,49 @@ const TAB_ACTIONS = [
       },
     ],
   },
+  // `contextsUnknown`: the saved contexts can't be read, so there is nowhere to move a tab to, and the background would
+  // refuse the move. The menu then has both moves turned off, and the palette does not list them.
   {
     id: "move",
     icon: "move",
-    menu: ({tabs, multiple}, ops) => ({
+    menu: ({tabs, multiple, contextsUnknown}, ops) => ({
       label: multiple ? t("menuMoveSelected") : t("menuMoveTab"),
-      enabled: true,
+      enabled: !contextsUnknown,
       run: () => ops.move(tabs, false),
     }),
-    item: ({source, tab}, ops) =>
-      source === "tab" || source === "unloaded"
+    item: ({source, tab, contextsUnknown}, ops) =>
+      (source === "tab" || source === "unloaded") && !contextsUnknown
         ? {
             label: t("sidebarMoveTo"),
             detail: t("commandMoveDetail"),
             run: () => ops.move([tab]),
           }
         : null,
-    command: ({byTarget}, ops) => ({
-      id: "move",
-      label: byTarget(t("commandMoveCurrent"), t("commandMoveSelectedOne"), t("commandMoveSelected")),
-      detail: t("commandMoveDetail"),
-      usesTabs: true,
-      run: () => ops.moveSelection(),
-    }),
+    command: ({byTarget, contextsUnknown}, ops) =>
+      contextsUnknown
+        ? null
+        : {
+            id: "move",
+            label: byTarget(t("commandMoveCurrent"), t("commandMoveSelectedOne"), t("commandMoveSelected")),
+            detail: t("commandMoveDetail"),
+            usesTabs: true,
+            run: () => ops.moveSelection(),
+          },
   },
   {
     id: "move-branch",
     icon: "move",
-    menu: ({tab, multiple, isBranch}, ops) =>
+    menu: ({tab, multiple, isBranch, contextsUnknown}, ops) =>
       !multiple && isBranch
         ? {
             label: t("menuMoveBranch"),
-            enabled: true,
+            enabled: !contextsUnknown,
             run: () => ops.move([tab], true),
           }
         : null,
     // A branch command is for one tab, as it is in the menu.
-    command: ({target, childCount}, ops) =>
-      target && childCount
+    command: ({target, childCount, contextsUnknown}, ops) =>
+      target && childCount && !contextsUnknown
         ? {
             id: "move-branch",
             label: t("menuMoveBranch"),

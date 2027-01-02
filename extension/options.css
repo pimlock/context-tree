@@ -212,7 +212,18 @@ ul.disclosure-body { padding-inline-start: 36px; }
 .action-tab { margin: 7px 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The queue has its own cards, so the line that says nothing waits shows only without them. */
 #approval-screen:has(#action-queue > *) #action-state { display: none; }
+/* While the saved contexts can't be read, no request is listed, so nothing is known to wait or not to wait. */
+main:has(#page-notice:not(:empty)) #action-state { display: none; }
 
+/* What keeps a page from showing its content (page-notice.js), where that content starts: in Settings above every page,
+   in the Archive where the contexts are listed. Empty, it takes no room, but is not `display: none`: the live region is
+   there before its first text. */
+#page-notice:not(:empty) { margin-block-end: 16px; padding: 12px 16px; border: 1px solid var(--danger); border-radius: 10px; background: var(--card); font-size: 13.5px; line-height: 1.5; overflow-wrap: break-word; }
+#page-notice p { margin: 0; }
+#page-notice p + p { margin-block-start: 6px; }
+/* Settings can be scrolled when the notice comes, and Firefox brings a page back scrolled: it stays in view. What is
+   scrolled into view stops below it (keepClearOfNotice in client-settings.js). */
+#settings-main > #page-notice:not(:empty) { position: sticky; top: 12px; z-index: 3; box-shadow: 0 4px 16px #15234418; }
 #settings-messages { position: sticky; bottom: 16px; display: grid; gap: 8px; }
 #settings-messages p { padding: 10px 14px; font-size: 13px; background: var(--card); border: 1px solid var(--selected-line); border-radius: 8px; box-shadow: 0 4px 16px #15234418; overflow-wrap: anywhere; }
 :is(#settings-messages p, #settings-empty, #client-pairings, #approval-window-slot):empty { display: none; }

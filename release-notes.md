@@ -14,10 +14,10 @@ You don't have to do anything for this update, unless a tool still connects thro
 - While a page asks whether to leave it as you close its tab or park, switch or archive its window, other windows no longer freeze.
 - Parking your last window while a page keeps another open opens a blank window, so Firefox keeps one.
 - When Context Tree can't read your saved contexts, for example because the disk is full, the sidebar and the palette now say so where you look first, and the sidebar still lists the tabs that are open. Before, the window looked unnamed and empty, and the palette said "No matches.". Your contexts stay stored, and both are back by themselves once they can be read.
+- Meanwhile you can still close tabs, and the palette lists the open tabs and runs its commands for the current tab.
 - When a window closes at the very moment you park, save, archive or move tabs in it, Context Tree says "Window not found." and no longer shows a technical error text.
 - When Firefox starts, Context Tree notes the order of the tabs in each window at once. It needs that order to put a reopened tab back in its place, and noted it only later before.
 - Closing a window while Context Tree saves in the background no longer makes it start that save again.
-- Errors that Context Tree did not expect are now written to the console of its background page. They were hidden before. Nothing of them is stored or sent anywhere.
 - When Settings says that the installed host is too old and you have updated it, `context-tree setup` and `context-tree doctor` now say what connects the new one: **Try again**, below the switch in **Settings → Tools and agents**. Before, `setup` waited and named only the switch, which was already on.
 - In the experimental Chrome build, two messages show in your language and no longer only in English: that a closed tab can be reopened only in a normal window, and that Chrome has no containers.
 - Chrome build: a window is not called parked while its page asks, and staying no longer freezes it.

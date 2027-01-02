@@ -23,7 +23,7 @@ let clientExpiry;
 /** @param {keyof ApiSettingsActions} action @param {ApiSettingsActions[keyof ApiSettingsActions]} [params] */
 async function clientCall(action, params = {}) {
   const reply = await browser.runtime.sendMessage({apiSettings: action, ...params});
-  if (!reply.ok) throw new Error(replyError(reply));
+  if (!reply.ok) throw Object.assign(new Error(replyError(reply)), {code: reply.code});
   return reply.result;
 }
 
@@ -527,11 +527,57 @@ async function renderClients() {
   if (Number.isFinite(next)) clientExpiry = setTimeout(refreshClients, Math.max(0, next - Date.now()));
 }
 
+// The tools are listed with the contexts that each may use. While the saved contexts can't be read, the background
+// lists no tool, request or batch, and the notice above every page of Settings says why, Getting started included,
+// whose steps name, park and move to contexts. Settings asks again by itself (page-notice.js).
+const contextsNoticeElement = document.getElementById("page-notice");
+const contextsNotice = createContextsNotice(contextsNoticeElement, () => refreshClients());
 function refreshClients() {
-  return renderClients().catch(error => {
-    clientStatus.textContent = error.message;
-  });
+  return renderClients().then(
+    () => showContextsRefusal(),
+    error => {
+      if (refusesContexts(error)) showContextsRefusal(error);
+      else clientStatus.textContent = error.message;
+    },
+  );
 }
+
+// Saving the contexts to a file and loading a file need them too, so both buttons are off while the notice shows.
+/** @param {Error} [error] */
+function showContextsRefusal(error) {
+  contextsNotice.show(error);
+  for (const id of ["save-contexts", "load-contexts"]) {
+    /** @type {HTMLButtonElement} */ (document.getElementById(id)).disabled = Boolean(error);
+  }
+}
+
+// The notice sticks to the top of the window while Settings is scrolled (options.css). So whatever the browser scrolls
+// into view stops below it: the page that an address names, a setting that a link leads to, a control that gets the
+// focus. The room for that is the notice's height, which depends on its words and on the window's width.
+const NOTICE_GAP = 24;
+/** @param {Element | null | undefined} element */
+function isUnderNotice(element) {
+  const box = element?.getBoundingClientRect();
+  return Boolean(box?.height) && box.top < contextsNoticeElement.getBoundingClientRect().bottom && box.bottom > 0;
+}
+function keepClearOfNotice() {
+  const {height} = contextsNoticeElement.getBoundingClientRect();
+  const room = height ? `${Math.ceil(height) + NOTICE_GAP}px` : "";
+  const root = document.documentElement;
+  if (root.style.scrollPaddingTop === room) return;
+  root.style.scrollPaddingTop = room;
+  if (!room) return;
+  // What was scrolled to the top before the notice came, or grew, is under it now: the control with the focus, the
+  // setting that the address names, or the heading of the page.
+  const main = document.getElementById("settings-main");
+  const active = main.contains(document.activeElement) ? document.activeElement : null;
+  const named = document.querySelector("#settings-main :target:not(.pane)");
+  const heading = document.querySelector("#settings-main .pane:not([hidden]) h1");
+  if (isUnderNotice(active)) active.scrollIntoView({block: "nearest"});
+  else if (isUnderNotice(named)) named.scrollIntoView({block: "center"});
+  else if (isUnderNotice(heading)) heading.scrollIntoView({block: "start"});
+}
+new ResizeObserver(keepClearOfNotice).observe(contextsNoticeElement);
 
 watchStorage(changes => {
   if (!changes["apiClients.v1"] && !changes["apiActions.v1"] && !changes["actionPolicy.v2"]) return;

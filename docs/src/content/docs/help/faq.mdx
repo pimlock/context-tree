@@ -54,9 +54,11 @@ If the sidebar then says that a window is older than the saved context, nothing 
 
 Your contexts are still stored. **Don't remove Context Tree**: Firefox would delete them.
 
-While it lasts, the sidebar shows the message above the tabs that are open. You can still go to them and arrange them in their window: drag, pin, group and rename them. It doesn't show the window's name, and nothing that changes a saved context works: naming, parking, context notes, moving a tab to another window or context, and closing a tab from the sidebar or the palette. To close a tab, click its × in Firefox's own tab bar or press <Shortcut mac="Command+W" other="Ctrl+W" />.
+While it lasts, the sidebar shows the message above the tabs that are open. You can still work with them: go to them, close them, and drag, pin, group and rename them. It doesn't show the window's name, and what needs a saved context is turned off: naming, parking, context notes, and moving a tab to another window or context.
 
-The palette lists no contexts and no tabs. It still lists its commands, but those for the current tab, such as **Pin tab** or **Reload tab**, don't run: the palette shows the same message instead.
+The palette lists the open tabs of all windows, and its commands for the current tab, such as **Close tab** or **Pin tab**, work. It lists no contexts and no parked tabs, and leaves out the commands that need a saved context, such as **Move tab to…**, **Park context** and **Undo close branch**. The Archive page and Settings show the same message.
+
+What you do with your tabs meanwhile is not saved until the contexts can be read again. A tab that you close then stays saved in its context if it was saved before, so it comes back when you close the window with its own × and open the context again. [Park the context](../../guides/contexts/#what-is-saved-on-its-own) once the message is gone to keep only the tabs that are open.
 
 - **"…could not be read just now"**: Firefox could not read or write what Context Tree stored, most often because the disk is full. Free some disk space. Context Tree tries again by itself, so the sidebar and the palette are back within about 15 seconds. If they aren't, restart Firefox.
 - **"…were stored by a newer version"**: this Context Tree is older than the one that stored your contexts, for example because you installed an earlier version. Open the **Add-ons Manager** (`about:addons`), click the gear and choose **Check for Updates**, or [install the current version](../../getting-started/installation/). It reads your contexts again.

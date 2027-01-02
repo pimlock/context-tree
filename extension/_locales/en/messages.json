@@ -638,6 +638,9 @@
   "paletteCurrentWindow": {
     "message": "Current window"
   },
+  "paletteOtherWindow": {
+    "message": "Another window"
+  },
   "paletteOpen": {
     "message": "Open",
     "description": "Button that brings an open context's window to the front, or opens a saved context in a new window."
