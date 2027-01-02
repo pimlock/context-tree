@@ -212,6 +212,8 @@ ul.disclosure-body { padding-inline-start: 36px; }
 .action-tab { margin: 7px 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The queue has its own cards, so the line that says nothing waits shows only without them. */
 #approval-screen:has(#action-queue > *) #action-state { display: none; }
+/* While the saved contexts can't be read, no request is listed, so nothing is known to wait or not to wait. */
+main:has(#page-notice:not(:empty)) #action-state { display: none; }
 
 /* What keeps a page from showing its content (page-notice.js), where that content starts: in Settings above every page,
    in the Archive where the contexts are listed. Empty, it takes no room, but is not `display: none`: the live region is

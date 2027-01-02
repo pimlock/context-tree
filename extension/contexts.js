@@ -3527,10 +3527,10 @@ async function initialize(again = false) {
     Drafts.ready,
   ]);
   showContextsRefusal(refusal);
-  // The tabs of parked contexts can't be read either, so those that were listed go, and are asked for again later.
-  if (refusal && parkedTabs === "listed") parkedTabs = "no";
   groups = open.map(group => ({...group, windowId}));
   contexts = items;
+  // The tabs of parked contexts can't be read either, so those that were listed go, and are asked for again later.
+  if (refusal && parkedTabs === "listed") parkedTabs = "no";
   contextsLoaded = !refusal;
   commandUsage = usage;
   includeBookmarks = bookmarksEnabled;
