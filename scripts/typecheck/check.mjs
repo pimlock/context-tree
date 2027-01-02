@@ -12,6 +12,9 @@
 // Declarations are in types/, outside extension/, so nothing new ships: types/*.d.ts for every project, and
 // types/<project>/*.d.ts for one.
 //
+// In the background's scripts, a promise that nobody waits for and that has no catch fails the check too, unless
+// floating-allowed.mjs lists it with the reason why it cannot reject (floating.mjs finds them, with the same projects).
+//
 // TypeScript and the types of Firefox's API are in package.json here, locked. The first run installs them, and so
 // does the first one after package-lock.json changed.
 //
@@ -24,6 +27,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import {tmpdir} from "node:os";
 import {basename, dirname, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {ALLOWED_FLOATING} from "./floating-allowed.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -134,6 +138,27 @@ export function directiveProblems(files, shown = file => file) {
   return {problems, expected};
 }
 
+// The promises without a catch that the list does not allow, and the entries of the list that allow none. `places` are
+// those that floating.mjs found, and `named` gives the name that the list has for a script. An entry allows one place:
+// the first one of its script whose line starts with the entry's text. An entry that is left over is a problem as well:
+// its place has a catch by now or is gone, and the entry would allow the next promise that starts the same way. Only the
+// entries of the scripts in `checked` can be left over.
+export function floatingProblems(places, allowed, named, checked) {
+  const left = Object.entries(allowed).flatMap(([script, entries]) => entries.map(([text]) => ({script, text})));
+  const problems = [];
+  let count = 0;
+  for (const place of places) {
+    const script = named(place.file);
+    const index = left.findIndex(entry => entry.script === script && place.text.startsWith(entry.text));
+    if (index >= 0) {
+      left.splice(index, 1);
+      count++;
+    } else problems.push(place);
+  }
+  const scripts = new Set(checked.map(named));
+  return {problems, stale: left.filter(({script}) => scripts.has(script)), allowed: count};
+}
+
 function declarations(name) {
   const list = dir =>
     (existsSync(dir) ? readdirSync(dir).sort() : [])
@@ -191,7 +216,8 @@ async function main(argv) {
 
   const work = mkdtempSync(join(tmpdir(), "ct-typecheck-"));
   try {
-    const results = await Promise.all(
+    // Each one has written its tsconfig.json and started its tsc by the time this line is done.
+    const running = Promise.all(
       chosen.map(async ({name, types, page, files}) => {
         const dir = join(work, name);
         mkdirSync(dir);
@@ -202,8 +228,34 @@ async function main(argv) {
         return {name, files, ...(await run(tsc, ["--project", dir, "--pretty", "false"]))};
       }),
     );
-    let failed = problems.length;
+    // The background's promises without a catch, while those run. Imported here, as TypeScript is installed by now.
+    const background = chosen
+      .filter(project => project.types === "background")
+      .map(({name, files}) => ({config: join(work, name, "tsconfig.json"), files}));
+    const floating = {problems: [], stale: [], allowed: 0};
+    if (background.length) {
+      const {floatingPromises} = await import("./floating.mjs");
+      const named = file => (file.startsWith(join(extensionDir, "/")) ? relative(extensionDir, file) : shown(file));
+      const checked = [...new Set(background.flatMap(({files}) => files))];
+      const places = floatingPromises(background, {tsc, cwd: root});
+      Object.assign(floating, floatingProblems(places, ALLOWED_FLOATING, named, checked));
+    }
+    const results = await running;
+    let failed = problems.length + floating.problems.length + floating.stale.length;
     for (const problem of problems) console.log(problem);
+    for (const {file, line, column, text, kind} of floating.problems) {
+      console.log(`${shown(file)}(${line},${column}): a promise that nobody waits for has no catch (${kind}): ${text}`);
+    }
+    if (floating.problems.length) {
+      console.log(
+        "  If it rejects, no report gets the error. End it with .catch(reportUnlessGone(where)) from errors.js, or list it in scripts/typecheck/floating-allowed.mjs with the reason why it cannot reject.",
+      );
+    }
+    for (const {script, text} of floating.stale) {
+      console.log(
+        `scripts/typecheck/floating-allowed.mjs: ${script} has no promise without a catch at \`${text}\` any more. Remove the entry.`,
+      );
+    }
     for (const {name, files, status, output} of results) {
       if (status === 0) continue;
       failed++;
@@ -215,7 +267,8 @@ async function main(argv) {
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     const scripts = new Set(chosen.flatMap(project => project.files)).size;
     const count = `${chosen.length} ${chosen.length === 1 ? "project" : "projects"}`;
-    const summary = `${count} (${chosen.map(({name}) => name).join(", ")}), ${scripts} scripts, ${expected} @ts-expect-error, TypeScript ${version}, ${seconds} s`;
+    const unwaited = background.length ? `, ${floating.allowed} listed promises without a catch` : "";
+    const summary = `${count} (${chosen.map(({name}) => name).join(", ")}), ${scripts} scripts, ${expected} @ts-expect-error${unwaited}, TypeScript ${version}, ${seconds} s`;
     console.log(failed ? `Type check failed: ${summary}` : `Type check passed: ${summary}`);
     return failed ? 1 : 0;
   } finally {

@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const vm = require("node:vm");
 const {createFirefox, loadBackground, settle, source, backgroundScripts, tab} = require("./helpers/firefox");
+const {connectHost, fakePort, ticketId} = require("./helpers/native");
 
 // Every message that counts as "it is gone", with where the browser's code has it. Firefox: tag FIREFOX_163_0b2_RELEASE
 // of github.com/mozilla-firefox/firefox, the build that the end-to-end checks run. Chromium: main at 27f0a221 of
@@ -246,6 +247,145 @@ test("a failure in a listener's job that is not about a closed tab is reported (
   );
   // The queue went on, and so does the extension.
   assert.equal((await request("tree.get", {windowId})).ok, true);
+});
+
+// The simulated Firefox reports where a tab arrives, and the test where it left.
+const moved = ({firefox, tabId}, from, to) => {
+  firefox.events.tabs.onDetached.fire(tabId, {oldWindowId: from, oldPosition: 0});
+  return firefox.browser.tabs.move(tabId, {windowId: to, index: -1});
+};
+const toOther = h => moved(h, h.windowId, h.otherId);
+const withHost = async h => Object.assign(h, {host: await connectHost(h.firefox, h)});
+// What a listener starts and does not wait for: the place, the function that it starts there, what makes it start, and
+// what has to happen before. scripts/typecheck/floating.mjs finds such places, and each one that can reject ends in a
+// catch that reports.
+const STARTED = [
+  ["tabs.onDetached: store the moved tabs", "storeMovedTabs", toOther],
+  ["tabs.onDetached: note the tab as closed", "noteClosedByUser", toOther],
+  [
+    "tabs.onAttached: store the moved tabs",
+    "storeMovedTabs",
+    // The tab comes back to the window that it left. Only its arrival is reported here, so nothing else starts it.
+    ({firefox, tabId, windowId}) => firefox.browser.tabs.move(tabId, {windowId, index: -1}),
+    toOther,
+  ],
+  ["tabs.onAttached: finish the move", "finishTabNodeMove", toOther],
+  [
+    "tabs.onRemoved: note the tab as closed",
+    "noteClosedByUser",
+    ({firefox, tabId}) => firefox.browser.tabs.remove(tabId),
+  ],
+  [
+    "connectBridge: try again later",
+    "scheduleBridgeRetry",
+    ({firefox, call}) => {
+      firefox.browser.runtime.connectNative = () => {
+        throw new Error("No such native application context_tree");
+      };
+      return call("connectBridge");
+    },
+  ],
+  [
+    "connectBridge: try again after a failure",
+    "scheduleBridgeRetry",
+    ({firefox, call}) => {
+      const port = fakePort();
+      firefox.browser.runtime.connectNative = () => port;
+      const connection = call("connectBridge");
+      port.onDisconnect.fire(port);
+      return connection;
+    },
+  ],
+  [
+    "connectBridge: cancel for the lost host",
+    "apiDisconnected",
+    ({host}) => host.port.onDisconnect.fire(host.port),
+    withHost,
+  ],
+  [
+    "port.onMessage: cancel",
+    "apiCancel",
+    ({host}) => host.port.onMessage.fire({type: "cancel", ticket: ticketId()}),
+    withHost,
+  ],
+];
+
+for (const [where, started, start, before] of STARTED) {
+  test(`a failure of what a listener starts without waiting for it is reported (${where})`, async () => {
+    const firefox = createFirefox({
+      contexts: {
+        one: {id: "one", name: "One", tabs: [tab("a", null, {active: true}), tab("b")]},
+        two: {id: "two", name: "Two", tabs: [tab("c", null, {active: true})]},
+      },
+      live: ["one", "two"],
+    });
+    const h = {firefox, ...loadBackground(firefox)};
+    const {run, request, idle, expectReports} = h;
+    expectReports(`${where}: TypeError: broken`);
+    const quiet = async () => {
+      await idle();
+      await settle();
+    };
+    await quiet();
+    [h.windowId, h.otherId] = firefox.windows.keys();
+    h.tabId = firefox.windowTabs(h.windowId)[1].id;
+    await before?.(h);
+    await quiet();
+    assert.deepEqual((await request("error.list")).result.errors, []);
+    // As a bug in the background's own code would fail.
+    run(`var working = ${started}; ${started} = async () => { throw new TypeError("broken"); }`);
+    await start(h);
+    run(`${started} = working`);
+    await quiet();
+    const {result} = await request("error.list");
+    assert.deepEqual(
+      result.errors.map(({where, error}) => [where, error]),
+      [[where, "TypeError: broken"]],
+    );
+  });
+}
+
+test("a request that a shortcut starts and that rejects is reported (commands.onCommand)", async () => {
+  const {firefox, run, request, idle, expectReports} = background();
+  // A request answers an error as a reply. It has none for a rejection without an error, and rejects itself.
+  const failure = "TypeError: Cannot read properties of undefined (reading 'message')";
+  expectReports("request tab.previous: undefined", `commands.onCommand: previous tab: ${failure}`);
+  await idle();
+  const [windowId] = firefox.windows.keys();
+  run("var working = showPreviousTab; showPreviousTab = async () => { throw undefined; }");
+  firefox.events.commands.onCommand.fire("previous-tab", {windowId});
+  await idle();
+  await settle();
+  run("showPreviousTab = working");
+  const {result} = await request("error.list");
+  assert.deepEqual(
+    result.errors.map(({where, error}) => [where, error]),
+    [
+      ["request tab.previous", "undefined"],
+      ["commands.onCommand: previous tab", failure],
+    ],
+  );
+});
+
+test("what the listener of the host's messages throws is reported (port.onMessage)", async () => {
+  const h = background();
+  const {firefox, request, idle, expectReports} = h;
+  // What Firefox's postMessage throws for a port that is disconnected (Port in ExtensionChild.sys.mjs).
+  const gone = "Attempt to postMessage on disconnected port";
+  expectReports(`port.onMessage: Error: ${gone}`);
+  await idle();
+  const host = await connectHost(firefox, h);
+  host.port.postMessage = () => {
+    throw new Error(gone);
+  };
+  host.port.onMessage.fire({type: "request", ticket: ticketId(), request: {v: 3, id: "r1", method: "no.such"}});
+  await idle();
+  await settle();
+  const {result} = await request("error.list");
+  assert.deepEqual(
+    result.errors.map(({where, error}) => [where, error]),
+    [["port.onMessage", `Error: ${gone}`]],
+  );
 });
 
 test("Firefox can answer a script's first question before the scripts after it have loaded", async () => {

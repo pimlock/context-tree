@@ -8,7 +8,7 @@ When adding or changing a user-facing action in a menu, button, or other control
 
 [`hk.pkl`](hk.pkl) defines fast staged-file lint and format checks (Biome for JS, Ruff for Python, `cargo fmt --check` for `native-rs/`) using the pinned tools in `mise.toml`. Run `mise exec -- hk check` (or `mise exec -- hk fix` to apply formatting/safe fixes), install the git hook with `mise exec -- hk install`, and run the full check suite with `mise exec -- scripts/test.sh`.
 
-`mise exec -- node scripts/typecheck/check.mjs` type-checks every script in `extension/` with TypeScript, one project for each place that loads scripts (the background's list in `manifest.json`, each page's script tags), so a page's script can only use names that the page loads; declarations go in `scripts/typecheck/types/`, never in `extension/` (see "Type check" in `CONTRIBUTING.md`).
+`mise exec -- node scripts/typecheck/check.mjs` type-checks every script in `extension/` with TypeScript, one project for each place that loads scripts (the background's list in `manifest.json`, each page's script tags), so a page's script can only use names that the page loads; declarations go in `scripts/typecheck/types/`, never in `extension/` (see "Type check" in `CONTRIBUTING.md`). In the background's scripts it also fails for a promise that nobody waits for and that has no catch: end it with `.catch(reportUnlessGone("where"))`, or list it in `scripts/typecheck/floating-allowed.mjs` with the reason why it cannot reject.
 
 ## Real Firefox
 
