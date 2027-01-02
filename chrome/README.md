@@ -105,8 +105,8 @@ worker's own scripts report theirs, with `reportUnlessGone` of `errors.js`
 window is gone or that Chrome is quitting ("The browser is shutting down.", its answer to every call then), and
 anything else in the console and in `error.list`, as `compat.js: <what>`, `session-copy.js: <what>` or
 `replaced-tabs.js: <what>`. `compat.js` loads before `errors.js`, so it looks the function up when a call has failed
-(`unlessGone`), and hands it to the other two. A page has no `errors.js`. Of these places it runs only the one that asks for its own window,
-and a failure there goes to the page's console.
+(`unlessGone`), and hands it to the other two. A page has no `errors.js`. Of these places it runs only the one that
+asks for its own window, and a failure there goes to the page's console.
 
 Three places report nothing on purpose. The queue of the session copy goes on after a task that failed, whose failure
 goes to whoever queued it. `tabs.discard` leaves out a tab that Chrome does not unload ("Cannot discard tab with id:
@@ -243,7 +243,7 @@ Chromium quits is read only with DevTools on the worker: nothing can be asked of
 | `sidebar-tree` | opener nesting, row click, close, real side panel from the palette |
 | `new-tab` | Ctrl+T opens a top-level tab, a link a child; Settings' place for new tabs, also after a worker stop |
 | `duplicate-tab` | Duplicate tab from the sidebar and the palette: after the branch, unpinned, in the group, and a selection |
-| `unload-tab` | a tab that is unloaded gets a new ID and stays the tab that it was: Unload tab from the sidebar, for one tab and a selection, and from the palette, and Chrome's own unloading (`chrome://discards`) leave its name, note, branch, folding, group and pin, the status line counts it, its context has it saved once, and so it is for a worker that starts anew |
+| `unload-tab` | a tab that is unloaded gets a new ID and stays the tab that it was: Unload tab from the sidebar, for one tab and a selection, and from the palette, and Chrome's own unloading (`chrome://discards`) leave its name, note, branch, folding, group and pin, the status line counts it, and its context has it saved once, also after a worker stop |
 | `unload-tab-same-id` | the same in a Chromium that keeps the ID of an unloaded tab (`WebContentsDiscard`) |
 | `firefox-other-tabs-with-page` | a new tab whose page another tab has: the note in the sidebar, its menu, going to an open and a saved one |
 | `reopen-closed-tab` | Reopen closed tab from the sidebar and the palette brings back the last closed tab, at its place |
