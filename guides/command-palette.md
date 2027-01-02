@@ -42,6 +42,8 @@ With **All** or **Tabs**, three buttons below the results add more places to sea
 | **Parked contexts** | <kbd>Command+P</kbd> (macOS) / <kbd>Ctrl+P</kbd> (Windows/Linux) | The tabs and groups of parked contexts. Choosing one opens its context at that tab, or at the group's first tab |
 | **Recently closed** | <kbd>Command+R</kbd> (macOS) / <kbd>Ctrl+R</kbd> (Windows/Linux) | The last 50 tabs you closed. Choosing one brings it back with its history |
 
+The tabs of parked contexts are read after the open tabs are listed. With many of them that takes a moment, and until then **Tabs** ends with “Loading tabs…”, and **All** says it in the heading of its tabs.
+
 You can change these keys in [**Settings → Search**](https://pimlock.github.io/context-tree/reference/settings.md#keys-for-the-search-buttons).
 
 ## More actions for a result
