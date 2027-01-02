@@ -27,6 +27,13 @@ node tests/e2e/vm.mjs run --browser chrome --all           # the Chrome build's 
 scripts/test.sh e2e                            # committed smoke scenario
 ```
 
+**Every committed scenario runs in CI**: the **Firefox scenarios** workflow (`.github/workflows/e2e.yml`) runs them on a pull
+request that changes what a scenario runs, and on `main`. Locally, run the scenarios your change needs, not `--all`: all
+checkouts share the VM, and a full run keeps the others waiting. To read a run's result:
+`gh run view <run-id> --log | grep -E "runs passed\.|Failed:|Passed only when run again:|Unknown, run again:"`; a scenario
+that passed only when run again is a finding. The reports and screenshots of the runs that did not pass are in the run's
+`firefox-scenarios` artifact (`gh run download <run-id> -n firefox-scenarios`).
+
 **Firefox runs only in the Linux VM, never on the Mac**: many launches make macOS hang. `vm.mjs` starts the VM when needed
 and needs no `npm ci` or `cargo build` in the checkout. It runs the checkout it is in, with uncommitted changes, in a
 container of its own, so several worktrees can use it at once. At most two runs have a browser at the same time, over all
@@ -45,6 +52,8 @@ that hits the limit twice is a finding of its own. In a scenario, quit a Firefox
 | `--pref KEY=VALUE` | Extra Firefox pref, repeatable (values parsed as JSON when possible). |
 | `--repeat N` | Run each scenario N times, for one that fails now and then. Each run gets `<name>-<n>`. |
 | `--jobs N` | Run up to 2 scenarios at once. Timing is less steady, and other checkouts wait longer. |
+| `--retry N` | Run a scenario that did not pass again, up to N times. The last try counts, the list names what passed only when run again, and the earlier try keeps its folder as `<name>-try<n>`. For CI; locally a scenario that fails now and then is a finding. |
+| `--summary FILE` | Append the results to FILE as Markdown. CI passes `$GITHUB_STEP_SUMMARY`. |
 
 Default output is `tests/e2e/artifacts/<scenario>/` (gitignored). `report.json` holds `ok`, `error`, `consoleErrors`, and
 the `steps` you logged with `ctx.log`.

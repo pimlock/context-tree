@@ -80,8 +80,14 @@ don't just re-run the implementer's. Exercise:
 - the state after the action (reload or re-query; side effects, not just UI);
 - edge cases: no matches, many items (scroll), long names, Esc/cancel mid-flow, repeat the action;
 - speed and memory, when the PR touches background listeners, the tree, storage, sidebar/palette rendering, or bulk tab handling: compare it with main using the `measure-performance` skill;
-- regressions in neighbours: **every** committed scenario at this SHA (`node tests/e2e/vm.mjs run --all`), and
-  flows sharing the code.
+- regressions in neighbours: **every** committed scenario at this SHA, and flows sharing the code. The **Firefox
+  scenarios** workflow runs every scenario on the PR's head merged with `main`: read its result for this SHA
+  (`gh pr checks <PR>`, and `verify-extension` for the list of failed scenarios) instead of running
+  `node tests/e2e/vm.mjs run --all` locally, where all checkouts share the VM and full runs have been the bottleneck. A
+  failed run, or a scenario that passed only when run again, is a finding: reproduce that scenario locally. Locally,
+  run your own scenario and the committed ones of the flows that share the code. If the check is missing for this SHA
+  although the PR changes `extension/` or the harness, say so in the review. A PR that changes none of the workflow's
+  paths has no such check.
 
 Open every screenshot with Read and look at it.
 
@@ -177,7 +183,7 @@ gh pr comment <PR> --body-file review.md --attach './01-state.png#what it shows'
 
 ### Verification
 - scripts/test.sh: ...
-- Real Firefox <version> (Linux VM), scenario: <steps summary>, all committed scenarios: <result>, console errors: 0
+- Real Firefox <version> (Linux VM), scenario: <steps summary>, all committed scenarios: <result and URL of the Firefox scenarios run at this SHA>, console errors: 0
 - Product pass: <what you checked, or n/a>
 - Notes: <unproven suspicions, harmless observations, notes for the coordinator>
 - Not covered: ...

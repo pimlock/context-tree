@@ -82,6 +82,11 @@ folder of your own in the scratchpad, use your own container names, and stop or 
 
 `scripts/test.sh` (js, jslint, types, python, pylint, lint). All must pass. Don't skip or weaken tests to get green.
 
+Every committed scenario runs on your pull request in the **Firefox scenarios** workflow, when the PR changes what a
+scenario runs (`.github/workflows/e2e.yml` lists the paths). Rely on it for the full set, and run locally only the
+scenarios your change needs: yours, and those of the flows that share the code you changed. Don't run
+`node tests/e2e/vm.mjs run --all` locally: all checkouts share the Linux VM, and full runs there have been the bottleneck.
+
 ### 7. Prove it in real Firefox
 
 Follow the `verify-extension` skill. Firefox runs only in the Linux VM, through `node tests/e2e/vm.mjs`, never on the
@@ -129,6 +134,9 @@ Closes #M   <- grouped PR: one line per issue
   (the repo is public: screenshots must contain only synthetic data from the harness profile).
 - Wait for CI on **your** head: right after a push, `gh pr checks --watch` can report the previous
   commit's results. Wait until `gh run list --commit <sha>` shows the new run, then watch it.
+- **Firefox scenarios** is not a required check, but your PR is not done until it is green on your head. When it
+  fails, its summary names the scenarios (`verify-extension` says how to read it); run those locally and fix the cause.
+  A scenario listed under "Passed only when run again" did not fail the run: name it in the PR's Verification section.
 
 ### Handing back
 
@@ -155,7 +163,8 @@ on the PR with what changed. Every push invalidates the previous review.
 
 ### When asked to catch up with main
 
-`git merge origin/main` (no rebase, no force-push), then run `scripts/test.sh` and **every** scenario
-(`node tests/e2e/vm.mjs run --all`), not just yours: other PRs' scenarios may encode expectations your change
+`git merge origin/main` (no rebase, no force-push), then run `scripts/test.sh` and the scenarios your change needs, and
+push. **Every** scenario, not just yours, then runs in the **Firefox scenarios** workflow: wait for it on the new head
+instead of running `node tests/e2e/vm.mjs run --all` locally. Other PRs' scenarios may encode expectations your change
 legitimately alters. Update such an expectation only when the new behavior is the intended one; if the
 other feature and yours really disagree, stop and report it.

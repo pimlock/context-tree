@@ -4,7 +4,16 @@
 // a Mac unusable.
 import {execFile, execFileSync, spawn, spawnSync} from "node:child_process";
 import {createHash, randomBytes} from "node:crypto";
-import {existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync} from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import {basename, dirname, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {parseArgs, promisify} from "node:util";
@@ -62,6 +71,11 @@ Options for run/shot:
   --pref KEY=VALUE   extra Firefox pref, repeatable
   --repeat N         run each scenario N times
   --jobs N           run N scenarios at once, at most ${MAX_FIREFOXES} (default 1)
+  --retry N          run a scenario that did not pass again, up to N times (default 0). The last try counts, and the
+                     list says which passed only when run again. A try that is run again keeps its folder, as
+                     <folder>-try<n>
+  --summary FILE     append the results to FILE as Markdown: what failed and why, what passed only when run again,
+                     and the times. CI passes $GITHUB_STEP_SUMMARY
 
 Runs this checkout, with uncommitted changes, in a container that is removed at the end. A scenario from outside the
 checkout, or one that git ignores, is copied in with the .mjs, .js and .json files next to it. At most ${MAX_FIREFOXES} runs over
@@ -82,6 +96,8 @@ const OPTIONS = {
   pref: {type: "string", multiple: true, default: []},
   repeat: {type: "string", default: "1"},
   jobs: {type: "string", default: "1"},
+  retry: {type: "string", default: "0"},
+  summary: {type: "string"},
   width: {type: "string"},
   height: {type: "string"},
   sizes: {type: "string"},
@@ -91,17 +107,18 @@ const OPTIONS = {
 };
 const ALLOWED = {
   doctor: [],
-  run: ["all", "browser", "out", "extension", "locale", "pref", "repeat", "jobs"],
+  run: ["all", "browser", "out", "extension", "locale", "pref", "repeat", "jobs", "retry", "summary"],
   shot: ["out", "extension", "locale", "pref", "width", "height"],
   baseline: ["out"],
   clean: [],
   bench: ["sizes", "repeats", "extension", "reference", "out"],
 };
 
-function count(option, text, most = Infinity) {
-  const value = /^\d+$/.test(text) ? Number(text) : 0;
-  if (value < 1 || value > most) {
-    throw new Error(`--${option} takes a whole number from 1${most < Infinity ? ` to ${most}` : ""}, got "${text}"`);
+function count(option, text, most = Infinity, least = 1) {
+  const value = /^\d+$/.test(text) ? Number(text) : -1;
+  if (value < least || value > most) {
+    const range = `from ${least}${most < Infinity ? ` to ${most}` : ""}`;
+    throw new Error(`--${option} takes a whole number ${range}, got "${text}"`);
   }
   return value;
 }
@@ -310,79 +327,171 @@ export function outcome(code, ended) {
   return {mark: code ? "FAIL" : "ok  "};
 }
 
+const duration = seconds => (seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`);
+const plain = text => text.replace(/[\\|<`*_[\]~]/g, "\\$&");
+
 /**
- * Runs the drive.mjs of `folder` in the container for each run, `jobs` at a time, and returns the names of the runs that
- * failed and of those whose result is unknown.
+ * What the runs came to. `results` has `{name, tries}` for each run, and a try is `{mark, seconds, out, error}`; the last
+ * try counts. Returns the names that `failed`, are `unknown`, or passed only when run `again`, the exit `code`, the
+ * `lines` for the terminal and the `markdown` for a summary. `notes` are lines for GitHub, which shows them on the run
+ * and on the pull request.
  */
-async function drive(container, runs, {command, folder = "tests/e2e", jobs = 1, options, extension}) {
+export function summarize(results, {browser = "firefox", seconds = 0, jobs = 1} = {}) {
+  const sorted = results.toSorted((a, b) => (a.name < b.name ? -1 : 1));
+  const last = ({tries}) => tries.at(-1);
+  const marked = mark => sorted.filter(result => last(result).mark === mark);
+  const names = list => list.map(({name}) => name);
+  const [failed, unknown] = [marked("FAIL"), marked("????")];
+  const again = marked("ok").filter(({tries}) => tries.length > 1);
+  const passed = results.length - failed.length - unknown.length;
+  const title = `${browser === "chrome" ? "Chrome" : "Firefox"} scenarios`;
+
+  const lines = [];
+  if (results.length > 1) lines.push(`${passed} of ${results.length} runs passed.`);
+  if (results.length > 1 && failed.length) lines.push(`Failed: ${names(failed).join(" ")}`);
+  if (again.length) lines.push(`Passed only when run again: ${names(again).join(" ")}`);
+  if (unknown.length) lines.push(`Unknown, run again: ${names(unknown).join(" ")}`);
+
+  const counts = [
+    failed.length && `${failed.length} of ${results.length} failed`,
+    unknown.length && `${unknown.length} unknown`,
+    again.length && `${again.length} passed only when run again`,
+  ].filter(Boolean);
+  const times = tries => tries.map(({seconds}) => `${seconds} s`).join(", then ");
+  const table = (list, error, heading = "Error") => [
+    `| Scenario | Time | ${heading} |`,
+    "| --- | --- | --- |",
+    ...list.map(({name, tries}) => `| \`${name}\` | ${times(tries)} | ${plain(error(tries))} |`),
+    "",
+  ];
+  const slowest = results.toSorted((a, b) => last(b).seconds - last(a).seconds).slice(0, 5);
+  const markdown = [
+    `## ${title}: ${counts.join(", ") || `all ${results.length} passed`}`,
+    "",
+    `${results.length} ${results.length === 1 ? "run" : "runs"} in ${duration(seconds)}, ${jobs} at a time. ` +
+      `Slowest: ${slowest.map(result => `\`${result.name}\` (${last(result).seconds} s)`).join(", ")}.`,
+    "",
+    ...(failed.length ? ["### Failed", "", ...table(failed, tries => tries.at(-1).error)] : []),
+    ...(again.length
+      ? [
+          "### Passed only when run again",
+          "",
+          "Each failed and then passed, so the run did not fail for it. Either the scenario is not steady or the " +
+            "extension has a fault that shows only sometimes: look at the first failure, whose folder ends in `-try1`.",
+          "",
+          ...table(again, tries => tries[0].error, "First failure"),
+        ]
+      : []),
+    ...(unknown.length ? ["### Unknown", "", "These say nothing about the extension. Run them again.", ""] : []),
+    ...(unknown.length ? table(unknown, tries => tries.at(-1).error) : []),
+  ].join("\n");
+
+  const note = (kind, what, {name}, error) =>
+    `::${kind} title=${title.slice(0, -1)} ${what}::${name}: ${error.replaceAll("%", "%25")}`;
+  const notes = [
+    ...failed.map(result => note("error", "failed", result, last(result).error)),
+    ...unknown.map(result => note("error", "unknown", result, last(result).error)),
+    ...again.map(result => note("warning", "passed only when run again", result, result.tries[0].error)),
+  ];
+  const code = failed.length ? 1 : unknown.length ? UNKNOWN : 0;
+  return {failed: names(failed), unknown: names(unknown), again: names(again), code, lines, markdown, notes};
+}
+
+/**
+ * Runs the drive.mjs of `folder` in the container for each run, `jobs` at a time, and returns `{name, tries}` for each.
+ * A run that did not pass is tried again up to `retry` times.
+ */
+async function drive(container, runs, {command, folder = "tests/e2e", jobs = 1, retry = 0, options, extension}) {
   const checkout = resolve(extension ?? join(REPO_ROOT, "extension"));
   const alone = runs.length === 1;
-  const failed = [];
-  const unknown = [];
+  const results = [];
   const queue = [...runs];
+  const attempt = async (next, number) => {
+    const {name} = next;
+    const inside = `${HOME}/out/${number > 1 ? `try${number}/` : ""}${name}`;
+    const {target, from, to} = command === "run" ? placeScenario(next.file, container.files) : {target: next.file};
+    if (from && number === 1) {
+      const beside = readdirSync(from).filter(file => /\.(m?js|json)$/.test(file));
+      await container.copyIn(from, beside, to);
+    }
+    let output = "";
+    let started = Date.now();
+    // With two jobs, both runs that share the container get the mark.
+    const before = await readEndedForMemory(container.name);
+    const code = await container.exec(
+      [
+        ...["/opt/e2e/with-firefox.sh", String(MAX_FIREFOXES), "one", String(RUN_SECONDS)],
+        ...["sh", "-c", START, "sh"],
+        ...["node", `${folder}/drive.mjs`, command, target, "--out", inside, ...options],
+      ],
+      text => {
+        if (!output) started = Date.now();
+        output += text;
+      },
+    );
+    const stopped = code === 124 || code === 137;
+    const {mark, why} = outcome(code, (await readEndedForMemory(container.name)) - before);
+    const again = mark !== "ok  " && number <= retry;
+    // A try that is run again keeps its folder, and the last one gets the run's.
+    const out = again ? `${next.out}-try${number}` : next.out;
+    if (number <= retry) rmSync(`${next.out}-try${number}`, {recursive: true, force: true});
+    const folders = [[inside, out], [`${HOME}/extension`, checkout], ...(from ? [[to, from]] : [])];
+    output = toHost(output.replace("started\n", ""), folders);
+    if (stopped) output += `\nStopped after ${RUN_SECONDS} s\n`;
+    const report = `${out}/report.json`;
+    await container.copyOut(inside, out).catch(() => {});
+    let error = why ?? (stopped ? `stopped after ${RUN_SECONDS} s` : code ? `ended with ${code}` : null);
+    if (!existsSync(report) && code && !why) error += ", without a report";
+    if (existsSync(report)) {
+      const seen = JSON.parse(readFileSync(report, "utf8"));
+      const where = {scenario: next.file ?? seen.scenario, extension: checkout, outDir: out};
+      const result = why ? {ok: null, unknown: why} : {};
+      writeFileSync(report, `${JSON.stringify({...seen, ...where, ...result}, null, 2)}\n`);
+      // The message, without the stack.
+      const message = toHost(seen.error ?? "", folders)
+        .split(/\n\s+at /)[0]
+        .split(/\s*\n\s*/)
+        .filter(Boolean);
+      if (!why && message.length) error = message.join(" ").slice(0, 300);
+    }
+    const seconds = Math.round((Date.now() - started) / 1000);
+    if (why) output = output.replace(/^FAIL /m, "???? ");
+    if (alone || code) process.stdout.write(output);
+    if (!alone || why || again) {
+      console.log(`${mark} ${name} (${seconds} s)${why ? `: ${why}` : ""}${again ? ", running it again" : ""}`);
+    }
+    return {mark: mark.trim(), seconds, out, error};
+  };
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const {name, out} = next;
-      const inside = `${HOME}/out/${name}`;
-      const {target, from, to} = command === "run" ? placeScenario(next.file, container.files) : {target: next.file};
-      if (from) {
-        const beside = readdirSync(from).filter(file => /\.(m?js|json)$/.test(file));
-        await container.copyIn(from, beside, to);
-      }
-      const folders = [[inside, out], [`${HOME}/extension`, checkout], ...(from ? [[to, from]] : [])];
-      let output = "";
-      let started = Date.now();
-      // With two jobs, both runs that share the container get the mark.
-      const before = await readEndedForMemory(container.name);
-      const code = await container.exec(
-        [
-          ...["/opt/e2e/with-firefox.sh", String(MAX_FIREFOXES), "one", String(RUN_SECONDS)],
-          ...["sh", "-c", START, "sh"],
-          ...["node", `${folder}/drive.mjs`, command, target, "--out", inside, ...options],
-        ],
-        text => {
-          if (!output) started = Date.now();
-          output += text;
-        },
-      );
-      output = toHost(output.replace("started\n", ""), folders);
-      if (code === 124 || code === 137) output += `\nStopped after ${RUN_SECONDS} s\n`;
-      const {mark, why} = outcome(code, (await readEndedForMemory(container.name)) - before);
-      const report = `${out}/report.json`;
-      await container.copyOut(inside, out).catch(() => {});
-      if (existsSync(report)) {
-        const seen = JSON.parse(readFileSync(report, "utf8"));
-        const where = {scenario: next.file ?? seen.scenario, extension: checkout, outDir: out};
-        const result = why ? {ok: null, unknown: why} : {};
-        writeFileSync(report, `${JSON.stringify({...seen, ...where, ...result}, null, 2)}\n`);
-      }
-      const seconds = Math.round((Date.now() - started) / 1000);
-      if (why) unknown.push(name);
-      else if (code) failed.push(name);
-      if (why) output = output.replace(/^FAIL /m, "???? ");
-      if (alone || code) process.stdout.write(output);
-      if (!alone || why) console.log(`${mark} ${name} (${seconds} s)${why ? `: ${why}` : ""}`);
+      const tries = [];
+      do {
+        tries.push(await attempt(next, tries.length + 1));
+      } while (tries.at(-1).mark !== "ok" && tries.length <= retry);
+      results.push({name: next.name, tries});
     }
   };
   await Promise.all(Array.from({length: jobs}, worker));
-  return {failed, unknown, code: failed.length ? 1 : unknown.length ? UNKNOWN : 0};
+  return results;
 }
 
 async function run(targets, values) {
   const {folder, ...browser} = BROWSERS[values.browser];
   const runs = planRuns(targets, {...values, repeat: count("repeat", values.repeat)});
   const jobs = count("jobs", values.jobs, MAX_FIREFOXES);
+  const retry = count("retry", values.retry, Infinity, 0);
   checkExtension(values.extension);
   const setup = {...browser, browsers: jobs};
   return withContainer(async container => {
     const options = [...(await extensionOption(container, values.extension)), ...driveOptions(values)];
-    const how = {command: "run", folder, jobs, options, extension: values.extension};
-    const {failed, unknown, code} = await drive(container, runs, how);
-    if (runs.length > 1) {
-      console.log(`${runs.length - failed.length - unknown.length} of ${runs.length} runs passed.`);
-      if (failed.length) console.log(`Failed: ${failed.sort().join(" ")}`);
-    }
-    if (unknown.length) console.log(`Unknown, run again: ${unknown.sort().join(" ")}`);
+    const how = {command: "run", folder, jobs, retry, options, extension: values.extension};
+    const started = Date.now();
+    const results = await drive(container, runs, how);
+    const seconds = Math.round((Date.now() - started) / 1000);
+    const {code, lines, markdown, notes} = summarize(results, {browser: values.browser, seconds, jobs});
+    for (const line of lines) console.log(line);
+    if (process.env.GITHUB_ACTIONS === "true") for (const note of notes) console.log(note);
+    if (values.summary) appendFileSync(values.summary, `${markdown}\n`);
     return code;
   }, setup);
 }
@@ -401,7 +510,7 @@ async function shot([page], values) {
     const size = ["width", "height"].flatMap(side => (values[side] ? [`--${side}`, values[side]] : []));
     const options = [...(await extensionOption(container, values.extension)), ...driveOptions(values), ...size];
     const runs = [{name, file: page, out}];
-    return (await drive(container, runs, {command: "shot", options, extension: values.extension})).code;
+    return summarize(await drive(container, runs, {command: "shot", options, extension: values.extension})).code;
   });
 }
 
