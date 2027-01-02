@@ -1132,14 +1132,15 @@ browser.tabs.onDetached.addListener((tabId, info) => {
     const moved = movedTabIds.get(oldWindowId);
     if (!moved.has(id)) {
       moved.add(id);
-      void storeMovedTabs(oldWindowId);
+      void storeMovedTabs(oldWindowId).catch(reportUnlessGone("tabs.onDetached: store the moved tabs"));
     }
   }
-  if (id) void noteClosedByUser(oldWindowId, id);
+  if (id) void noteClosedByUser(oldWindowId, id).catch(reportUnlessGone("tabs.onDetached: note the tab as closed"));
   noteWindowChange(oldWindowId);
 });
 browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
-  if (movedTabIds.get(newWindowId)?.delete(closingTabNode(tabId)?.id)) void storeMovedTabs(newWindowId);
+  if (movedTabIds.get(newWindowId)?.delete(closingTabNode(tabId)?.id))
+    void storeMovedTabs(newWindowId).catch(reportUnlessGone("tabs.onAttached: store the moved tabs"));
   noteWindowChange(newWindowId);
 });
 browser.tabGroups.onUpdated.addListener(({windowId}) => noteWindowChange(windowId));
@@ -1155,7 +1156,8 @@ browser.tabs.onRemoved.addListener((tabId, {windowId, isWindowClosing}) => {
     ? windowId
     : [...movedTabIds.keys()].find(other => movedTabIds.get(other).has(id) && isSource(other, id, tabId));
   for (const sources of sourceTabs.values()) if (sources.get(id) === tabId) sources.delete(id);
-  if (id && !isWindowClosing) void noteClosedByUser(windowId, id);
+  if (id && !isWindowClosing)
+    void noteClosedByUser(windowId, id).catch(reportUnlessGone("tabs.onRemoved: note the tab as closed"));
   if (isWindowClosing) {
     const record = windowRecord(windowId);
     if (record) record.isClosing = true;

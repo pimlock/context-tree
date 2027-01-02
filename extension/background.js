@@ -2373,7 +2373,9 @@ function connectBridge() {
     port = browser.runtime.connectNative(HOST);
   } catch (error) {
     const {state, reply} = bridgeError(error.message);
-    void scheduleBridgeRetry({state, error: reply.error, code: reply.code, params: reply.params});
+    void scheduleBridgeRetry({state, error: reply.error, code: reply.code, params: reply.params}).catch(
+      reportUnlessGone("connectBridge: try again later"),
+    );
     return Promise.resolve(reply);
   }
 
@@ -2402,7 +2404,8 @@ function connectBridge() {
         nativePort = undefined;
         nativeConnection = undefined;
         bridgeConnected = false;
-        if (protocol === API_PROTOCOL) void apiDisconnected();
+        if (protocol === API_PROTOCOL)
+          void apiDisconnected().catch(reportUnlessGone("connectBridge: cancel for the lost host"));
       }
     }
 
@@ -2410,7 +2413,10 @@ function connectBridge() {
       const current = nativePort === port;
       disconnected();
       resolve(reply);
-      if (current) void scheduleBridgeRetry({state, error: reply.error, code: reply.code, params: reply.params});
+      if (current)
+        void scheduleBridgeRetry({state, error: reply.error, code: reply.code, params: reply.params}).catch(
+          reportUnlessGone("connectBridge: try again after a failure"),
+        );
     }
 
     function incompatible(protocols) {
@@ -2432,7 +2438,7 @@ function connectBridge() {
           : bridgeFailure("failed", errorReply(contextTreeError("hostDisconnected"))),
       );
     });
-    port.onMessage.addListener(async message => {
+    const onMessage = async message => {
       if (nativePort !== port) return;
       if (message?.type === "hello" && !ready) {
         bridgeProgram = hostProgram(message.program);
@@ -2471,7 +2477,8 @@ function connectBridge() {
       }
       if (!ready) return;
       if (!apiTicket(message?.ticket)) return;
-      if (message.type === "cancel") return void apiCancel(message.ticket);
+      if (message.type === "cancel")
+        return void apiCancel(message.ticket).catch(reportUnlessGone("port.onMessage: cancel"));
       if (message.type !== "request") return;
       const send = frame => {
         if (nativePort === port) port.postMessage(frame);
@@ -2480,7 +2487,8 @@ function connectBridge() {
         send({type: "progress", ticket: message.ticket, progress}),
       );
       if (response) send({type: "response", ticket: message.ticket, response});
-    });
+    };
+    port.onMessage.addListener(message => onMessage(message).catch(reportUnlessGone("port.onMessage")));
   });
   return nativeConnection;
 }
@@ -2807,7 +2815,7 @@ async function noteBlankTabUsed({id, windowId}) {
 browser.tabs.onAttached.addListener((tabId, {newWindowId}) => {
   // At once, in case the background stops. In a new window that comes too early, and finishTabNodeMove does it again.
   if (!arrival?.moving.has(tabId)) storeMovedValues([tabId]);
-  void finishTabNodeMove(tabId, newWindowId);
+  void finishTabNodeMove(tabId, newWindowId).catch(reportUnlessGone("tabs.onAttached: finish the move"));
 });
 browser.tabs.onAttached.addListener(tabId => {
   tabGroupIds.delete(tabId);
